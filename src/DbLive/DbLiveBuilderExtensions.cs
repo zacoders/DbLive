@@ -45,6 +45,29 @@ public static class DbLiveBuilderExtensions
 	}
 
 	/// <summary>
+	/// Logs to <paramref name="writeLine"/>, one line per event: <c>[12:34:56 INF] message</c>, the exception on the next lines.
+	/// For the output of a test in any test framework: <c>LogTo(TestContext.WriteLine)</c>, <c>LogTo(output.WriteLine)</c>.
+	/// Logs events of level Information and above.
+	/// </summary>
+	/// <param name="builder">The builder instance to configure.</param>
+	/// <param name="writeLine">Gets each line. Called one line at a time, also while SQL tests run in parallel.</param>
+	/// <returns>The same builder instance for chaining.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="writeLine"/> is null.</exception>
+	public static DbLiveBuilder LogTo(this DbLiveBuilder builder, Action<string> writeLine)
+	{
+		ArgumentNullException.ThrowIfNull(writeLine);
+
+		return builder.ConfigureServices(services =>
+		{
+			Logger logger = new LoggerConfiguration()
+				.WriteTo.Sink(new WriteLineSink(writeLine))
+				.CreateLogger();
+
+			_ = services.AddSingleton<ILogger>(logger);
+		});
+	}
+
+	/// <summary>
 	/// The database to deploy to and to run the SQL tests against.
 	/// </summary>
 	/// <param name="builder">The builder instance to configure.</param>

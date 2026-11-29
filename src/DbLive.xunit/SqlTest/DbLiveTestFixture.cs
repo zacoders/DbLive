@@ -1,6 +1,4 @@
-﻿using DbLive.Adapter;
-using DbLive.Project;
-using DbLive.Testing;
+﻿using DbLive.Testing;
 using System.Reflection;
 using Xunit;
 
@@ -25,52 +23,24 @@ public class DbLiveTestFixture(
 	)
 	: IAsyncLifetime
 {
-	private IDbLive? _deployer;
-	private DbLiveBuilder? _builder;
-	private IDbLiveTester? _tester;
+	private DbLiveTestDatabase? _database;
 
 	/// <summary>
 	/// The tester of the database that <see cref="InitializeAsync"/> deployed. xUnit initializes the fixture before the tests of the class.
 	/// </summary>
 	/// <exception cref="InvalidOperationException">Read before <see cref="InitializeAsync"/>.</exception>
-	public IDbLiveTester Tester => _tester
+	public IDbLiveTester Tester => _database?.Tester
 		?? throw new InvalidOperationException("The fixture is not initialized: xUnit calls InitializeAsync before the tests of the class that has it as IClassFixture.");
-
-	/// <summary>
-	/// The SQL tests of the project, for discovery. The builder lives only for this read.
-	/// </summary>
-	internal async Task<IReadOnlyCollection<TestItem>> GetTestsAsync()
-	{
-		using DbLiveBuilder builder = new();
-
-		return await builder
-			.SetProject(GetProjectAssembly())
-			.CreateProject()
-			.GetTestsAsync()
-			.ConfigureAwait(false);
-	}
 
 	internal Assembly GetProjectAssembly() => fixtureBuilder.GetProjectAssembly();
 
 	/// <summary>
 	/// Gets a new database from the fixture builder and deploys the project to it: the migrations, the code and the breaking phase,
-	/// without the SQL tests. xUnit calls it before the tests of the class.
+	/// without the SQL tests. xUnit calls it before the tests of the class. Calls <see cref="DbLiveTestDatabase.DeployAsync"/>.
 	/// </summary>
 	public async Task InitializeAsync()
 	{
-		_builder = await fixtureBuilder.GetBuilderAsync().ConfigureAwait(false);
-
-		_deployer = _builder.CreateDeployer();
-
-		_tester = _builder.CreateTester();
-
-		await _deployer!.DeployAsync(new DeployParameters
-		{
-			CreateDbIfNotExists = true,
-			DeployBreaking = true,
-			DeployCode = true,
-			DeployMigrations = true
-		}).ConfigureAwait(false);
+		_database = await DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnComplete).ConfigureAwait(false);
 	}
 
 	/// <summary>
@@ -78,22 +48,9 @@ public class DbLiveTestFixture(
 	/// </summary>
 	public async Task DisposeAsync()
 	{
-		if (_builder is null)
+		if (_database is not null)
 		{
-			return;
-		}
-
-		try
-		{
-			if (dropDatabaseOnComplete)
-			{
-				IDbLiveDA da = _builder.GetRequiredService<IDbLiveDA>();
-				await da.DropDbAsync().ConfigureAwait(false);
-			}
-		}
-		finally
-		{
-			await _builder.DisposeAsync().ConfigureAwait(false);
+			await _database.DisposeAsync().ConfigureAwait(false);
 		}
 	}
 }

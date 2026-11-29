@@ -128,7 +128,33 @@ public class DbLiveBuilderExtensionsTests
 	{
 		using DbLiveBuilder builder = new();
 
-		_ = Assert.Throws<ArgumentNullException>(() => builder.LogTo(null!));
+		_ = Assert.Throws<ArgumentNullException>(() => builder.LogTo((Serilog.ILogger)null!));
+	}
+
+	[Fact]
+	public void LogTo_WriteLine_WritesOneLinePerEvent_InTheFormatOfTheXUnitSink()
+	{
+		List<string> lines = [];
+		using DbLiveBuilder builder = new DbLiveBuilder()
+			.LogTo(lines.Add);
+		Serilog.ILogger logger = builder.GetRequiredService<Serilog.ILogger>();
+
+		logger.Information("Deployed {Count} migrations of {Project}", 2, "MyDb");
+		logger.Error(new InvalidOperationException("boom"), "Deployment failed");
+		logger.Debug("below Information");
+
+		Assert.Equal(2, lines.Count);
+		// the template of Serilog.Sinks.XUnit, which LogToXUnitOutput used before: the lines in the output of a test stay the same.
+		Assert.Matches(@"^\[\d\d:\d\d:\d\d INF\] Deployed 2 migrations of MyDb$", lines[0]);
+		Assert.Matches(@"^\[\d\d:\d\d:\d\d ERR\] Deployment failed\r?\nSystem.InvalidOperationException: boom$", lines[1]);
+	}
+
+	[Fact]
+	public void LogTo_NullWriteLine_Throws()
+	{
+		using DbLiveBuilder builder = new();
+
+		_ = Assert.Throws<ArgumentNullException>(() => builder.LogTo((Action<string>)null!));
 	}
 
 	[Fact]

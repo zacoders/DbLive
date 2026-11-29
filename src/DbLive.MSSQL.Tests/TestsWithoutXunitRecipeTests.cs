@@ -1,88 +1,78 @@
+using DbLive.Testing;
 using Microsoft.Data.SqlClient;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using Xunit.Extensions.AssemblyFixture;
 
 namespace DbLive.MSSQL.Tests;
 
 
 /// <summary>
-/// The recipe for the tests without xUnit on a server of your own ("Running all tests without xUnit" in
-/// docs/unit-testing/index.md, Section 8.2 of docs/llms-full.txt): a database with a fixed name, dropped with the SQL of the
-/// docs before the deployment. Two runs in one process: the connections of the first one stay in the pool.
+/// The recipe for the SQL tests without xUnit v2 ("SQL tests without xUnit v2" in docs/unit-testing/index.md, Section 8.2 of
+/// docs/llms-full.txt), as it is there, on a server of your own: the deployment test in one test, and every SQL test as a test case on
+/// the test database of a test class. The fixture builder of the recipe is wrapped to see the names of its databases.
 /// </summary>
 [SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class TestsWithoutXunitRecipeTests(SqlServerIntegrationFixture _fixture, ITestOutputHelper _output)
 	: IAssemblyFixture<SqlServerIntegrationFixture>
 {
-	// the SQL of the docs, as it is there.
-	private const string DropTestDatabase = """
-		if db_id('MyDb_Tests') is not null
-		begin
-			alter database [MyDb_Tests] set single_user with rollback immediate;
-			drop database [MyDb_Tests];
-		end
-		""";
-
-	private readonly string _connectionString = _fixture.MasterDbConnectionString.SetMsSqlDatabaseName("MyDb_Tests");
+	private static readonly Assembly MyDb = Assembly.Load("DemoMSSQLEmpty");
 
 	[Fact]
-	public async Task The_next_run_drops_the_database_while_the_connections_of_the_previous_run_use_it()
+	public async Task Deployment_test_in_one_test()
 	{
-		using TempProject project = new TempProject()
-			.AddFile("Migrations/001.migration.sql", "create table dbo.Person (Id int not null);")
-			.AddFile("Tests/no-person.sql", "select Id from dbo.Person; select 'empty' as assert;");
+		DatabaseNames fixtureBuilder = new(new MsSqlFixtureBuilder(MyDb, _fixture.MasterDbConnectionString));
 
-		await RunRecipeAsync(project);
+		await DbLiveDeploymentTest.RunAsync(fixtureBuilder, _output.WriteLine, dropDatabaseOnComplete: true);
 
-		// data that the next run must not see, written on a connection that stays in the pool as well.
-		await using (SqlConnection cnn = new(_connectionString))
+		Assert.False(await DbExistsAsync(Assert.Single(fixtureBuilder.Names)));
+	}
+
+	[Fact]
+	public async Task Every_sql_test_as_a_test_case_on_the_database_of_the_test_class()
+	{
+		DatabaseNames fixtureBuilder = new(new MsSqlFixtureBuilder(MyDb, _fixture.MasterDbConnectionString));
+		IReadOnlyList<SqlTestInfo> testCases = DbLiveSqlTests.Get(MyDb);
+
+		// the setup of the test class
+		DbLiveTestDatabase database = await DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnDispose: true);
+
+		Assert.True(await DbExistsAsync(Assert.Single(fixtureBuilder.Names)));
+
+		// a test case
+		foreach (SqlTestInfo testCase in testCases)
 		{
-			await cnn.OpenAsync();
-			await using SqlCommand insert = new("insert dbo.Person (Id) values (1);", cnn);
-			_ = await insert.ExecuteNonQueryAsync();
+			TestRunResult result = await database.Tester.RunTestAsync(_output.WriteLine, testCase.RelativePath);
+			Assert.True(result.IsSuccess, result.ErrorMessage);
 		}
-		Assert.True(await CountAsync("select count(*) from sys.dm_exec_sessions where database_id = db_id('MyDb_Tests')") > 0);
 
-		await RunRecipeAsync(project);
+		// the cleanup of the test class
+		await database.DisposeAsync();
 
-		await DropAsync();
-		Assert.Equal(0, await CountAsync("select count(*) from sys.databases where name = 'MyDb_Tests'"));
+		Assert.NotEmpty(testCases);
+		Assert.False(await DbExistsAsync(fixtureBuilder.Names[0]));
 	}
 
-	// the recipe of the docs, with the scripts of a folder instead of a SQL project.
-	private async Task RunRecipeAsync(TempProject project)
+	private async Task<bool> DbExistsAsync(string name)
 	{
-		await DropAsync();
-
-		await using DbLiveBuilder builder = new DbLiveBuilder()
-			.LogToXUnitOutput(_output)
-			.SqlServer()
-			.SetDbConnection(_connectionString)
-			.SetScriptsFolder(project.Path);
-
-		await builder.CreateDeployer().DeployAsync(DeployParameters.Default with { CreateDbIfNotExists = true });
-		await builder.CreateTester().RunAllTestsAsync();
+		await using SqlConnection cnn = new(_fixture.MasterDbConnectionString);
+		await cnn.OpenAsync();
+		await using SqlCommand cmd = new("select count(*) from sys.databases where name = @name", cnn);
+		_ = cmd.Parameters.AddWithValue("name", name);
+		return (int)(await cmd.ExecuteScalarAsync())! == 1;
 	}
 
-	private async Task DropAsync()
+	private sealed class DatabaseNames(IDbLiveFixtureBuilder fixtureBuilder) : IDbLiveFixtureBuilder
 	{
-		await using SqlConnection master = new(_connectionString.SetMsSqlDatabaseName("master"));
-		await master.OpenAsync();
-		await using SqlCommand drop = new(DropTestDatabase, master);
-		_ = await drop.ExecuteNonQueryAsync();
+		public List<string> Names { get; } = [];
 
-		// the drop closed the connections of the previous run. SqlClient replaces them on Windows without this line (verified),
-		// Npgsql does not; the docs clear the pool of the test database on both providers. Not ClearAllPools: it also clears
-		// the pools of the other tests of the process, and their next connection in a TransactionScope fails with
-		// "Implicit distributed transactions have not been enabled" (verified).
-		SqlConnection.ClearPool(new SqlConnection(_connectionString));
-	}
+		public async Task<DbLiveBuilder> GetBuilderAsync()
+		{
+			DbLiveBuilder builder = await fixtureBuilder.GetBuilderAsync();
+			Names.Add(new SqlConnectionStringBuilder(builder.GetRequiredService<IDbLiveDbConnection>().ConnectionString).InitialCatalog);
+			return builder;
+		}
 
-	private async Task<int> CountAsync(string query)
-	{
-		await using SqlConnection master = new(_connectionString.SetMsSqlDatabaseName("master"));
-		await master.OpenAsync();
-		await using SqlCommand cmd = new(query, master);
-		return (int)(await cmd.ExecuteScalarAsync())!;
+		public Assembly GetProjectAssembly() => fixtureBuilder.GetProjectAssembly();
 	}
 }

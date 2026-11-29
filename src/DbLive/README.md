@@ -11,6 +11,8 @@ This is the core package. Install it through a database provider:
 
 It embeds the scripts folder that the `.csproj` names, `<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>`, in the project's assembly, also when the project references it through these packages. A project with only SQL scripts references `DbLive` itself.
 
+With another test framework than xUnit v2, the types of `DbLive.Testing` in this package run the SQL tests: `DbLiveTestDatabase` (a test database for a test class), `DbLiveSqlTests` (the test cases) and `DbLiveDeploymentTest` (the deployment test).
+
 ```csharp
 IDbLive deployer = new DbLiveBuilder()
     .LogToConsole()

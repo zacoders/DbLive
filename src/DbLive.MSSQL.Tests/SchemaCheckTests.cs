@@ -76,7 +76,7 @@ public class SchemaCheckTests(SqlServerIntegrationFixture fixture, ITestOutputHe
 	}
 
 	private Task DeploymentTestAsync(TempProject project) =>
-		new DeploymentTest(new FixtureBuilder(CreateBuilder(project)), dropDatabaseOnComplete: true).DeployAsync(Output);
+		DbLiveDeploymentTest.RunAsync(new FixtureBuilder(CreateBuilder(project)), Output.WriteLine, dropDatabaseOnComplete: true);
 
 	private sealed class FixtureBuilder(DbLiveBuilder builder) : IDbLiveFixtureBuilder
 	{

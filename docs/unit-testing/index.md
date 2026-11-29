@@ -4,7 +4,7 @@ DbLive tests are plain `.sql` files with Arrange, Act and Assert sections. Every
 
 The tests run as normal xUnit tests in Visual Studio Test Explorer and in `dotnet test`, one test case per file (package `DbLive.xunit`). You need no shared test database: the test fixture deploys your scripts into a new database, in Docker (Testcontainers) or on a local server, runs the tests against it and drops it at the end. SQL tests then work like ordinary C# unit tests: every developer and every CI run gets the same database, built from the same scripts.
 
-A deployment never runs the tests, so a production deployer does not. Without xUnit v2, run them all with one call ([Running all tests without xUnit](#running-all-tests-without-xunit)).
+A deployment never runs the tests, so a production deployer does not. With another test framework than xUnit v2, see [SQL tests without xUnit v2](#sql-tests-without-xunit-v2).
 
 Tutorial: [Add a Stored Procedure and a Unit Test](stored-proc-and-unit-test.md).
 
@@ -268,9 +268,49 @@ public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
 
 `[SqlDeployFact]` deploys the project to an empty database the way production does (the release, the breaking phase, the breaking phase again) and checks that the second breaking deployment does not change the schema. It takes the same fixture builders: [Deployment Tests](deployment-tests.md).
 
-## Running all tests without xUnit
+## SQL tests without xUnit v2
 
-`[SqlFact]` and `[SqlDeployFact]` need xUnit v2. With another test framework (NUnit, MSTest, xUnit v3), or to test a database that is already deployed, such as a local or a QA database, run all tests with the tester of a builder, for example in one test of your framework:
+`[SqlFact]` and `[SqlDeployFact]` need xUnit v2. With another test framework (NUnit, MSTest, xUnit v3, TUnit), the types of the namespace `DbLive.Testing` in the `DbLive` package do the same work in test classes of your own, with the same [fixture builders](#1-a-fixture-builder). `DbLive.xunit` is built on them.
+
+| Type | What it does |
+|------|--------------|
+| `DbLiveDeploymentTest.RunAsync(fixtureBuilder, writeLine, dropDatabaseOnComplete)` | The [deployment test](deployment-tests.md), in one test: a new database, three deployments, all SQL tests after the release and after the breaking phase, the schema check. |
+| `DbLiveSqlTests.Get(assembly)` | The SQL tests of the project, one `SqlTestInfo` per file: the test cases of a data-driven test. Reads the dll of the SQL project and needs no database. |
+| `DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnDispose)` | A new database for a test class, deployed once (migrations, code and breaking changes, no tests). `Tester.RunTestAsync` runs one SQL test on it, `DisposeAsync` drops it. |
+
+```csharp
+using DbLive.MSSQL;
+using DbLive.Testing;
+
+IDbLiveFixtureBuilder fixtureBuilder = new MsSqlContainerFixtureBuilder(typeof(MyDbMarker).Assembly);
+
+// The deployment test, in one test. Drops its database at the end.
+await DbLiveDeploymentTest.RunAsync(fixtureBuilder, Console.WriteLine, dropDatabaseOnComplete: true);
+
+// Every SQL test as a test case of its own.
+// The test cases, in the data source of a data-driven test:
+IReadOnlyList<SqlTestInfo> testCases = DbLiveSqlTests.Get(typeof(MyDbMarker).Assembly);
+
+// In the setup of the test class:
+DbLiveTestDatabase database = await DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnDispose: true);
+
+// In a test case: assert that result.IsSuccess is true, with result.ErrorMessage as the message.
+TestRunResult result = await database.Tester.RunTestAsync(Console.WriteLine, testCase.RelativePath);
+
+// In the cleanup of the test class:
+await database.DisposeAsync();
+```
+
+- `Console.WriteLine` stands for the output of the test in your framework, for example `TestContext.WriteLine` in MSTest and NUnit or `ITestOutputHelper.WriteLine` in xUnit v3. The deployment test writes the log of DbLive there. A builder of your own logs there with `LogTo`: `builder.LogTo(TestContext.WriteLine)`.
+- Create the test database in the setup of the test class (`[ClassInitialize]` in MSTest, `[OneTimeSetUp]` in NUnit, a class fixture in xUnit v3) and dispose it in its cleanup. Test classes that run in parallel each get a database of their own.
+- Name each test case by `RelativePath`, the path of the test file (`Tests/Orders/select-order.test.sql`). `SourceFilePath` is the `.sql` file in the SQL project, for a framework that can open the source of a test.
+- When the deployment fails, `DeployAsync` drops the database and throws the error of the deployment.
+- Do not catch an exception of `DbLiveSqlTests.Get`: an error in the project, such as a file outside the [project folders](../project/structure.md#folders), must fail the test run instead of leaving it with no SQL tests.
+- With `MsSqlFixtureBuilder` and `PostgreSqlFixtureBuilder`, a test run that stops before the drop leaves its database on the server, as with xUnit (see [A fixture builder](#1-a-fixture-builder)).
+
+### Testing a database that is already deployed
+
+To test a database that is already deployed, such as a local or a QA database, run all tests with the tester of a builder:
 
 ```csharp
 DbLiveBuilder builder = new DbLiveBuilder()
@@ -278,86 +318,10 @@ DbLiveBuilder builder = new DbLiveBuilder()
     .SetDbConnection(connectionString)
     .SetProject(typeof(MyDbMarker).Assembly);
 
-await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
 await builder.CreateTester().RunAllTestsAsync();
 ```
 
-`RunAllTestsAsync` does not deploy; against a database that is already deployed, leave out the `DeployAsync` line. Do not call it in a production deployer (see [Isolation and parallelism](#isolation-and-parallelism)).
-
-### A test database without xUnit
-
-DbLive does not drop a test database without xUnit: only the xUnit fixtures do.
-
-**In Docker.** A container [fixture builder](#1-a-fixture-builder) gives the test a new database; it does not exist yet, so the deployment creates it. There is nothing to drop: Testcontainers removes the container when the process ends.
-
-```csharp
-await using DbLiveBuilder builder = await new MsSqlContainerFixtureBuilder(typeof(MyDbMarker).Assembly).GetBuilderAsync();
-
-await builder.CreateDeployer().DeployAsync(DeployParameters.Default with { CreateDbIfNotExists = true });
-await builder.CreateTester().RunAllTestsAsync();
-```
-
-**On your own server.** Use a database with a fixed name, such as `MyDb_Tests`, and drop it with your own SQL **before** the deployment, so that every run deploys the whole project to an empty database. A database kept between runs gets only the new migrations and the changed code, and the deployment is not tested in full. Drop it before and not after: a run that fails halfway leaves the database behind, and the next run drops it anyway. `MsSqlFixtureBuilder` and `PostgreSqlFixtureBuilder` do not fit here: every call names a new database, which nothing drops without xUnit.
-
-=== "SQL Server"
-
-    ```csharp
-    using DbLive;
-    using DbLive.MSSQL;
-    using Microsoft.Data.SqlClient;   // comes with DbLive.MSSQL
-
-    const string connectionString = "Server=localhost;Database=MyDb_Tests;Trusted_Connection=True;TrustServerCertificate=True;";
-
-    await using (SqlConnection master = new(connectionString.SetMsSqlDatabaseName("master")))
-    {
-        await master.OpenAsync();
-        await using SqlCommand drop = new("""
-            if db_id('MyDb_Tests') is not null
-            begin
-                alter database [MyDb_Tests] set single_user with rollback immediate;
-                drop database [MyDb_Tests];
-            end
-            """, master);
-        await drop.ExecuteNonQueryAsync();
-    }
-    SqlConnection.ClearPool(new SqlConnection(connectionString));
-
-    await using DbLiveBuilder builder = new DbLiveBuilder()
-        .SqlServer()
-        .SetDbConnection(connectionString)
-        .SetProject(typeof(MyDbMarker).Assembly);
-
-    await builder.CreateDeployer().DeployAsync(DeployParameters.Default with { CreateDbIfNotExists = true });
-    await builder.CreateTester().RunAllTestsAsync();
-    ```
-
-=== "PostgreSQL"
-
-    ```csharp
-    using DbLive;
-    using DbLive.PostgreSQL;
-    using Npgsql;   // comes with DbLive.PostgreSQL
-
-    const string connectionString = "Host=localhost;Database=mydb_tests;Username=postgres;Password=...";
-
-    await using (NpgsqlConnection postgres = new(connectionString.SetPostgreSqlDatabaseName("postgres")))
-    {
-        await postgres.OpenAsync();
-        await using NpgsqlCommand drop = new("drop database if exists mydb_tests with (force);", postgres);
-        await drop.ExecuteNonQueryAsync();
-    }
-    NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
-
-    await using DbLiveBuilder builder = new DbLiveBuilder()
-        .PostgreSQL()
-        .SetDbConnection(connectionString)
-        .SetProject(typeof(MyDbMarker).Assembly);
-
-    await builder.CreateDeployer().DeployAsync(DeployParameters.Default with { CreateDbIfNotExists = true });
-    await builder.CreateTester().RunAllTestsAsync();
-    ```
-
-A plain `drop database` fails while the database is in use, also by the connections that DbLive leaves in the connection pool: `set single_user with rollback immediate` on SQL Server and `with (force)` on PostgreSQL close them. On Azure SQL Database leave out the `alter database` line: Azure SQL Database has no `single_user`, and its `drop database` ends the sessions itself. `ClearPool` then removes the closed connections from the pool of the test database; without it, a second run in the same process fails on PostgreSQL with `57P01: terminating connection due to administrator command`. Do not call `ClearAllPools`: it clears the pools of the other tests in the process too.
+`RunAllTestsAsync` does not deploy. Do not call it in a production deployer (see [Isolation and parallelism](#isolation-and-parallelism)).
 
 On SQL Server, C# tests in the same process that connect with the same connection string can get a connection of DbLive from the pool at the isolation level of the last SQL test (`Serializable` by default): SQL Server does not reset the level of a pooled connection. Give DbLive another `Application Name` (see [A deployer](../deployment/index.md#a-deployer)).
 

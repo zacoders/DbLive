@@ -84,10 +84,18 @@ DbLive.ScriptPathTooLongException.RelativePath.get -> string!
 DbLive.ScriptsNotEmbeddedException
 DbLive.ScriptsNotEmbeddedException.AssemblyName.get -> string!
 DbLive.Testing.DatabaseNotDeployedException
+DbLive.Testing.DbLiveDeploymentTest
+DbLive.Testing.DbLiveSqlTests
+DbLive.Testing.DbLiveTestDatabase
+DbLive.Testing.DbLiveTestDatabase.DisposeAsync() -> System.Threading.Tasks.ValueTask
+DbLive.Testing.DbLiveTestDatabase.Tester.get -> DbLive.Testing.IDbLiveTester!
 DbLive.Testing.IDbLiveTester
 DbLive.Testing.IDbLiveTester.RunAllTestsAsync() -> System.Threading.Tasks.Task!
 DbLive.Testing.IDbLiveTester.RunTestAsync(System.Action<string!>! writeLine, string! relativePath) -> System.Threading.Tasks.Task<DbLive.Testing.TestRunResult!>!
 DbLive.Testing.SchemaChangedException
+DbLive.Testing.SqlTestInfo
+DbLive.Testing.SqlTestInfo.RelativePath.get -> string!
+DbLive.Testing.SqlTestInfo.SourceFilePath.get -> string?
 DbLive.Testing.TestRunResult
 DbLive.Testing.TestRunResult.ErrorMessage.get -> string?
 DbLive.Testing.TestRunResult.Exception.get -> System.Exception?
@@ -103,7 +111,9 @@ DbLive.UnknownMigrationSettingsException.RelativePath.get -> string!
 override DbLive.DeployParameters.Equals(object? obj) -> bool
 override DbLive.DeployParameters.GetHashCode() -> int
 override DbLive.DeployParameters.ToString() -> string!
+override DbLive.Testing.SqlTestInfo.ToString() -> string!
 static DbLive.DbLiveBuilderExtensions.LogTo(this DbLive.DbLiveBuilder! builder, Serilog.ILogger! logger) -> DbLive.DbLiveBuilder!
+static DbLive.DbLiveBuilderExtensions.LogTo(this DbLive.DbLiveBuilder! builder, System.Action<string!>! writeLine) -> DbLive.DbLiveBuilder!
 static DbLive.DbLiveBuilderExtensions.LogToConsole(this DbLive.DbLiveBuilder! builder) -> DbLive.DbLiveBuilder!
 static DbLive.DbLiveBuilderExtensions.SetDbConnection(this DbLive.DbLiveBuilder! builder, string! sqlDbConnectionString) -> DbLive.DbLiveBuilder!
 static DbLive.DbLiveBuilderExtensions.SetProject(this DbLive.DbLiveBuilder! builder, System.Reflection.Assembly! projectAssembly) -> DbLive.DbLiveBuilder!
@@ -112,3 +122,6 @@ static DbLive.DeployParameters.Breaking.get -> DbLive.DeployParameters!
 static DbLive.DeployParameters.Default.get -> DbLive.DeployParameters!
 static DbLive.DeployParameters.operator !=(DbLive.DeployParameters? left, DbLive.DeployParameters? right) -> bool
 static DbLive.DeployParameters.operator ==(DbLive.DeployParameters? left, DbLive.DeployParameters? right) -> bool
+static DbLive.Testing.DbLiveDeploymentTest.RunAsync(DbLive.IDbLiveFixtureBuilder! fixtureBuilder, System.Action<string!>! writeLine, bool dropDatabaseOnComplete) -> System.Threading.Tasks.Task!
+static DbLive.Testing.DbLiveSqlTests.Get(System.Reflection.Assembly! projectAssembly) -> System.Collections.Generic.IReadOnlyList<DbLive.Testing.SqlTestInfo!>!
+static DbLive.Testing.DbLiveTestDatabase.DeployAsync(DbLive.IDbLiveFixtureBuilder! fixtureBuilder, bool dropDatabaseOnDispose) -> System.Threading.Tasks.Task<DbLive.Testing.DbLiveTestDatabase!>!

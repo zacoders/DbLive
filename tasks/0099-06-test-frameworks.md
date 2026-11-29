@@ -48,7 +48,7 @@ Open questions:
 - [ ] Once xUnit v3 is done, should the docs keep xUnit v2 (`DbLive.xunit`) as an equal option or call it the old way? Proposed: keep the package as it is, and lead the docs with xUnit v3.
 
 ## Tasks
-- [ ] `0099-06-01-testing-core.md`: the core without a test framework, and `DbLive.xunit` over it
+- [x] `0099-06-01-testing-core.md`: the core without a test framework, and `DbLive.xunit` over it
 - [ ] `0099-06-02-xunit-v3.md`: xUnit v3
 - [ ] `0099-06-03-mstest.md`: MSTest
 - [ ] `0099-06-04-nunit.md`: NUnit, optional
@@ -63,3 +63,5 @@ Open questions:
 - 2026-11-14 (idea): came up in 0096-81, which made `DropDbAsync` internal. Without xUnit, nothing drops a test database with a random name. A fixture without xUnit for that alone would add a public type in place of `IDbLiveDA` and would cover only part of what such a user does not get.
 - 2026-11-26 (idea): an agent played a new user and reviewed the docs (chat with the maintainer). It named xUnit v2 the main technical risk of choosing DbLive for a project that will live for several years. It suggested building the core without a test framework first, with a deployment test that writes to an `Action<string>`, and then an adapter for xUnit v3. This was not a request of a user: DbLive has no users yet besides the maintainer.
 - 2026-11-29: the idea became this task (decision of the maintainer, Goal). The open question of the idea "Do users ask for it, and for which frameworks?" is answered by that decision. Its other two questions (the core inside `DbLive` or in a package of its own, the schema check without xUnit) moved to 0099-06-01.
+- Maintainer, 2026-11-29 (chat): all the frameworks go to one release: 0099-06-02 and 0099-06-03 (and 0099-06-04, 0099-06-05 if they are done) are implemented before the branch is merged. So the API of the core (0099-06-01) is not released before the adapters use it, and their spikes may change it; such a change corrects the release note of 0099-06-01.
+- 2026-11-29: 0099-06-01 closed. The core is `DbLiveTestDatabase`, `DbLiveSqlTests` / `SqlTestInfo`, `DbLiveDeploymentTest` and `LogTo(Action<string>)` in `DbLive`; `DbLive.xunit` is built on them and uses no internals of `DbLive`.

@@ -41,7 +41,7 @@ public sealed class DbLiveBuilder : IDisposable, IAsyncDisposable
 
 	/// <summary>
 	/// Adds a registration to the container. Internal: the container is not part of the API; a user sets the logger
-	/// with <see cref="DbLiveBuilderExtensions.LogTo"/>, the scripts with <see cref="DbLiveBuilderExtensions.SetProject"/>
+	/// with <see cref="DbLiveBuilderExtensions.LogTo(DbLiveBuilder, ILogger)"/>, the scripts with <see cref="DbLiveBuilderExtensions.SetProject"/>
 	/// or <see cref="DbLiveBuilderExtensions.SetScriptsFolder"/>.
 	/// </summary>
 	internal DbLiveBuilder ConfigureServices(Action<IServiceCollection> configure)
@@ -107,7 +107,7 @@ public sealed class DbLiveBuilder : IDisposable, IAsyncDisposable
 
 	/// <summary>
 	/// Disposes the objects the builder created. The deployers and testers it created must not be used after it.
-	/// A logger passed to <see cref="DbLiveBuilderExtensions.LogTo"/> is not disposed.
+	/// A logger passed to <see cref="DbLiveBuilderExtensions.LogTo(DbLiveBuilder, ILogger)"/> is not disposed.
 	/// </summary>
 	public void Dispose()
 	{
