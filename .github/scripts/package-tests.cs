@@ -2,8 +2,9 @@
 // Checks that every package has the documentation file of its DLL, for IntelliSense (task 0096-94).
 // Builds projects that reference the packed DbLive packages from a local feed, the way a user project does,
 // and checks what the packages add to them: the DbLive package embeds the scripts folder without a block in the
-// .csproj (task 0096-30-01), only the folder that the .csproj names in DbLiveScriptsFolder (task 0096-43), and the
-// fixture builders compile with their packages (task 0096-30-02).
+// .csproj (task 0096-30-01), only the folder that the .csproj names in DbLiveScriptsFolder (task 0096-43), the
+// fixture builders compile with their packages (task 0096-30-02), and the xunit v3 adapter compiles with its package
+// (task 0099-06-02).
 // Then installs the dotnet new template from its package, creates a solution for each provider, and runs its tests
 // against the packages of the same build (task 0096-30). The tests start SQL Server and PostgreSQL in Docker, so
 // Docker must be running.
@@ -98,6 +99,32 @@ workspace.Project("Fixtures", packages: ["DbLive.xunit", "DbLive.Testcontainers.
 		public class PostgreSqlContainerFixture() : DbLiveTestFixture(new PostgreSqlContainerFixtureBuilder(Assembly.Load("MyDb"), "postgres:18"), dropDatabaseOnComplete: true);
 		public class MsSqlFixture() : DbLiveTestFixture(new MsSqlFixtureBuilder(Assembly.Load("MyDb"), "Server=localhost;Database=master;"), dropDatabaseOnComplete: true);
 		public class PostgreSqlFixture() : DbLiveTestFixture(new PostgreSqlFixtureBuilder(Assembly.Load("MyDb"), "Host=localhost;Username=postgres"), dropDatabaseOnComplete: true);
+		""")
+	.ExpectNoScripts();
+
+// The xunit v3 adapter (task 0099-06-02): the fixture, the [SqlFact] class that takes it as IClassFixture<T> and the deployment
+// test compile with the package, which brings the xunit v3 types it needs.
+workspace.Project("FixturesV3", packages: ["DbLive.xunit.v3", "DbLive.Testcontainers.MSSQL"])
+	.Write("Tests.cs", """
+		using DbLive.MSSQL;
+		using DbLive.xunit;
+		using System.Reflection;
+		using System.Threading.Tasks;
+		using Xunit;
+
+		public class MsSqlContainerFixture() : DbLiveTestFixture(new MsSqlContainerFixtureBuilder(Assembly.Load("MyDb")), dropDatabaseOnComplete: true);
+
+		public class SqlTests(ITestOutputHelper output, MsSqlContainerFixture fixture) : IClassFixture<MsSqlContainerFixture>
+		{
+			[SqlFact]
+			public Task Sql(string testFileRelativePath) => fixture.Tester.RunTestAsync(output.WriteLine, testFileRelativePath);
+		}
+
+		public class DeploymentTests(ITestOutputHelper output)
+		{
+			[SqlDeployFact]
+			public Task ReleaseDeploys() => new DeploymentTest(new MsSqlContainerFixtureBuilder(Assembly.Load("MyDb")), dropDatabaseOnComplete: true).DeployAsync(output);
+		}
 		""")
 	.ExpectNoScripts();
 

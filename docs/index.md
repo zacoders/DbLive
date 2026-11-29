@@ -53,7 +53,8 @@ await deployer.DeployAsync(DeployParameters.Default);
 | `DbLive` | Core engine (installed automatically with a provider package) |
 | `DbLive.MSSQL` | SQL Server and Azure SQL provider |
 | `DbLive.PostgreSQL` | PostgreSQL provider |
-| `DbLive.xunit` | SQL tests as xUnit tests, deployment tests |
+| `DbLive.xunit` | SQL tests as xUnit v2 tests, deployment tests |
+| `DbLive.xunit.v3` | SQL tests as xUnit v3 tests, deployment tests |
 | `DbLive.Testcontainers.MSSQL` | Test database: SQL Server in Docker, for the SQL tests |
 | `DbLive.Testcontainers.PostgreSQL` | Test database: PostgreSQL in Docker, for the SQL tests |
 | `DbLive.Templates` | `dotnet new dblive`: a new solution with the SQL project, the deployer and the test project |

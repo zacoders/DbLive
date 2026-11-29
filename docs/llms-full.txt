@@ -19,7 +19,7 @@ Follow these when you create or change files in a DbLive project. Each rule name
 7. **SQL Server test files must not contain `GO`.** Test scripts are sent as one command. (`GO` is fine in migrations, breaking, code, BeforeDeploy/AfterDeploy and `setup.test.sql`.)
 8. **The assertion marker column is named `assert` and must be the first column** of its result set (case does not matter; `select 'rows' as assert` works on both engines). A misspelled name (`asstert`) or a missing alias of a literal (`select 'rows'`) → the test fails with "... looks like an assert result set ..." (Section 8.3). On PostgreSQL a cast or a function call without an alias (`select 'rows'::text`) is not caught: the test has no assertion and passes. Neither is an `assert` column that is not the first one (`select count(*) as n, 'row-count=3' as assert`): the result set is not an assert result set, and the test passes. Always write `as assert`, in the first column.
 9. **Every build deployed to a database must contain all migrations applied there.** All folders are optional (a code-only project without `Migrations` is valid), but if a database already has applied migrations and the build lacks them (for example, a migration file was deleted, or the deployer was built from an older commit), the deployment fails before any change → `DatabaseAheadOfProjectException`. The same holds for DbLive itself: a build whose DbLive packages are older than the version the database requires fails before any change → `DatabaseRequiresNewerDbLiveException` (Section 15).
-10. **The `.csproj` of the SQL project names the scripts root folder, `<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>`, and the project references a DbLive package**, which embeds the folder in the assembly (Section 3.1): the provider, `DbLive.xunit`, or `DbLive` itself in a project with only scripts. Name the folder `Scripts` unless the project already uses another name. Do not add an `EmbeddedResource` for the scripts or the `ProjectDir` metadata to the `.csproj`. Breaking this → an `EmbeddedResource` of the scripts next to the property fails the build with "Remove the DbLive block from <project>.csproj" (a leftover `ProjectDir` item does not fail it; remove it too); a SQL project without the property or without a DbLive package reference builds, and `SetProject` throws `ScriptsNotEmbeddedException`. Do not copy scripts to the output folder; DbLive does not read them from there.
+10. **The `.csproj` of the SQL project names the scripts root folder, `<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>`, and the project references a DbLive package**, which embeds the folder in the assembly (Section 3.1): the provider, `DbLive.xunit` or `DbLive.xunit.v3`, or `DbLive` itself in a project with only scripts. Name the folder `Scripts` unless the project already uses another name. Do not add an `EmbeddedResource` for the scripts or the `ProjectDir` metadata to the `.csproj`. Breaking this → an `EmbeddedResource` of the scripts next to the property fails the build with "Remove the DbLive block from <project>.csproj" (a leftover `ProjectDir` item does not fail it; remove it too); a SQL project without the property or without a DbLive package reference builds, and `SetProject` throws `ScriptsNotEmbeddedException`. Do not copy scripts to the output folder; DbLive does not read them from there.
 11. **Do not create anything in the `dblive` schema.** DbLive owns it (Section 15).
 12. **Do not run SQL tests against production.** A deployment never runs them; they run in `dotnet test` against a disposable database (Section 13), and a production deployer does not call `IDbLiveTester.RunAllTestsAsync()` (Section 8.2). Tests run in rolled-back transactions, but with `Serializable` isolation by default, so they take locks on production tables.
 13. **Settings files are per script, not per version**: `<version>.migration.settings.json`, `<version>.breaking.settings.json` (short `<version>.m.s.json`, `.b.s.json`), keys `TransactionWrapLevel` (`Migration`|`None`), `TransactionIsolationLevel`, `Timeout` (Section 9.3). The old `<version>.settings.json` → `ObsoleteMigrationSettingsFileException`; the old key `MigrationTimeout` → `InvalidMigrationItemSettingsException`.
@@ -39,7 +39,7 @@ Follow these when you create or change files in a DbLive project. Each rule name
 
 - **Migrations**: versioned, ordered, applied once per database. An optional breaking (contract phase) script for each version. No undo scripts: DbLive does not roll back a database (Section 18.8).
 - **Code**: stored procedures, functions, views, triggers, schemas. One file per object, re-executed when the file changes. Never dropped automatically.
-- **SQL tests**: `.sql` files with Arrange / Act / Assert, each run in a transaction that is always rolled back. They run as individual xUnit tests in Visual Studio / `dotnet test`: a fixture deploys the project into a new database (Docker via Testcontainers, or a local server) and drops it afterwards, so no shared test database is needed (Section 13). A deployment never runs them. Without xUnit v2 (NUnit, MSTest, xUnit v3, TUnit) the types of `DbLive.Testing` give the same in any test framework (Sections 8.2, 11.6); against a database that is already deployed, `RunAllTestsAsync` runs them all with one call (Section 8.2).
+- **SQL tests**: `.sql` files with Arrange / Act / Assert, each run in a transaction that is always rolled back. They run as individual xUnit tests (v2 or v3) in Visual Studio / `dotnet test`: a fixture deploys the project into a new database (Docker via Testcontainers, or a local server) and drops it afterwards, so no shared test database is needed (Section 13). A deployment never runs them. In another test framework (NUnit, MSTest, TUnit) the types of `DbLive.Testing` give the same (Sections 8.2, 11.6); against a database that is already deployed, `RunAllTestsAsync` runs them all with one call (Section 8.2).
 - **Breaking phase**: destructive changes run in a separate deployment, after the old application version is gone (zero-downtime expand/contract).
 - **Rollback of a release**: the application is rolled back, the database stays: before its breaking phase a release only adds, so the database serves both versions (Section 18.8). Deploying an older build with fewer migrations fails with `DatabaseAheadOfProjectException` and changes nothing (Section 5.2).
 - **ProjectId**: binds a project to a database to prevent deploying to the wrong one.
@@ -67,6 +67,7 @@ SQL tests, checksums and ProjectId are available in every way.
 | `DbLive.MSSQL` | SQL Server / Azure SQL provider (Microsoft.Data.SqlClient + SMO). | `.SqlServer()`, `MsSqlFixtureBuilder` |
 | `DbLive.PostgreSQL` | PostgreSQL provider (Npgsql). | `.PostgreSQL()`, `PostgreSqlFixtureBuilder` |
 | `DbLive.xunit` | xUnit **v2** integration (`xunit` 2.9.2 or later): SQL tests as test cases, deployment tests. | `[SqlFact]`, `[SqlDeployFact]`, `DbLiveTestFixture`, `DeploymentTest` |
+| `DbLive.xunit.v3` | xUnit **v3** integration (`xunit.v3` 3.0.0 or later): the same as `DbLive.xunit`, with the same type names and namespace (Section 13.4). | `[SqlFact]`, `[SqlDeployFact]`, `DbLiveTestFixture`, `DeploymentTest` |
 | `DbLive.Testcontainers.MSSQL` | Test database: SQL Server in Docker (Testcontainers). Brings `DbLive.MSSQL` and `Testcontainers.MsSql`; no xUnit dependency. | `MsSqlContainerFixtureBuilder` |
 | `DbLive.Testcontainers.PostgreSQL` | Test database: PostgreSQL in Docker (Testcontainers). Brings `DbLive.PostgreSQL` and `Testcontainers.PostgreSql`; no xUnit dependency. | `PostgreSqlContainerFixtureBuilder` |
 | `DbLive.Templates` | `dotnet new` template; installed with `dotnet new install`, never referenced by a project. Creates a new solution (Section 18.1). | `dotnet new dblive` |
@@ -83,7 +84,7 @@ SQL tests, checksums and ProjectId are available in every way.
 
 ```bash
 dotnet add package DbLive.MSSQL                  # or: dotnet add package DbLive.PostgreSQL
-dotnet add package DbLive.xunit                  # only in the xUnit test project
+dotnet add package DbLive.xunit                  # only in the xUnit v2 test project; DbLive.xunit.v3 in an xUnit v3 test project
 dotnet add package DbLive.Testcontainers.MSSQL   # only in the test project, for a test database in Docker; or DbLive.Testcontainers.PostgreSQL
 dotnet add package DbLive                        # only in a SQL project without the provider (layout B, Section 3.2)
 dotnet new install DbLive.Templates              # the template for a new solution (Section 18.1), not a project reference
@@ -103,7 +104,7 @@ The `DbLive` package embeds the scripts. The `.csproj` of the SQL project names 
 </PropertyGroup>
 ```
 
-NuGet imports the package's `buildTransitive/DbLive.props` into every project that has `DbLive` in its graph: a direct `PackageReference`, a provider package, `DbLive.xunit`, or a `ProjectReference` to a project with one of them. A project that sets `DbLiveScriptsFolder` gets these items; do not write them into the `.csproj`:
+NuGet imports the package's `buildTransitive/DbLive.props` into every project that has `DbLive` in its graph: a direct `PackageReference`, a provider package, `DbLive.xunit`, `DbLive.xunit.v3`, or a `ProjectReference` to a project with one of them. A project that sets `DbLiveScriptsFolder` gets these items; do not write them into the `.csproj`:
 
 ```xml
 <EmbeddedResource Include="Scripts\**\*" LogicalName="DbLive/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
@@ -484,7 +485,7 @@ await builder.CreateTester().RunAllTestsAsync();   // never in a production depl
 
 On SQL Server, C# tests in the same process that connect with the same connection string can get a connection of DbLive from the pool at the level of the last SQL test (`Serializable` by default): give DbLive another `Application Name` (Section 11.1, `SetDbConnection`).
 
-SQL tests without xUnit v2 (NUnit, MSTest, xUnit v3, TUnit). The types of `DbLive.Testing` (Section 11.6) do what `DbLive.xunit` does, without a test framework, and take the fixture builders of Section 11.5. `DbLive.xunit` is built on them:
+SQL tests in another test framework than xUnit (NUnit, MSTest, TUnit). The types of `DbLive.Testing` (Section 11.6) do what `DbLive.xunit` does, without a test framework, and take the fixture builders of Section 11.5. `DbLive.xunit` and `DbLive.xunit.v3` are built on them:
 
 ```csharp
 using DbLive.MSSQL;
@@ -511,8 +512,8 @@ TestRunResult result = await database.Tester.RunTestAsync(Console.WriteLine, tes
 await database.DisposeAsync();
 ```
 
-- `Console.WriteLine` stands for the output of the test, for example `TestContext.WriteLine` in MSTest and NUnit, `ITestOutputHelper.WriteLine` in xUnit v3. The deployment test writes the log of DbLive there; a builder of your own logs there with `LogTo(writeLine)` (Section 11.1).
-- The test database belongs to a test class: create it in the setup of the class (`[ClassInitialize]` in MSTest, `[OneTimeSetUp]` in NUnit, a class fixture in xUnit v3) and dispose it in its cleanup. Test classes that the framework runs in parallel each get a database of their own; the SQL tests of a class share it, each in its rolled-back transaction.
+- `Console.WriteLine` stands for the output of the test, for example `TestContext.WriteLine` in MSTest and NUnit. The deployment test writes the log of DbLive there; a builder of your own logs there with `LogTo(writeLine)` (Section 11.1).
+- The test database belongs to a test class: create it in the setup of the class (`[ClassInitialize]` in MSTest, `[OneTimeSetUp]` in NUnit) and dispose it in its cleanup. Test classes that the framework runs in parallel each get a database of their own; the SQL tests of a class share it, each in its rolled-back transaction.
 - Name the test case by `RelativePath`; `SqlTestInfo.ToString()` returns it. `SourceFilePath` is the `.sql` file in the source project, for a framework that shows the source of a test.
 - Do not catch the exception of `DbLiveSqlTests.Get`: an error of the project (`ScriptsNotEmbeddedException`, an invalid `settings.json`, a file outside the project folders) must fail the discovery, not end as a run without SQL tests.
 - With `MsSqlFixtureBuilder` and `PostgreSqlFixtureBuilder` a test process stopped before the drop leaves its database on the server (Section 11.5). The container builders leave none.
@@ -761,7 +762,7 @@ Nothing of the transaction is committed. On SQL Server the end of a transaction 
 
 ## 11. C# API
 
-Namespaces: what a deployer calls is in `DbLive`: the builder and its methods, `IDbLive`, `DeployParameters`, `IDbLiveFixtureBuilder`, and DbLive's exceptions of Section 17 but three. The tests are in `DbLive.Testing` (`IDbLiveTester`, `TestRunResult`, `UnitTestsFailedException`, `DatabaseNotDeployedException`, `SchemaChangedException` of the deployment test, and the SQL tests in any test framework: `DbLiveTestDatabase`, `DbLiveSqlTests`, `SqlTestInfo`, `DbLiveDeploymentTest`), the providers in `DbLive.MSSQL` and `DbLive.PostgreSQL`, the xUnit integration in `DbLive.xunit`. Every other type is internal (see [Versioning](https://zacoders.github.io/DbLive/versioning/)).
+Namespaces: what a deployer calls is in `DbLive`: the builder and its methods, `IDbLive`, `DeployParameters`, `IDbLiveFixtureBuilder`, and DbLive's exceptions of Section 17 but three. The tests are in `DbLive.Testing` (`IDbLiveTester`, `TestRunResult`, `UnitTestsFailedException`, `DatabaseNotDeployedException`, `SchemaChangedException` of the deployment test, and the SQL tests in any test framework: `DbLiveTestDatabase`, `DbLiveSqlTests`, `SqlTestInfo`, `DbLiveDeploymentTest`), the providers in `DbLive.MSSQL` and `DbLive.PostgreSQL`, the xUnit integration in `DbLive.xunit` (in both packages, `DbLive.xunit` for xUnit v2 and `DbLive.xunit.v3` for xUnit v3). Every other type is internal (see [Versioning](https://zacoders.github.io/DbLive/versioning/)).
 
 ### 11.1 `DbLiveBuilder` (namespace `DbLive`)
 
@@ -785,7 +786,7 @@ Extension methods:
 | `.LogToConsole()` | `DbLive` | Serilog console logger. |
 | `.LogTo(Serilog.ILogger)` | `DbLive` | Any Serilog logger. The builder does not dispose it. |
 | `.LogTo(Action<string> writeLine)` | `DbLive` | One line per event to a delegate, `[12:34:56 INF] message` with the exception on the next lines, Information and above: the output of a test in any test framework (`LogTo(TestContext.WriteLine)`). The delegate gets one line at a time, also while the SQL tests run in parallel. |
-| `.LogToXUnitOutput(ITestOutputHelper)` | `DbLive.xunit` | Log to the output of an xUnit v2 test: `LogTo(output.WriteLine)`. |
+| `.LogToXUnitOutput(ITestOutputHelper)` | `DbLive.xunit`, `DbLive.xunit.v3` | Log to the output of an xUnit test (`Xunit.Abstractions.ITestOutputHelper` of v2, `Xunit.ITestOutputHelper` of v3): `LogTo(output.WriteLine)`. |
 
 Exactly one provider, one connection and one project (`SetProject` or `SetScriptsFolder`) are required; when one of them is set twice, the last call wins. DbLive reads the scripts only from the SQL project assembly or a folder. Calling a configuration method after `Create*` creates the objects anew on the next `Create*` call. The builder has no other configuration: the dependency injection inside it is internal.
 
@@ -872,7 +873,7 @@ Container builders: one container per image per test process, started by the fir
 
 ### 11.6 SQL tests in any test framework (namespace `DbLive.Testing`)
 
-What `DbLive.xunit` does, without a test framework: a test database for a test class, the SQL tests for discovery, the deployment test. `DbLive.xunit` is built on these types (Section 13); the recipe for another framework is in Section 8.2.
+What `DbLive.xunit` does, without a test framework: a test database for a test class, the SQL tests for discovery, the deployment test. `DbLive.xunit` and `DbLive.xunit.v3` are built on these types (Section 13); the recipe for another framework is in Section 8.2.
 
 ```csharp
 public sealed class DbLiveTestDatabase : IAsyncDisposable
@@ -946,13 +947,13 @@ Two deployments of one database at the same time would read the same applied ver
 
 ---
 
-## 13. xUnit integration (`DbLive.xunit`, xUnit v2)
+## 13. xUnit integration (`DbLive.xunit` for xUnit v2, `DbLive.xunit.v3` for xUnit v3)
 
 SQL tests run like ordinary C# unit tests: the fixture builds a temporary database from the project scripts (in a Docker container or on a local server, with a random name), the tests run against it, and the database is dropped at the end. No shared test database is needed, and every developer machine and CI run starts from the same database.
 
-`DbLive.xunit` is a thin layer over the types of Section 11.6: `DbLiveTestFixture` over `DbLiveTestDatabase`, the discovery of `[SqlFact]` over `DbLiveSqlTests.Get`, `DeploymentTest` over `DbLiveDeploymentTest`, `LogToXUnitOutput` over `LogTo(Action<string>)`. Another test framework uses those types itself (Section 8.2).
+`DbLive.xunit` (xUnit v2) and `DbLive.xunit.v3` (xUnit v3) are thin layers over the types of Section 11.6: `DbLiveTestFixture` over `DbLiveTestDatabase`, the discovery of `[SqlFact]` over `DbLiveSqlTests.Get`, `DeploymentTest` over `DbLiveDeploymentTest`, `LogToXUnitOutput` over `LogTo(Action<string>)`. Another test framework uses those types itself (Section 8.2). Sections 13.1-13.3 show xUnit v2; Section 13.4 says what differs on xUnit v3. A test project references xUnit v2 or v3, never both, so it references one of the two packages.
 
-Test project packages: `Microsoft.NET.Test.Sdk`, `xunit` (2.9.2 or later, v2), `xunit.runner.visualstudio`, `DbLive.xunit`, and `DbLive.Testcontainers.MSSQL` or `DbLive.Testcontainers.PostgreSQL` (a test database in Docker; brings the provider and Testcontainers). Without Docker: the provider package instead. Reference the SQL project. With an older `xunit` the restore fails with `NU1107: Version conflict detected for xunit.extensibility.core`: update the `xunit` package. Do not add `xunit.extensibility.core` as NuGet suggests: it mixes two xunit versions.
+xUnit v2 test project packages: `Microsoft.NET.Test.Sdk`, `xunit` (2.9.2 or later, v2), `xunit.runner.visualstudio`, `DbLive.xunit`, and `DbLive.Testcontainers.MSSQL` or `DbLive.Testcontainers.PostgreSQL` (a test database in Docker; brings the provider and Testcontainers). Without Docker: the provider package instead. Reference the SQL project. With an older `xunit` the restore fails with `NU1107: Version conflict detected for xunit.extensibility.core`: update the `xunit` package. Do not add `xunit.extensibility.core` as NuGet suggests: it mixes two xunit versions.
 
 ### 13.1 Fixture builder
 
@@ -1055,6 +1056,57 @@ DbLive.Testing.SchemaChangedException : Deployment test: a second breaking deplo
   missing index dbo.Person.IX_Person_Name: nonclustered (Name asc)
   missing table dbo.PersonPhones (with 3 columns, 1 primary key)
 ```
+
+### 13.4 xUnit v3: `DbLive.xunit.v3`
+
+`DbLive.xunit.v3` gives an xUnit v3 test project what `DbLive.xunit` gives xUnit v2 (Sections 13.1-13.3), with the same type names in the same namespace `DbLive.xunit` and the same fixture builders.
+
+Test project packages: `xunit.v3` (3.0.0 or later), `DbLive.xunit.v3`, and `DbLive.Testcontainers.MSSQL` or `DbLive.Testcontainers.PostgreSQL` (without Docker: the provider package). For Visual Studio Test Explorer and `dotnet test` in VSTest mode also `Microsoft.NET.Test.Sdk` and `xunit.runner.visualstudio`. An xUnit v3 test project is an executable (`<OutputType>Exe</OutputType>`). Reference the SQL project.
+
+- An older `xunit.v3` is not blocked: the restore only warns, `NU1608: Detected package version outside of dependency constraint: xunit.v3.core 2.0.3 requires xunit.v3.extensibility.core (= 2.0.3) but version xunit.v3.extensibility.core 3.0.0 was resolved`. The project then mixes two xunit versions, and `dotnet test` with `xunit.runner.visualstudio` finds no test in it at all, also no C# test, and passes. On this warning update the `xunit.v3` package to 3.0.0 or later.
+- `xunit.v3` 4.0 and later bring Microsoft.Testing.Platform v2. On the .NET 10 SDK `dotnet test` in its default VSTest mode then fails with `Testing with VSTest target is no longer supported by Microsoft.Testing.Platform on .NET 10 SDK and later`. Either opt in to the Microsoft.Testing.Platform mode of `dotnet test` in `global.json` (`{ "test": { "runner": "Microsoft.Testing.Platform" } }`; every test project of the solution must then run on Microsoft.Testing.Platform, an xUnit v2 project cannot), or reference `xunit.v3.mtp-off` instead of `xunit.v3` and keep VSTest. This is the behavior of xUnit and the .NET SDK, not of DbLive; `DbLive.xunit.v3` works in both modes.
+
+```csharp
+using DbLive.MSSQL;
+using DbLive.Testing;
+using DbLive.xunit;
+using Xunit;
+
+// Must derive from DbLiveTestFixture and have a public parameterless constructor.
+public class MyDbTestFixture()
+    : DbLiveTestFixture(new MsSqlContainerFixtureBuilder(typeof(MyDbMarker).Assembly), dropDatabaseOnComplete: true);
+
+public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
+    : IClassFixture<MyDbTestFixture>
+{
+    [SqlFact]
+    public async Task Sql(string testFileRelativePath)
+    {
+        TestRunResult result = await fixture.Tester.RunTestAsync(output.WriteLine, testFileRelativePath);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+    }
+}
+
+public class DeploymentTests(ITestOutputHelper output)
+{
+    [SqlDeployFact]
+    public Task ReleaseDeploys() => new DeploymentTest(
+        fixtureBuilder: new MsSqlContainerFixtureBuilder(typeof(MyDbMarker).Assembly),
+        dropDatabaseOnComplete: true).DeployAsync(output);
+}
+```
+
+What differs from xUnit v2:
+
+- `[SqlFact]` has no `TestFixture`. Discovery takes the fixture of the test class: the `T` of its `IClassFixture<T>` (also one declared on a base class) that derives from `DbLiveTestFixture`. It creates the fixture with its public parameterless constructor and reads the SQL tests from the assembly of its fixture builder (`GetProjectAssembly()`). A fixture that the class gets from a collection fixture (`ICollectionFixture<T>`) or an assembly fixture is not found.
+- A test class without such an `IClassFixture<T>`, with more than one, or with a fixture that is abstract or has no public parameterless constructor produces one failing test case named after the test method, with the reason and an example: `Invalid fixture for SqlFact: the test class MyTests.SqlTests has no IClassFixture<T> where T derives from DbLiveTestFixture.` The xUnit analyzer rule `xUnit1056` reports an abstract fixture and one without a public constructor at build time.
+- `DbLiveTestFixture` implements `IAsyncLifetime` of xUnit v3: `ValueTask InitializeAsync()` and `ValueTask DisposeAsync()`. `ITestOutputHelper` is `Xunit.ITestOutputHelper`; there is no `Xunit.Abstractions`. Outside the constructor of the test class, `TestContext.Current.TestOutputHelper` gives it.
+- `[SqlFact]` and `[SqlDeployFact]` get the source file and line of the test method from the compiler (`[CallerFilePath]`, `[CallerLineNumber]`, as `[Fact]` of xUnit v3 does). Never pass them.
+- An error of the project found while discovery reads the tests produces one failing test case named after the test method, and `dotnet test` fails: "Exception during discovery" with the exception. xUnit v3 initializes the class fixture before that case runs. When the deployment of the fixture fails with the same error (an invalid `settings.json`, `ScriptsNotEmbeddedException`, the checks of Section 4), the case reports `Class fixture type '<fixture>' threw in InitializeAsync` with that exception instead.
+
+The rest is as in Sections 13.2 and 13.3: one test case per SQL test file named by its relative path, "go to source" opens the `.sql` file (without the `ProjectDir` metadata: the test method), the traits, `Skip` and `Explicit` of `[SqlFact]` apply to every case, a new database per test class, the deployment test with the schema check, and the log of DbLive in the output of the test with `LogToXUnitOutput(output)`.
+
+Moving a test project from `DbLive.xunit` (xUnit v2): replace the packages `xunit` with `xunit.v3` and `DbLive.xunit` with `DbLive.xunit.v3`, set `<OutputType>Exe</OutputType>`, remove `(TestFixture = typeof(...))` from `[SqlFact]` and `using Xunit.Abstractions;`. The rest is the move of xUnit itself from v2 to v3 (the migration guide on xunit.net).
 
 ---
 
@@ -1216,7 +1268,7 @@ Without the template:
 1. Create the SQL project (class library or console app) with a `Scripts` folder. Its `.csproj` sets `<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>` and references the provider (layout A) or `DbLive` (layout B), which embeds the folder (3.1); add no other DbLive items to the `.csproj`.
 2. Create `Scripts/Migrations/<yyyyMMddHHmmss>.<name>.sql` with the first change, and `Scripts/settings.json` with `ProjectId` (rule 17), optionally `"EnforceTimestampVersion": true`.
 3. Create the deployer (3.3).
-4. Create the xUnit test project that references the SQL project, `DbLive.xunit` and `DbLive.Testcontainers.MSSQL` (or `DbLive.Testcontainers.PostgreSQL`), with a one-line fixture on `MsSqlContainerFixtureBuilder` (13.1) and the `[SqlFact]` and `[SqlDeployFact]` classes (Section 13).
+4. Create the xUnit test project that references the SQL project, `DbLive.xunit` (xUnit v2) or `DbLive.xunit.v3` (xUnit v3, Section 13.4), and `DbLive.Testcontainers.MSSQL` (or `DbLive.Testcontainers.PostgreSQL`), with a one-line fixture on `MsSqlContainerFixtureBuilder` (13.1) and the `[SqlFact]` and `[SqlDeployFact]` classes (Section 13).
 
 ### 18.2 Add DbLive to an existing database (brownfield)
 DbLive has no baseline command. Recommended approach:
@@ -1424,7 +1476,7 @@ Run the xUnit tests: each `[SqlFact]` test can be run and debugged from Test Exp
 
 - No CLI tool; deployments are started from your own C# code.
 - With `SetProject`, scripts are read from the dll, so a changed script takes effect only after a build. Use `SetScriptsFolder` to deploy a folder without building.
-- Ready-made test cases and fixtures for xUnit v2 only, 2.9.2 or later (`DbLive.xunit`). In another test framework the test class calls the types of `DbLive.Testing` itself (Sections 8.2, 11.6).
+- Ready-made test cases and fixtures for xUnit only: v2, 2.9.2 or later (`DbLive.xunit`), and v3, 3.0.0 or later (`DbLive.xunit.v3`). In another test framework the test class calls the types of `DbLive.Testing` itself (Sections 8.2, 11.6).
 - Code objects are never dropped automatically; drift made directly in the database is not detected.
 - A script that runs in a transaction can end it with `COMMIT` or `ROLLBACK`: no server lets DbLive forbid it. DbLive fails the script and rolls back what it ran after the end, but what its `COMMIT` committed stays (Section 10).
 - PostgreSQL: a function or procedure with the SQL-standard body `begin atomic ... end` cannot be deployed: Npgsql splits the script at the `;` inside it, and the script fails with `42601: syntax error at end of input` (Section 6). Write the body as `as $$ ... $$`, or as `return <expression>` for one expression.

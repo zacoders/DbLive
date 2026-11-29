@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- The tests of DbLive.xunit.v3, on xunit v3. A project of its own: a test project references xunit v2 or v3, never both.
+	     xunit v3 test projects are executables. -->
+	<PropertyGroup>
+		<TargetFramework>net8.0</TargetFramework>
+		<OutputType>Exe</OutputType>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<IsPackable>false</IsPackable>
+		<NoWarn>IDE0058</NoWarn>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.NET.Test.Sdk" />
+		<!-- xunit.v3 without Microsoft.Testing.Platform: see the comment in src/Directory.Packages.props. -->
+		<PackageReference Include="xunit.v3.mtp-off" />
+		<PackageReference Include="xunit.runner.visualstudio">
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+			<PrivateAssets>all</PrivateAssets>
+		</PackageReference>
+		<PackageReference Include="NSubstitute" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\DbLive.xunit.v3\DbLive.xunit.v3.csproj" />
+		<ProjectReference Include="..\DbLive.Testcontainers.MSSQL\DbLive.Testcontainers.MSSQL.csproj" />
+		<!-- DemoMSSQL: the SQL tests and the deployment test in Docker; DemoMSSQLEmpty: discovery with the ProjectDir metadata. -->
+		<ProjectReference Include="..\Demo\DemoMSSQL\DemoMSSQL.csproj" />
+		<ProjectReference Include="..\Demo\DemoMSSQLEmpty\DemoMSSQLEmpty.csproj" />
+	</ItemGroup>
+
+	<!-- This assembly is also a SQL project, without the ProjectDir metadata. -->
+	<ItemGroup>
+		<EmbeddedResource Include="Scripts\**\*" LogicalName="DbLive/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<AssemblyAttribute Include="System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="Xunit" />
+		<Using Include="NSubstitute" />
+	</ItemGroup>
+
+</Project>

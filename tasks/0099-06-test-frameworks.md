@@ -49,7 +49,7 @@ Open questions:
 
 ## Tasks
 - [x] `0099-06-01-testing-core.md`: the core without a test framework, and `DbLive.xunit` over it
-- [ ] `0099-06-02-xunit-v3.md`: xUnit v3
+- [x] `0099-06-02-xunit-v3.md`: xUnit v3
 - [ ] `0099-06-03-mstest.md`: MSTest
 - [ ] `0099-06-04-nunit.md`: NUnit, optional
 - [ ] `0099-06-05-tunit.md`: TUnit, optional
@@ -65,3 +65,5 @@ Open questions:
 - 2026-11-29: the idea became this task (decision of the maintainer, Goal). The open question of the idea "Do users ask for it, and for which frameworks?" is answered by that decision. Its other two questions (the core inside `DbLive` or in a package of its own, the schema check without xUnit) moved to 0099-06-01.
 - Maintainer, 2026-11-29 (chat): all the frameworks go to one release: 0099-06-02 and 0099-06-03 (and 0099-06-04, 0099-06-05 if they are done) are implemented before the branch is merged. So the API of the core (0099-06-01) is not released before the adapters use it, and their spikes may change it; such a change corrects the release note of 0099-06-01.
 - 2026-11-29: 0099-06-01 closed. The core is `DbLiveTestDatabase`, `DbLiveSqlTests` / `SqlTestInfo`, `DbLiveDeploymentTest` and `LogTo(Action<string>)` in `DbLive`; `DbLive.xunit` is built on them and uses no internals of `DbLive`.
+- 2026-11-29: 0099-06-02 built the package `DbLive.xunit.v3` on the core, with no change to the core. For the template question: since 4.0, `xunit.v3` runs on Microsoft.Testing.Platform v2, and on the .NET 10 SDK `dotnet test` in its default VSTest mode fails for such a project (verified). A template on xUnit v3 needs a `global.json` with `{ "test": { "runner": "Microsoft.Testing.Platform" } }` next to the `.slnx`, or `xunit.v3.mtp-off` in place of `xunit.v3`.
+- Maintainer, 2026-11-29 (chat): 0099-06-02 closed without its step "Update the template as decided in 0099-06": the template is done here, under "The template question decided and done".

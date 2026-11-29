@@ -46,6 +46,7 @@
         <InternalsVisibleTo Include="$(MSBuildProjectName).Tests" />
         <InternalsVisibleTo Include="DbLive.MSSQL.Tests" />
         <InternalsVisibleTo Include="DbLive.PostgreSQL.Tests" />
+        <InternalsVisibleTo Include="DbLive.xunit.v3.Tests" />
         <InternalsVisibleTo Include="DbLive.MSSQL" />
         <InternalsVisibleTo Include="DbLive.PostgreSQL" />
         <!-- NSubstitute (Castle DynamicProxy) mocks the internal interfaces in the tests. The assembly is not signed: no public key. -->

@@ -1,6 +1,6 @@
 # Versioning
 
-DbLive follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`. All DbLive packages (`DbLive`, `DbLive.MSSQL`, `DbLive.PostgreSQL`, `DbLive.xunit`, `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`, and the template `DbLive.Templates`) are released together with one version; use the same version of all of them. A project created by the template references the packages of the template's version.
+DbLive follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`. All DbLive packages (`DbLive`, `DbLive.MSSQL`, `DbLive.PostgreSQL`, `DbLive.xunit`, `DbLive.xunit.v3`, `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`, and the template `DbLive.Templates`) are released together with one version; use the same version of all of them. A project created by the template references the packages of the template's version.
 
 | Version | What it contains | What you do to upgrade |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Every release has notes in [GitHub Releases](https://github.com/zacoders/DbLive/
 ## What the policy covers
 
 - **The C# API described in the documentation**, listed in Section 11 of the [reference for AI agents](https://zacoders.github.io/DbLive/llms-full.txt): `DbLiveBuilder` and its extension methods, the connection string helpers, `IDbLive`, `DeployParameters`, `IDbLiveTester`, the type their members return (`TestRunResult`), and the exceptions DbLive throws to the caller (Section 17): their types and properties, not their constructors.
-- **Testing**: `[SqlFact]`, `[SqlDeployFact]`, `DbLiveTestFixture`, `DeploymentTest` (`DbLive.xunit`) and what the tests check; `IDbLiveFixtureBuilder` and the fixture builders `MsSqlFixtureBuilder`, `PostgreSqlFixtureBuilder`, `MsSqlContainerFixtureBuilder`, `PostgreSqlContainerFixtureBuilder` (Section 11.5 of the reference).
+- **Testing**: `[SqlFact]`, `[SqlDeployFact]`, `DbLiveTestFixture`, `DeploymentTest` (`DbLive.xunit`, `DbLive.xunit.v3`) and what the tests check; `IDbLiveFixtureBuilder` and the fixture builders `MsSqlFixtureBuilder`, `PostgreSqlFixtureBuilder`, `MsSqlContainerFixtureBuilder`, `PostgreSqlContainerFixtureBuilder` (Section 11.5 of the reference).
 - **The default images of the container fixture builders** (`mcr.microsoft.com/mssql/server:2025-latest`, `postgres:18`). A new major version of the database engine in them (`postgres:18` to `postgres:19`, SQL Server 2025 to a later version) is a breaking change: a SQL test or the schema check of the deployment test can fail on it with no change on your side. An update within the same major version is not. Pass the image to the builder to stay on one version.
 - **The project layout**: the folders, the file naming rules, the `settings.json` keys and the item settings files ([Project structure](project/structure.md), [Configuration](project/configuration.md)).
 - **SQL test semantics**: the `assert` result set and its values, `setup.test.sql`, the transaction a test runs in ([SQL unit testing](unit-testing/index.md)).

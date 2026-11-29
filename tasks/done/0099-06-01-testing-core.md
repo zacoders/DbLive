@@ -14,7 +14,7 @@ New in `DbLive`, namespace `DbLive.Testing`: SQL tests in any test framework, wi
 - `DbLiveDeploymentTest.RunAsync(fixtureBuilder, writeLine, dropDatabaseOnComplete)`: the deployment test, with the log of DbLive written to a delegate.
 - `LogTo(Action<string> writeLine)` on `DbLiveBuilder`: the log of DbLive, one line per event, for the output of a test.
 
-The docs describe SQL tests without xUnit v2 with these types. On a server of your own the test database now gets a random name and DbLive drops it, so the SQL that dropped a database with a fixed name before the deployment is no longer needed. `DbLive.xunit` is built on these types; its API and its behavior do not change. It no longer depends on `Serilog.Sinks.XUnit`: a test project that uses that sink itself must reference it.
+The docs describe SQL tests in a test framework other than xUnit with these types. On a server of your own the test database now gets a random name and DbLive drops it, so the SQL that dropped a database with a fixed name before the deployment is no longer needed. `DbLive.xunit` is built on these types; its API and its behavior do not change. It no longer depends on `Serilog.Sinks.XUnit`: a test project that uses that sink itself must reference it.
 
 ## Goal
 Public types in `DbLive` that do what `DbLive.xunit` does, without depending on a test framework. They own a test database, list the SQL tests for discovery, run the deployment test and write the log to a delegate. Every adapter (0099-06-02 to 0099-06-05) builds on them, and so can a user of any framework. `DbLive.xunit` becomes a thin adapter over them.

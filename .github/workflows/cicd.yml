@@ -79,6 +79,9 @@ jobs:
     - name: Create DbLive.xunit package
       run: dotnet pack 'src/DbLive.xunit/DbLive.xunit.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
 
+    - name: Create DbLive.xunit.v3 package
+      run: dotnet pack 'src/DbLive.xunit.v3/DbLive.xunit.v3.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
+
     - name: Create DbLive.MSSQL package
       run: dotnet pack 'src/DbLive.MSSQL/DbLive.MSSQL.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
 

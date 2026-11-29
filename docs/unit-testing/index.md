@@ -2,9 +2,9 @@
 
 DbLive tests are plain `.sql` files with Arrange, Act and Assert sections. Every test runs inside a transaction that is **always rolled back**, so tests need no cleanup and can run again and again.
 
-The tests run as normal xUnit tests in Visual Studio Test Explorer and in `dotnet test`, one test case per file (package `DbLive.xunit`). You need no shared test database: the test fixture deploys your scripts into a new database, in Docker (Testcontainers) or on a local server, runs the tests against it and drops it at the end. SQL tests then work like ordinary C# unit tests: every developer and every CI run gets the same database, built from the same scripts.
+The tests run as normal xUnit tests in Visual Studio Test Explorer and in `dotnet test`, one test case per file (package `DbLive.xunit` for xUnit v2, `DbLive.xunit.v3` for xUnit v3). You need no shared test database: the test fixture deploys your scripts into a new database, in Docker (Testcontainers) or on a local server, runs the tests against it and drops it at the end. SQL tests then work like ordinary C# unit tests: every developer and every CI run gets the same database, built from the same scripts.
 
-A deployment never runs the tests, so a production deployer does not. With another test framework than xUnit v2, see [SQL tests without xUnit v2](#sql-tests-without-xunit-v2).
+A deployment never runs the tests, so a production deployer does not. With another test framework than xUnit, see [SQL tests in another test framework](#sql-tests-in-another-test-framework).
 
 Tutorial: [Add a Stored Procedure and a Unit Test](stored-proc-and-unit-test.md).
 
@@ -193,7 +193,7 @@ A `begin transaction` without `commit` in the test itself fails it the same way.
 
 ## Running tests in Visual Studio and CI (xUnit)
 
-`DbLive.xunit` (xUnit v2) turns every SQL test file into an xUnit test case. For a new solution, `dotnet new dblive` creates the SQL project together with this test project, its fixture and both test classes ([Getting Started](../gettingstarted.md#with-the-template)). To add the tests to an existing SQL project, create a test project next to it (here `MyDb`) and reference it. Run the commands in the folder that contains the project folder `MyDb`, not inside it (after [Getting Started](../gettingstarted.md), `cd ..` first): a project created inside `MyDb` becomes part of it, because the SDK compiles every `.cs` file under the project folder, and `MyDb` stops building.
+`DbLive.xunit` (xUnit v2) turns every SQL test file into an xUnit test case; on xUnit v3 use `DbLive.xunit.v3` ([xUnit v3](#xunit-v3) says what differs). For a new solution, `dotnet new dblive` creates the SQL project together with this test project, its fixture and both test classes ([Getting Started](../gettingstarted.md#with-the-template)). To add the tests to an existing SQL project, create a test project next to it (here `MyDb`) and reference it. Run the commands in the folder that contains the project folder `MyDb`, not inside it (after [Getting Started](../gettingstarted.md), `cd ..` first): a project created inside `MyDb` becomes part of it, because the SDK compiles every `.cs` file under the project folder, and `MyDb` stops building.
 
 ```bash
 dotnet new xunit -n MyDb.Tests
@@ -203,7 +203,7 @@ dotnet add MyDb.Tests package DbLive.Testcontainers.MSSQL   # SQL Server in Dock
 dotnet sln add MyDb.Tests                                    # when the folder has a solution file (Visual Studio creates one)
 ```
 
-- The `xunit` template adds `Microsoft.NET.Test.Sdk`, `xunit` and `xunit.runner.visualstudio`. `DbLive.xunit` works with xUnit v2, `xunit` 2.9.2 or later; if the template created an xUnit v3 project, switch it to the `xunit` 2.x package (2.9.3 is the last one). With an older `xunit` 2 the restore fails with `NU1107: Version conflict detected for xunit.extensibility.core`: update the `xunit` package rather than adding `xunit.extensibility.core` as the message suggests.
+- The `xunit` template adds `Microsoft.NET.Test.Sdk`, `xunit` and `xunit.runner.visualstudio`. `DbLive.xunit` works with xUnit v2, `xunit` 2.9.2 or later; if the template created an xUnit v3 project, use `DbLive.xunit.v3` instead ([xUnit v3](#xunit-v3)), or switch the project to the `xunit` 2.x package (2.9.3 is the last one). With an older `xunit` 2 the restore fails with `NU1107: Version conflict detected for xunit.extensibility.core`: update the `xunit` package rather than adding `xunit.extensibility.core` as the message suggests.
 - For PostgreSQL in Docker, add `DbLive.Testcontainers.PostgreSQL`. To test against a server you run, add the provider package (`DbLive.MSSQL` or `DbLive.PostgreSQL`) instead and use its builder from the table below.
 
 ### 1. A fixture builder
@@ -268,9 +268,50 @@ public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
 
 `[SqlDeployFact]` deploys the project to an empty database the way production does (the release, the breaking phase, the breaking phase again) and checks that the second breaking deployment does not change the schema. It takes the same fixture builders: [Deployment Tests](deployment-tests.md).
 
-## SQL tests without xUnit v2
+### xUnit v3
 
-`[SqlFact]` and `[SqlDeployFact]` need xUnit v2. With another test framework (NUnit, MSTest, xUnit v3, TUnit), the types of the namespace `DbLive.Testing` in the `DbLive` package do the same work in test classes of your own, with the same [fixture builders](#1-a-fixture-builder). `DbLive.xunit` is built on them.
+`DbLive.xunit.v3` does the same for xUnit v3 (`xunit.v3` 3.0.0 or later), with the same type names in the same namespace `DbLive.xunit`. A test project references xUnit v2 or v3, never both, so it references one of the two packages.
+
+```bash
+dotnet add MyDb.Tests package DbLive.xunit.v3
+dotnet add MyDb.Tests package DbLive.Testcontainers.MSSQL   # SQL Server in Docker
+```
+
+```csharp
+using DbLive.MSSQL;
+using DbLive.Testing;
+using DbLive.xunit;
+using System.Reflection;
+using Xunit;
+
+public class MyDbTestFixture()
+    : DbLiveTestFixture(new MsSqlContainerFixtureBuilder(Assembly.Load("MyDb")), dropDatabaseOnComplete: true);
+
+public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
+    : IClassFixture<MyDbTestFixture>
+{
+    [SqlFact]
+    public async Task Sql(string testFileRelativePath)
+    {
+        TestRunResult result = await fixture.Tester.RunTestAsync(output.WriteLine, testFileRelativePath);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+    }
+}
+```
+
+What differs from xUnit v2:
+
+- `[SqlFact]` takes no fixture type: it reads the SQL tests of the project of the class fixture, the `IClassFixture<T>` of the test class whose `T` derives from `DbLiveTestFixture`. A class without one, with two, or with a fixture that is abstract or has no public parameterless constructor gets one failing test that says what is wrong.
+- `ITestOutputHelper` is in the namespace `Xunit`; there is no `Xunit.Abstractions`. The deployment test is the same: `new DeploymentTest(...).DeployAsync(output)` in a `[SqlDeployFact]` method.
+- An `xunit.v3` older than 3.0.0 restores with the warning `NU1608: ... xunit.v3.core 2.0.3 requires xunit.v3.extensibility.core (= 2.0.3) but version xunit.v3.extensibility.core 3.0.0 was resolved`, and `dotnet test` then finds no test in the project and passes. Update the `xunit.v3` package.
+- `xunit.v3` 4.0 and later run on Microsoft.Testing.Platform v2. On the .NET 10 SDK, `dotnet test` in its default VSTest mode then fails with "Testing with VSTest target is no longer supported by Microsoft.Testing.Platform". Turn on the Microsoft.Testing.Platform mode of `dotnet test` in `global.json` (`{ "test": { "runner": "Microsoft.Testing.Platform" } }`), or reference `xunit.v3.mtp-off` instead of `xunit.v3` to stay on VSTest. A solution that also has xUnit v2 test projects needs VSTest. This comes from xUnit and the .NET SDK; DbLive works in both modes.
+- An error in the project fails one test named after the test method. When the fixture deploys the project before it and fails with the same error, the test reports that the class fixture threw in `InitializeAsync`, with the error.
+
+To move a test project from `DbLive.xunit`: replace the packages `xunit` with `xunit.v3` and `DbLive.xunit` with `DbLive.xunit.v3`, set `<OutputType>Exe</OutputType>` (an xUnit v3 test project is an executable), remove `(TestFixture = typeof(...))` from `[SqlFact]` and `using Xunit.Abstractions;`.
+
+## SQL tests in another test framework
+
+`[SqlFact]` and `[SqlDeployFact]` need xUnit, v2 or v3. With another test framework (NUnit, MSTest, TUnit), the types of the namespace `DbLive.Testing` in the `DbLive` package do the same work in test classes of your own, with the same [fixture builders](#1-a-fixture-builder). `DbLive.xunit` and `DbLive.xunit.v3` are built on them.
 
 | Type | What it does |
 |------|--------------|
@@ -301,8 +342,8 @@ TestRunResult result = await database.Tester.RunTestAsync(Console.WriteLine, tes
 await database.DisposeAsync();
 ```
 
-- `Console.WriteLine` stands for the output of the test in your framework, for example `TestContext.WriteLine` in MSTest and NUnit or `ITestOutputHelper.WriteLine` in xUnit v3. The deployment test writes the log of DbLive there. A builder of your own logs there with `LogTo`: `builder.LogTo(TestContext.WriteLine)`.
-- Create the test database in the setup of the test class (`[ClassInitialize]` in MSTest, `[OneTimeSetUp]` in NUnit, a class fixture in xUnit v3) and dispose it in its cleanup. Test classes that run in parallel each get a database of their own.
+- `Console.WriteLine` stands for the output of the test in your framework, for example `TestContext.WriteLine` in MSTest and NUnit. The deployment test writes the log of DbLive there. A builder of your own logs there with `LogTo`: `builder.LogTo(TestContext.WriteLine)`.
+- Create the test database in the setup of the test class (`[ClassInitialize]` in MSTest, `[OneTimeSetUp]` in NUnit) and dispose it in its cleanup. Test classes that run in parallel each get a database of their own.
 - Name each test case by `RelativePath`, the path of the test file (`Tests/Orders/select-order.test.sql`). `SourceFilePath` is the `.sql` file in the SQL project, for a framework that can open the source of a test.
 - When the deployment fails, `DeployAsync` drops the database and throws the error of the deployment.
 - Do not catch an exception of `DbLiveSqlTests.Get`: an error in the project, such as a file outside the [project folders](../project/structure.md#folders), must fail the test run instead of leaving it with no SQL tests.
