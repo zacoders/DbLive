@@ -1,0 +1,65 @@
+---
+type: feature
+priority: medium
+created: 2026-11-29
+---
+# SQL tests on xUnit v3, MSTest, NUnit and TUnit
+
+## Goal
+A user of another test framework gets what a user of xUnit v2 gets from `DbLive.xunit`. First a core without a test framework in `DbLive`, then adapters over it: xUnit v3 and MSTest, then NUnit and TUnit if they turn out to be simple.
+
+Decision of the maintainer, 2026-11-29: build the core first, then support MSTest and xUnit v3 next to xUnit v2 (`DbLive.xunit`, xunit 2.9) if that is not hard. NUnit and TUnit are optional and are done only if they are simple. This decision takes up the idea `tasks/ideas/tests-without-xunit-v2.md` (2026-11-14), which moved here.
+
+## Problem
+`DbLive.xunit` supports xUnit v2 only. For other frameworks the docs offer one recipe: a fixture builder and `RunAllTestsAsync` in one test (Section 8.2 of `docs/llms-full.txt`, "Running all tests without xUnit" in `docs/unit-testing/index.md`). Compared with xUnit v2, such a user does not get:
+
+- Every SQL test as its own test case, as `[SqlFact]` gives. One test runs them all, and a failure is one `UnitTestsFailedException` with the list of failed files.
+- The deployment test with the schema check. `DeploymentTest.DeployAsync` takes the `ITestOutputHelper` of xUnit v2, and the schema snapshot and its comparison are internal (0096-80).
+- A test database that DbLive drops. `DropDbAsync` is internal (0096-81). With a container builder there is nothing to drop. On their own server, the user drops a database with a fixed name with their own SQL before the deployment.
+- The DbLive log in the test output. `LogToXUnitOutput` is for xUnit v2 only. `LogTo(Serilog.ILogger)` works with any framework, but it does not write to the output of the test.
+
+xUnit v3 is the current major version of xUnit, and a new solution is likely to use xUnit v3, MSTest or TUnit. Such a solution keeps a separate xUnit v2 test project for the SQL tests, or it gives up a test case per SQL file and the deployment test.
+
+## What an adapter gives
+This is what `DbLive.xunit` gives on xUnit v2. Each adapter task checks its framework against this list:
+
+1. Every SQL test file is a test case of its own, named by its relative path (`Tests/Orders/select-order.test.sql`). A new file appears after a build.
+2. "Go to source" in the IDE opens the `.sql` file. This is nice to have: the other items matter more.
+3. Each test class gets a new database, deployed once before its tests and dropped after them. Test classes run in parallel, each on its own database.
+4. The deployment test with the schema check (Section 13.3 of `docs/llms-full.txt`).
+5. The DbLive log is in the output of the test.
+6. An error of the project found during discovery (`ScriptsNotEmbeddedException`, an invalid `settings.json`) fails `dotnet test` with the exception. It must not end as zero tests and a green run. The same applies to an invalid fixture type (0096-116).
+
+## Plan
+1. The core (0099-06-01): public types in `DbLive`, namespace `DbLive.Testing`, with no dependency on a test framework. `DbLive.xunit` becomes a thin adapter over the core. Its public API does not change, and its tests pass unchanged.
+2. xUnit v3 (0099-06-02). It is the closest framework to xUnit v2 and the current xUnit. A user of `DbLive.xunit` moves to it in the same way xUnit itself moves from v2 to v3.
+3. MSTest (0099-06-03).
+4. NUnit (0099-06-04) and TUnit (0099-06-05), both optional.
+
+Each adapter task starts with a spike: a test project on that framework against `src/Demo/DemoMSSQL`, built on the core only and checked against the list above. The spike decides between two forms:
+
+- A recipe in the docs, built on the core. This works when the data-driven tests of the framework give items 1, 3, 4, 5 and 6 with about 20 lines of the user's code.
+- A package `DbLive.<Framework>`. This is needed when the framework requires extension code (an attribute, a discoverer), or when the recipe is long enough that users would copy it wrong.
+
+A package costs more than a recipe: PublicAPI files, a README, a test project in CI, a pack step in `.github/workflows/cicd.yml`, and a range of framework versions to follow. A recipe also needs a test: a test project in the repository that follows the recipe as written, as `TestsWithoutXunitRecipeTests` does for the recipe without xUnit. A framework with frequent major releases (TUnit) is better served by a recipe.
+
+Open questions:
+- [ ] The template (`dotnet new dblive`) creates an xUnit v2 test project. When 0099-06-02 is done, should it switch to xUnit v3, or offer a choice `--test-framework` (xunit2, xunit3, mstest)? Proposed: switch to xUnit v3, and add a choice only when a second framework gets a package.
+- [ ] Once xUnit v3 is done, should the docs keep xUnit v2 (`DbLive.xunit`) as an equal option or call it the old way? Proposed: keep the package as it is, and lead the docs with xUnit v3.
+
+## Tasks
+- [ ] `0099-06-01-testing-core.md`: the core without a test framework, and `DbLive.xunit` over it
+- [ ] `0099-06-02-xunit-v3.md`: xUnit v3
+- [ ] `0099-06-03-mstest.md`: MSTest
+- [ ] `0099-06-04-nunit.md`: NUnit, optional
+- [ ] `0099-06-05-tunit.md`: TUnit, optional
+
+## Done when
+- [ ] 0099-06-01, 0099-06-02 and 0099-06-03 closed
+- [ ] 0099-06-04 and 0099-06-05 closed, or the decision not to do them recorded in their Notes
+- [ ] The template question decided and done
+
+## Notes
+- 2026-11-14 (idea): came up in 0096-81, which made `DropDbAsync` internal. Without xUnit, nothing drops a test database with a random name. A fixture without xUnit for that alone would add a public type in place of `IDbLiveDA` and would cover only part of what such a user does not get.
+- 2026-11-26 (idea): an agent played a new user and reviewed the docs (chat with the maintainer). It named xUnit v2 the main technical risk of choosing DbLive for a project that will live for several years. It suggested building the core without a test framework first, with a deployment test that writes to an `Action<string>`, and then an adapter for xUnit v3. This was not a request of a user: DbLive has no users yet besides the maintainer.
+- 2026-11-29: the idea became this task (decision of the maintainer, Goal). The open question of the idea "Do users ask for it, and for which frameworks?" is answered by that decision. Its other two questions (the core inside `DbLive` or in a package of its own, the schema check without xUnit) moved to 0099-06-01.

@@ -16,6 +16,7 @@ Tests are now written mostly by LLMs. Prefer APIs they already know: the helpers
 - [ ] `0099-03-expected-error-tests.md`: testing that a procedure raises an error
 - [ ] `0099-04-several-assertions-per-test.md`: several assertions in one test
 - [ ] `0099-05-comparison-and-tsqlt-page.md`: comparison page and "Coming from tSQLt"; its tSQLt rows follow the tasks above
+- [ ] `0099-06-test-frameworks.md`: SQL tests on xUnit v3, MSTest, NUnit and TUnit, over a core without a test framework (0099-06-01 to 0099-06-05)
 
 Ideas about tests, not decided yet:
 - `tasks/ideas/migration-step-tests.md`: tests of a migration step on prepared data
@@ -68,3 +69,4 @@ What it changes:
 - 2026-11-03: the testing tasks found during #96 (outside review of 2026-10-31) moved here: 0096-29 → 0099-01, 0096-23 → 0099-02, 0096-24 → 0099-03, 0096-28 → 0099-04.
 - 2026-11-08: the comparison page moved here too, 0096-21 → 0099-05 (decision of the maintainer: the page is mostly about tests). Before, it stayed under #96 as documentation.
 - 2026-11-26: a review of the docs by an agent that played a new user (chat with the maintainer) ordered these tasks by what it would meet first in a project: the `error` assert (0099-03), the mandatory assert, rows in any order (0099-02), `SpyProcedure`, `FakeTable` (0099-01). Reasons: a test that a procedure rejects bad input is among the first tests of a project, and on SQL Server its `try`/`catch` patterns break on a `catch` that rolls back and on a doomed transaction; a PostgreSQL test with `select 'rows'::text` checks nothing and passes, and an agent makes that mistake; with a new database per test class and a rolled-back transaction per test, tests through the real tables are acceptable, so `FakeTable` is needed less often than the others. Input for the maintainer, not a decision.
+- 2026-11-29: the idea `tasks/ideas/tests-without-xunit-v2.md` became 0099-06 (decision of the maintainer: a core without a test framework, then MSTest and xUnit v3 next to xUnit v2; NUnit and TUnit optional).
