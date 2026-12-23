@@ -78,7 +78,7 @@ No project folder may be inside another one. A file that is in two of them, such
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `NumberOfThreadsForCodeDeploy` | `10` | Code files deployed in parallel. Forced to 1 with `TransactionWrapLevel: Deployment`. |
-| `NumberOfThreadsForTestsRun` | `10` | SQL tests run in parallel by the deployment test (`[SqlDeployFact]`) and `RunAllTestsAsync()`. With more than 1, a test that fails [runs once more, alone](../unit-testing/index.md#a-failed-test-runs-again-alone). |
+| `NumberOfThreadsForTestsRun` | `1` | SQL tests that the deployment test (`[SqlDeployFact]`) and `RunAllTestsAsync()` run at a time. More than 1 runs them [in parallel](../unit-testing/index.md#tests-in-parallel). |
 
 ### Timeouts
 

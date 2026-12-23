@@ -9,7 +9,7 @@ namespace DbLive.PostgreSQL.Tests;
 /// the same, and updates the row of the other.
 /// </summary>
 [SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
-public class ParallelTestsRerunTests(PostgreSqlFixture fixture, ITestOutputHelper output)
+public class SqlTestsInParallelTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {
 	// a sequence is not rolled back: 1 and 2 are the runs in parallel, which wait for each other, 3 is the run alone, which does not.
@@ -36,6 +36,7 @@ public class ParallelTestsRerunTests(PostgreSqlFixture fixture, ITestOutputHelpe
 	public async Task Deadlocked_test_passes_when_it_runs_again_alone()
 	{
 		using TempProject project = new TempProject()
+			.AddFile("settings.json", """{ "NumberOfThreadsForTestsRun": 10 }""")
 			.AddFile("Migrations/001.migration.sql", """
 				create table a ( x int not null );
 				create table b ( x int not null );

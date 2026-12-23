@@ -7,7 +7,7 @@ closed: 2026-12-23
 # Run a failed SQL test again, alone, when the tests run in parallel
 
 ## Release note
-A SQL test no longer fails the deployment test (`[SqlDeployFact]`) or `RunAllTestsAsync` only because other tests ran at the same time, for example with a deadlock. Every test that fails in the parallel run runs once more after the others, alone, and the second result counts. The first failure stays in the log as a warning (`FAILED in parallel with other tests, will run again alone: ...`). Nothing to change on your side: application locks in `setup.test.sql` and `"NumberOfThreadsForTestsRun": 1` still work, and are now only a way to make a run with many conflicts faster. A test that really fails now runs twice.
+With `NumberOfThreadsForTestsRun` above 1, a SQL test no longer fails the deployment test (`[SqlDeployFact]`) or `RunAllTestsAsync` only because other tests ran at the same time, for example with a deadlock. Every test that fails in the parallel run runs once more after the others, alone, and the second result counts. The first failure stays in the log as a warning (`FAILED in parallel with other tests, will run again alone: ...`).
 
 ## Problem
 `RunAllTestsAsync`, which the deployment test calls too, runs 10 tests at a time (`NumberOfThreadsForTestsRun`) in one database. A test could then fail only because of the others, a different one on every run:
@@ -69,10 +69,10 @@ Open questions of the first plan, all closed by running every failed test again:
 
   The time did not grow: about 1.9 s and 2.4 s a run, before and now; the first run 5 to 11 s.
 - Verified on SQL Server 2025: a test can get a wrong result instead of an error. 20 tests replace a procedure that returns 20 with one that returns 7, 20 others only call it: in the first runs on a new database 1 to 4 of the others got 7, the procedure that another test had replaced and not committed. They fail on the assertion, so recognizing the errors by number would miss them. Msg 2801 did not appear in this experiment (85 runs).
-- What the second run cannot find: a test that called the replaced procedure and passed all the same. Only a lock keeps the two kinds of tests apart.
+- What the second run cannot find: a test that called the replaced procedure and passed all the same. Solved in `0099-08-01-tests-see-objects-of-other-tests.md`: tests that change objects run alone. The application lock left the docs with it.
 - Verified: a test that commits its rows fails first with `The transaction of the test ended before the test did` and the second time with `Violation of PRIMARY KEY constraint`. So the first error goes to the log when it happens, not only when the second run passes.
 - The integration tests make the deadlock certain, not likely: the two tests wait for each other through a sequence, which is not rolled back, so the run alone does not wait. Their assertion reads no table: with a `select` from the tables of the deadlock after the `catch`, the test was once the victim of a second deadlock and failed with 1205 instead of the expected error.
 
 ## Result
 - `UnitTestsRunner.RunAllTestsAsync` collects the tests that failed in the parallel run and runs them again one at a time, sorted by path. Counts and `UnitTestsFailedException` come from the second result. No change in the providers and in the public API.
-- Tests: four new ones in `UnitTestsRunnerTests`; `ParallelTestsRerunTests` for SQL Server (the deadlock fails the test, and the code under test catches it) and PostgreSQL. All three cases fail with the old runner.
+- Tests: four new ones in `UnitTestsRunnerTests`; `SqlTestsInParallelTests` for SQL Server (the deadlock fails the test, and the code under test catches it) and PostgreSQL. All three cases fail with the old runner.

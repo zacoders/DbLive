@@ -246,9 +246,42 @@ public class UnitTestsRunnerTests
 	}
 
 	[Fact]
+	public async Task By_default_the_tests_run_one_at_a_time_in_the_order_of_the_project()
+	{
+		MockSet mockSet = new();
+
+		UnitTestsRunner runner = mockSet.CreateUsingMocks<UnitTestsRunner>();
+
+		// t2 changes objects: with one thread it keeps its place.
+		TestItem[] tests = [.. Enumerable.Range(1, 5).Select(i => new TestItem
+		{
+			Name = $"t{i}.sql",
+			FileData = new FileData { RelativePath = $"Tests/t{i}.sql", Content = i == 2 ? "drop view v;" : "select 1;" }
+		})];
+		mockSet.DbLiveProject.GetTestsAsync().Returns(tests);
+
+		ConcurrentQueue<TestItem> started = new();
+		int running = 0;
+
+		mockSet.UnitTestItemRunner.RunTestAsync(Arg.Any<TestItem>()).Returns(async call =>
+		{
+			started.Enqueue(call.Arg<TestItem>());
+			Assert.Equal(1, Interlocked.Increment(ref running));
+			await Task.Delay(20);
+			_ = Interlocked.Decrement(ref running);
+			return new TestRunResult { IsSuccess = true };
+		});
+
+		await runner.RunAllTestsAsync();
+
+		Assert.Equal(tests, started);
+	}
+
+	[Fact]
 	public async Task Test_that_fails_in_parallel_and_passes_alone_is_passed()
 	{
 		MockSet mockSet = new();
+		mockSet.SettingsAccessor.GetProjectSettingsAsync().Returns(new DbLiveSettings { NumberOfThreadsForTestsRun = 10 });
 
 		UnitTestsRunner runner = mockSet.CreateUsingMocks<UnitTestsRunner>();
 
@@ -281,6 +314,7 @@ public class UnitTestsRunnerTests
 	public async Task Test_that_fails_alone_too_fails_with_the_error_of_its_second_run()
 	{
 		MockSet mockSet = new();
+		mockSet.SettingsAccessor.GetProjectSettingsAsync().Returns(new DbLiveSettings { NumberOfThreadsForTestsRun = 10 });
 
 		UnitTestsRunner runner = mockSet.CreateUsingMocks<UnitTestsRunner>();
 
@@ -312,6 +346,7 @@ public class UnitTestsRunnerTests
 	public async Task Failed_tests_run_again_after_all_others_one_at_a_time()
 	{
 		MockSet mockSet = new();
+		mockSet.SettingsAccessor.GetProjectSettingsAsync().Returns(new DbLiveSettings { NumberOfThreadsForTestsRun = 10 });
 
 		UnitTestsRunner runner = mockSet.CreateUsingMocks<UnitTestsRunner>();
 
@@ -350,6 +385,56 @@ public class UnitTestsRunnerTests
 		await runner.RunAllTestsAsync();
 
 		Assert.Equal(["Tests/t2.sql", "Tests/t4.sql", "Tests/t6.sql"], secondRuns);
+	}
+
+	[Fact]
+	public async Task Tests_that_change_objects_never_run_next_to_another_test()
+	{
+		MockSet mockSet = new();
+		mockSet.SettingsAccessor.GetProjectSettingsAsync().Returns(new DbLiveSettings { NumberOfThreadsForTestsRun = 10 });
+
+		UnitTestsRunner runner = mockSet.CreateUsingMocks<UnitTestsRunner>();
+
+		// t2 and t4 change objects in the test, t6 in its setup; t6 fails.
+		TestItem[] tests = [.. Enumerable.Range(1, 8).Select(i => new TestItem
+		{
+			Name = $"t{i}.sql",
+			FileData = new FileData { RelativePath = $"Tests/t{i}.sql", Content = i is 2 or 4 ? "drop view v;" : "select 1;" },
+			SetupFileData = i == 6 ? new FileData { RelativePath = "Tests/setup.test.sql", Content = "drop view v;" } : null
+		})];
+		mockSet.DbLiveProject.GetTestsAsync().Returns(tests);
+
+		ConcurrentQueue<string> finished = new();
+		int running = 0, maxInParallel = 0;
+
+		mockSet.UnitTestItemRunner.RunTestAsync(Arg.Any<TestItem>()).Returns(async call =>
+		{
+			TestItem test = call.Arg<TestItem>();
+			int before = Interlocked.Increment(ref running);
+			await Task.Delay(50);
+			int after = Volatile.Read(ref running);
+
+			if (test == tests[1] || test == tests[3] || test == tests[5])
+			{
+				Assert.Equal((1, 1), (before, after));
+			}
+			else
+			{
+				maxInParallel = Math.Max(maxInParallel, after);
+			}
+
+			finished.Enqueue(test.FileData.RelativePath);
+			_ = Interlocked.Decrement(ref running);
+			return new TestRunResult { IsSuccess = test != tests[5], ErrorMessage = "failed" };
+		});
+
+		UnitTestsFailedException ex = await Assert.ThrowsAsync<UnitTestsFailedException>(runner.RunAllTestsAsync);
+
+		// it ran alone, so it does not run again.
+		Assert.Equal(["Tests/t6.sql"], ex.FailedTests);
+		Assert.Equal(8, ex.TotalCount);
+		Assert.Equal(["Tests/t2.sql", "Tests/t4.sql", "Tests/t6.sql"], finished.Skip(5));
+		Assert.True(maxInParallel > 1);
 	}
 
 	[Theory]

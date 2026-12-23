@@ -7,8 +7,11 @@ namespace DbLive.Testing;
 public interface IDbLiveTester
 {
 	/// <summary>
-	/// Runs all SQL tests of the project in parallel and logs the result of each. A test that fails runs once more after the others, alone,
-	/// and the second result counts: tests that run in parallel can fail because of each other, for example with a deadlock.
+	/// Runs all SQL tests of the project, one at a time, and logs the result of each.
+	/// With <c>NumberOfThreadsForTestsRun</c> of <c>settings.json</c> above 1 they run in parallel. A test that changes database objects
+	/// (<c>create</c>, <c>alter</c>, <c>drop</c>, <c>truncate</c> in the test or in its <c>setup.test.sql</c>) then runs after the others,
+	/// alone, so no other test sees the changed objects. A test that fails in parallel runs once more, alone, and the second result counts:
+	/// such tests can fail because of each other, for example with a deadlock.
 	/// Writes nothing to the <c>dblive</c> tables. Not part of a deployment: a production deployer does not call it.
 	/// </summary>
 	/// <exception cref="UnitTestsFailedException">A test failed. All tests run first.</exception>

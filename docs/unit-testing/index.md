@@ -180,31 +180,55 @@ Here `PlaceOrder` inserts into `Orders`, which references `Customers`, and calls
     select 'customer1@example.com' as recipient;
     ```
 
-Keep the tests that need the replacements in a folder of their own: the setup applies to every test of its folder.
+Keep the tests that need the replacements in a folder of their own: the setup applies to every test of its folder. The other tests never see the replaced objects: no test runs next to a test that replaces them, also [in parallel](#tests-that-change-database-objects-run-alone).
 
 On SQL Server:
 
 - `nocheck constraint all` switches off the foreign keys and the check constraints of that table. `NOT NULL`, primary keys and unique constraints stay.
 - A test file is one batch, so a test that replaces a procedure without a setup file needs `exec('create or alter procedure ...')`.
 - A function that a `WITH SCHEMABINDING` object uses cannot be replaced: `Cannot ALTER 'dbo.Tax' because it is being referenced by object 'vTax'.`
-- Other tests that use the same objects at that moment can fail; DbLive runs them again: see [Tests that replace objects, in parallel](#tests-that-replace-objects-in-parallel).
 
 On PostgreSQL:
 
-- `session_replication_role = replica` switches off the foreign keys and the ordinary triggers of **all** tables until the end of the test. Check constraints and `NOT NULL` stay. It needs a superuser, as the user of the test container is. Without one, drop the foreign key in the setup: `alter table orders drop constraint orders_customer_id_fkey;`. That locks both tables, and tests that run in parallel can deadlock; the failed ones [run again](#a-failed-test-runs-again-alone).
+- `session_replication_role = replica` switches off the foreign keys and the ordinary triggers of **all** tables until the end of the test. Check constraints and `NOT NULL` stay. It needs a superuser, as the user of the test container is. Without one, drop the foreign key in the setup: `alter table orders drop constraint orders_customer_id_fkey;`. That locks both tables until the end of the test.
 - Repeat the argument types exactly. `create or replace` with other types creates a second procedure next to the original, and the code under test may still call the original. Another parameter name or return type fails: `cannot change name of input parameter "recipient"`.
 
 ## Isolation and parallelism
 
 - Each test runs in its own transaction with `TestsTransactionIsolationLevel` (default `Serializable`) and a timeout of twice `UnitTestItemTimeout` (default 1 minute). The transaction is rolled back after the assertion, whatever the result. A test or its `setup.test.sql` that runs longer than `UnitTestItemTimeout` fails with `ExecutionTimeoutException` on both providers: `Execution Timeout Expired. The script ran longer than its timeout of 00:01:00.` Each file has its own limit, so the two together may run up to twice `UnitTestItemTimeout`.
 - A test must not end its transaction, and neither may the code it calls: see [Code that rolls back the transaction](#code-that-rolls-back-the-transaction).
-- The [deployment test](deployment-tests.md) and `RunAllTestsAsync()` run all tests in parallel (`NumberOfThreadsForTestsRun`, default 10), and a test that fails [once more, alone](#a-failed-test-runs-again-alone). `[SqlFact]` runs the tests one by one.
+- Tests run one at a time: with `[SqlFact]`, in the [deployment test](deployment-tests.md) and with `RunAllTestsAsync()`. The last two can run them [in parallel](#tests-in-parallel).
 
-### A failed test runs again, alone
+### Tests in parallel
 
-Tests that run at the same time in one database can fail only because of each other, a different one each time. For example, tests that write to and read the same tables can deadlock. So the deployment test and `RunAllTestsAsync()` run every test that failed once more, after all the others and one at a time. The second result counts, and there is nothing to configure.
+A small test takes milliseconds: 300 tests that insert a row and read it took less than 2 seconds on SQL Server 2025, one at a time. If your project has many or long tests, the deployment test and `RunAllTestsAsync()` can run them in parallel. Set the number of threads in `settings.json`:
 
-The first failure stays in the log as a warning:
+```json
+{
+    "NumberOfThreadsForTestsRun": 10
+}
+```
+
+Measure both. Tests that write to and read the same tables deadlock when they run at the same time, and SQL Server looks for deadlocks only every 5 seconds, more often after it found one:
+
+| Tests | One at a time | 10 threads |
+|-------|---------------|------------|
+| 300 that insert a row and read it by its key | 1.6 seconds | 0.2 to 0.6 seconds |
+| 40 that write to one table without an index | 0.2 seconds | 4 to 12 seconds |
+
+With more than one thread, DbLive keeps the tests from disturbing each other in two ways.
+
+#### Tests that change database objects run alone
+
+`Serializable` protects data, not the definitions of objects. While a test that replaced a procedure is running, SQL Server can run the replacement in other sessions too, before any commit, also when they are `Serializable`. A test next to it would get a wrong result, or a deadlock.
+
+So the tests that change database objects run after the others, one at a time. DbLive recognizes them by their text and the text of their `setup.test.sql`: `create`, `alter`, `drop`, `truncate`, `disable trigger`, `enable trigger` or `sp_rename`, also in a string such as `exec('create or alter procedure ...')`. Comments and temporary tables (`#t`, `create temp table`) do not count.
+
+A change made by a procedure that the test calls is not in its text, so DbLive does not recognize it. Keep one thread if you have such tests.
+
+#### A failed test runs again, alone
+
+Tests that run at the same time can fail only because of each other, a different one each time, for example with a deadlock. So every test that failed in parallel runs once more, after all the others and one at a time, and the second result counts. The first failure stays in the log as a warning:
 
 ```text
 [WRN] FAILED in parallel with other tests, will run again alone: Tests/Orders/add-order.test.sql. Error Message: Transaction (Process ID 68) was deadlocked on lock resources ...
@@ -215,29 +239,7 @@ The first failure stays in the log as a warning:
 
 - Read these warnings: a deadlock between two tests can also be one that your application has.
 - When a test fails twice with different errors, look at both. A test that [commits its rows](#code-that-rolls-back-the-transaction), for example, can fail the second time with a duplicate key.
-- Deadlocks take time: SQL Server looks for them every 5 seconds, more often after it found one. If many tests run again, set `NumberOfThreadsForTestsRun` to 1, or let the tests wait for each other with a lock, as [below](#tests-that-replace-objects-in-parallel).
-- With `NumberOfThreadsForTestsRun` set to 1 nothing runs in parallel, and a failed test does not run again.
-
-### Tests that replace objects, in parallel
-
-On SQL Server a test that [replaces objects](#replacing-dependencies) holds a schema lock on them until its rollback. In the deployment test and in `RunAllTestsAsync()`, other tests that use the same objects at that moment can fail, a different one each time: with a deadlock, with `The definition of object 'SendEmail' has changed since it was compiled.`, or with a wrong result, because they called the replaced procedure. `ReadCommitted` does not help. The failed tests [run again, alone](#a-failed-test-runs-again-alone), so the run passes.
-
-When many tests fail and run again, you can make the run faster: let the two kinds of tests wait for each other with an application lock, which ends with the transaction of the test. It must be the first statement of the setup:
-
-```sql
--- setup.test.sql of the tests that replace objects: one such test at a time
-exec sp_getapplock 'replaced objects', 'Exclusive', 'Transaction';
-go
-```
-
-```sql
--- setup.test.sql in the folders of the other tests that use these objects: together, but not with a test above
-exec sp_getapplock 'replaced objects', 'Shared', 'Transaction';
-```
-
-Or set `NumberOfThreadsForTestsRun` to 1. The time a test waits counts toward its `UnitTestItemTimeout`.
-
-On PostgreSQL the replacements above need no lock: the other tests keep calling the original procedure, and tests that create the same table wait for each other.
+- If many tests run again, one thread is probably faster.
 
 ### Code that rolls back the transaction
 
@@ -482,4 +484,4 @@ Before the first test, `RunAllTestsAsync` checks the connection string and the d
 - The [ProjectId](../features/project-id.md) matches. The check only compares: with a `ProjectId` in `settings.json`, a database with another value or with none fails with `ProjectIdMismatchException`. A deployment of the project stores the value, so this stops only tests run against a database the project was not deployed to.
 - The isolation levels in `settings.json` are supported by the database engine, as at the start of a deployment.
 
-Each result goes to the log with the relative path of the test (`PASSED: Tests/Orders/select-orders.test.sql`, or `FAILED: ...` with the reason); nothing is saved in the database. A test that fails [runs again, alone](#a-failed-test-runs-again-alone). If any test still fails, `RunAllTestsAsync` throws `UnitTestsFailedException` after all tests have run, so the calling test fails and a console app exits with a non-zero code. Its message names the failed tests (the first ten); it has `FailedCount`, `TotalCount` and `FailedTests` (relative paths of all failed test files). The deployment was a separate call and stays committed.
+Each result goes to the log with the relative path of the test (`PASSED: Tests/Orders/select-orders.test.sql`, or `FAILED: ...` with the reason); nothing is saved in the database. If any test fails, `RunAllTestsAsync` throws `UnitTestsFailedException` after all tests have run, so the calling test fails and a console app exits with a non-zero code. Its message names the failed tests (the first ten); it has `FailedCount`, `TotalCount` and `FailedTests` (relative paths of all failed test files). The deployment was a separate call and stays committed.

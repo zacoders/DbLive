@@ -1,0 +1,58 @@
+namespace DbLive.Tests.Deployers.Testing;
+
+public class SchemaChangeDetectorTests
+{
+	[Theory]
+	[InlineData("create or alter procedure dbo.SendEmail as select 1;")]
+	[InlineData("CREATE OR REPLACE FUNCTION f() returns int language sql as $$ select 1 $$;")]
+	[InlineData("alter table dbo.Orders nocheck constraint all;")]
+	[InlineData("alter\n\ttable orders drop constraint fk;")]
+	[InlineData("create table dbo.EmailLog ( Id int );")]
+	[InlineData("drop view if exists dbo.V;")]
+	[InlineData("truncate table dbo.Orders;")]
+	[InlineData("disable trigger dbo.Trg on dbo.Orders;")]
+	[InlineData("exec sp_rename 'dbo.Orders', 'Orders2';")]
+	// a test file is one batch on SQL Server, so a test without a setup replaces a procedure this way.
+	[InlineData("exec('create or alter procedure dbo.P as select 1');")]
+	// '--' in a string does not begin a comment, and a quote in a comment does not begin a string.
+	[InlineData("select '--'; drop table dbo.T;")]
+	[InlineData("-- it's a test\ndrop table dbo.T; -- it's gone")]
+	[InlineData("select 'it''s /*'; drop table dbo.T; select '*/';")]
+	// visible to every session.
+	[InlineData("create table ##shared ( Id int );")]
+	// a temporary table next to a real one.
+	[InlineData("create table #t ( Id int ); create table dbo.T ( Id int );")]
+	public void Changes_objects(string sql) => Assert.True(SchemaChangeDetector.ChangesObjects(sql));
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("insert into dbo.Orders values ( 1 ); exec dbo.CreateOrder; select 'rows' as assert; select 1 as x;")]
+	[InlineData("exec dbo.create_order; select created, dropped from dbo.Orders;")]
+	[InlineData("-- Arrange: create an order\ninsert into dbo.Orders values ( 1 );")]
+	[InlineData("/* drop table dbo.T;\n   alter table dbo.T */ select 1;")]
+	[InlineData("create table #t ( Id int ); truncate table #t; drop table #t;")]
+	[InlineData("drop table if exists #t; create table [#t] ( Id int );")]
+	[InlineData("drop table if exists tempdb..#t;")]
+	[InlineData("create temp table t ( id int );")]
+	[InlineData("create temporary table t as select 1;")]
+	[InlineData("declare @t table ( Id int ); insert into @t values ( 1 );")]
+	[InlineData("set local session_replication_role = replica;")]
+	public void Changes_no_objects(string sql) => Assert.False(SchemaChangeDetector.ChangesObjects(sql));
+
+	[Theory]
+	[InlineData("alter table dbo.T add X int;", null, true)]
+	[InlineData("select 1;", "alter table dbo.T add X int;", true)]
+	[InlineData("select 1;", "insert into dbo.T values ( 1 );", false)]
+	[InlineData("select 1;", null, false)]
+	public void Test_and_its_setup_file_are_checked(string test, string? setup, bool expected)
+	{
+		TestItem testItem = new()
+		{
+			Name = "t.sql",
+			FileData = new FileData { Content = test, RelativePath = "Tests/t.sql" },
+			SetupFileData = setup is null ? null : new FileData { Content = setup, RelativePath = "Tests/setup.test.sql" }
+		};
+
+		Assert.Equal(expected, SchemaChangeDetector.ChangesObjects(testItem));
+	}
+}

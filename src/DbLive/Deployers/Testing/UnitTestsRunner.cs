@@ -28,9 +28,15 @@ internal class UnitTestsRunner(
 			MaxDegreeOfParallelism = Math.Max(1, projectSettings.NumberOfThreadsForTestsRun)
 		};
 
-		bool testsRunInParallel = parallelOptions.MaxDegreeOfParallelism > 1 && tests.Count > 1;
+		// one thread: every test runs alone anyway, in the order of the project.
+		bool severalThreads = parallelOptions.MaxDegreeOfParallelism > 1;
+		ILookup<bool, TestItem> testsByRunAlone = tests.ToLookup(test => severalThreads && SchemaChangeDetector.ChangesObjects(test));
+		TestItem[] otherTests = [.. testsByRunAlone[false]];
+		TestItem[] testsThatChangeObjects = [.. testsByRunAlone[true]];
 
-		await Parallel.ForEachAsync(tests, parallelOptions, async (test, ct) =>
+		bool testsRunInParallel = severalThreads && otherTests.Length > 1;
+
+		await Parallel.ForEachAsync(otherTests, parallelOptions, async (test, ct) =>
 		{
 			ct.ThrowIfCancellationRequested();
 
@@ -49,9 +55,20 @@ internal class UnitTestsRunner(
 			AddResult(test, testResult);
 		}).ConfigureAwait(false);
 
-		// Tests that run in parallel in one database can fail only because of each other: a deadlock, a wait for a lock until the timeout,
-		// on SQL Server also a procedure that another test has replaced. Not told apart by the error, because there may be none: the test
-		// gets the result of the replaced procedure, or the code under test catches the deadlock. A test that passes alone has passed.
+		// never next to another test, which could see the changed objects and pass or fail because of them.
+		if (testsThatChangeObjects.Length > 0)
+		{
+			_logger.Information("Running the tests that change database objects, one at a time: {TestsCount}.", testsThatChangeObjects.Length);
+		}
+
+		foreach (TestItem test in testsThatChangeObjects)
+		{
+			AddResult(test, await _unitTestItemRunner.RunTestAsync(test).ConfigureAwait(false));
+		}
+
+		// Tests that run in parallel in one database can fail only because of each other: a deadlock, a wait for a lock until the timeout.
+		// Not told apart by the error: the code under test can catch the deadlock and fail the test in another way.
+		// A test that passes alone has passed.
 		int passedAloneCount = 0;
 		foreach (TestItem test in testsToRunAgain.OrderBy(t => t.FileData.RelativePath, StringComparer.Ordinal))
 		{
