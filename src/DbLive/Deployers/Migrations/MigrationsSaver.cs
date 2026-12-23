@@ -2,11 +2,13 @@
 namespace DbLive.Deployers.Migrations;
 
 internal class MigrationsSaver(
-		ILogger _logger,
+		ILogger logger,
 		IDbLiveDA _da,
 		ITimeProvider _timeProvider
 	) : IMigrationsSaver
 {
+	private readonly ILogger _logger = logger.ForContext(typeof(MigrationsSaver));
+
 	public async Task SaveAsync(ProjectSnapshot project)
 	{
 		// a row for every migration item of the project, with its hash, not its content: the project is the source of the scripts.

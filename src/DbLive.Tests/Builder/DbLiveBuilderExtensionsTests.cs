@@ -1,5 +1,7 @@
 using DbLive.MSSQL;
 using DbLive.PostgreSQL;
+using Microsoft.Extensions.Logging;
+using Serilog.Events;
 
 namespace DbLive.Tests.Builder;
 
@@ -157,6 +159,177 @@ public class DbLiveBuilderExtensionsTests
 		_ = Assert.Throws<ArgumentNullException>(() => builder.LogTo((Action<string>)null!));
 	}
 
+	[Theory]
+	[InlineData(LogLevel.Trace, "VRB DBG INF WRN ERR FTL")]
+	[InlineData(LogLevel.Debug, "DBG INF WRN ERR FTL")]
+	[InlineData(LogLevel.Information, "INF WRN ERR FTL")]
+	[InlineData(LogLevel.Warning, "WRN ERR FTL")]
+	[InlineData(LogLevel.Error, "ERR FTL")]
+	[InlineData(LogLevel.Critical, "FTL")]
+	[InlineData(LogLevel.None, "")]
+	public void LogTo_WriteLine_LogsTheMinimumLevelAndAbove(LogLevel minimumLevel, string expectedLevels)
+	{
+		List<string> lines = [];
+		using DbLiveBuilder builder = new DbLiveBuilder()
+			.LogTo(lines.Add, minimumLevel);
+
+		LogOneEventPerLevel(builder.GetRequiredService<Serilog.ILogger>());
+
+		// [12:34:56 INF] message
+		Assert.Equal(expectedLevels, string.Join(' ', lines.Select(line => line.Substring(10, 3))));
+	}
+
+	[Theory]
+	[InlineData(LogLevel.Trace, 6)]
+	[InlineData(LogLevel.Debug, 5)]
+	[InlineData(LogLevel.Information, 4)]
+	[InlineData(LogLevel.Warning, 3)]
+	[InlineData(LogLevel.Error, 2)]
+	[InlineData(LogLevel.Critical, 1)]
+	[InlineData(LogLevel.None, 0)]
+	public void LogToConsole_LogsTheMinimumLevelAndAbove(LogLevel minimumLevel, int expectedLevelCount)
+	{
+		using DbLiveBuilder builder = new DbLiveBuilder()
+			.LogToConsole(minimumLevel);
+		Serilog.ILogger logger = builder.GetRequiredService<Serilog.ILogger>();
+
+		Assert.Equal(
+			Enum.GetValues<LogEventLevel>().Order().TakeLast(expectedLevelCount),
+			Enum.GetValues<LogEventLevel>().Order().Where(logger.IsEnabled)
+		);
+	}
+
+	[Fact]
+	public void LogToConsole_WithoutALevel_LogsInformationAndAbove()
+	{
+		using DbLiveBuilder builder = new DbLiveBuilder()
+			.LogToConsole();
+		Serilog.ILogger logger = builder.GetRequiredService<Serilog.ILogger>();
+
+		Assert.True(logger.IsEnabled(LogEventLevel.Information));
+		Assert.False(logger.IsEnabled(LogEventLevel.Debug));
+	}
+
+	[Fact]
+	public void LogTo_LoggerFactory_PassesCategoryLevelPropertiesTextAndException()
+	{
+		using RecordingLoggerProvider provider = new();
+		using ILoggerFactory loggerFactory = LoggerFactory.Create(logging => logging.AddProvider(provider));
+		using DbLiveBuilder builder = new DbLiveBuilder()
+			.LogTo(loggerFactory);
+		InvalidOperationException error = new("boom");
+
+		builder.GetRequiredService<Serilog.ILogger>()
+			.ForContext(typeof(MigrationsSaver))
+			.Error(error, "Deployed {Count} migrations of {Project}, type {ItemType}", 2, "MyDb", MigrationItemType.Breaking);
+
+		LogEntry entry = Assert.Single(provider.Entries);
+		Assert.Equal("DbLive.Deployers.Migrations.MigrationsSaver", entry.Category);
+		Assert.Equal(LogLevel.Error, entry.Level);
+		Assert.Same(error, entry.Exception);
+		// the text of LogTo(Action<string>): Serilog writes a string without quotes and an enum with them.
+		Assert.Equal("Deployed 2 migrations of MyDb, type \"Breaking\"", entry.Text);
+		// AddJsonConsole writes the state with ToString().
+		Assert.Equal(entry.Text, entry.State.ToString());
+		// the values as they were logged, not values of Serilog.
+		Assert.Equal(
+			[
+				new("Count", 2),
+				new("Project", "MyDb"),
+				new("ItemType", MigrationItemType.Breaking),
+				new("{OriginalFormat}", "Deployed {Count} migrations of {Project}, type {ItemType}")
+			],
+			Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object?>>>(entry.State)
+		);
+	}
+
+	[Fact]
+	public void LogTo_LoggerFactory_EventWithoutAClass_HasTheCategoryDbLive()
+	{
+		using RecordingLoggerProvider provider = new();
+		using ILoggerFactory loggerFactory = LoggerFactory.Create(logging => logging.AddProvider(provider));
+		using DbLiveBuilder builder = new DbLiveBuilder()
+			.LogTo(loggerFactory);
+
+		builder.GetRequiredService<Serilog.ILogger>().Information("Deployed");
+
+		Assert.Equal("DbLive", Assert.Single(provider.Entries).Category);
+	}
+
+	[Fact]
+	public void LogTo_LoggerFactory_PassesEveryLevel()
+	{
+		using RecordingLoggerProvider provider = new();
+		using ILoggerFactory loggerFactory = LoggerFactory.Create(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(provider));
+		using DbLiveBuilder builder = new DbLiveBuilder()
+			.LogTo(loggerFactory);
+
+		LogOneEventPerLevel(builder.GetRequiredService<Serilog.ILogger>());
+
+		Assert.Equal(
+			[LogLevel.Trace, LogLevel.Debug, LogLevel.Information, LogLevel.Warning, LogLevel.Error, LogLevel.Critical],
+			provider.Entries.Select(entry => entry.Level)
+		);
+	}
+
+	[Fact]
+	public void LogTo_LoggerFactory_AppliesTheFiltersOfTheFactory()
+	{
+		using RecordingLoggerProvider provider = new();
+		// Logging:LogLevel of an application: the prefix DbLive, and one class with a level of its own.
+		using ILoggerFactory loggerFactory = LoggerFactory.Create(logging => logging
+			.AddFilter("DbLive", LogLevel.Error)
+			.AddFilter("DbLive.Deployers.Code.CodeDeployer", LogLevel.Debug)
+			.AddProvider(provider));
+		using DbLiveBuilder builder = new DbLiveBuilder()
+			.LogTo(loggerFactory);
+		Serilog.ILogger logger = builder.GetRequiredService<Serilog.ILogger>();
+
+		LogOneEventPerLevel(logger.ForContext(typeof(MigrationsSaver)));
+		LogOneEventPerLevel(logger.ForContext(typeof(CodeDeployer)));
+
+		Assert.Equal(
+			[
+				("DbLive.Deployers.Migrations.MigrationsSaver", LogLevel.Error),
+				("DbLive.Deployers.Migrations.MigrationsSaver", LogLevel.Critical),
+				("DbLive.Deployers.Code.CodeDeployer", LogLevel.Debug),
+				("DbLive.Deployers.Code.CodeDeployer", LogLevel.Information),
+				("DbLive.Deployers.Code.CodeDeployer", LogLevel.Warning),
+				("DbLive.Deployers.Code.CodeDeployer", LogLevel.Error),
+				("DbLive.Deployers.Code.CodeDeployer", LogLevel.Critical)
+			],
+			provider.Entries.Select(entry => (entry.Category, entry.Level))
+		);
+	}
+
+	[Fact]
+	public async Task LogTo_LoggerFactory_IsNotDisposedWithTheBuilder()
+	{
+		ILoggerFactory loggerFactory = Substitute.For<ILoggerFactory>();
+
+		using (DbLiveBuilder builder = new DbLiveBuilder().LogTo(loggerFactory))
+		{
+			_ = builder.GetRequiredService<Serilog.ILogger>();
+		}
+
+		await using (DbLiveBuilder builder = new DbLiveBuilder().LogTo(loggerFactory))
+		{
+			_ = builder.GetRequiredService<Serilog.ILogger>();
+		}
+
+		loggerFactory.DidNotReceive().Dispose();
+	}
+
+	[Fact]
+	public void LogTo_NullLoggerFactory_Throws()
+	{
+		using DbLiveBuilder builder = new();
+
+		ArgumentNullException ex = Assert.Throws<ArgumentNullException>(() => builder.LogTo((ILoggerFactory)null!));
+
+		Assert.Equal("loggerFactory", ex.ParamName);
+	}
+
 	[Fact]
 	public void SetProject_Null_Throws()
 	{
@@ -185,5 +358,39 @@ public class DbLiveBuilderExtensionsTests
 		ArgumentNullException ex = Assert.Throws<ArgumentNullException>(() => builder.SetDbConnection(null!));
 
 		Assert.Equal("sqlDbConnectionString", ex.ParamName);
+	}
+
+	private static void LogOneEventPerLevel(Serilog.ILogger logger)
+	{
+		foreach (LogEventLevel level in Enum.GetValues<LogEventLevel>().Order())
+		{
+			logger.Write(level, "message");
+		}
+	}
+
+	private sealed record LogEntry(string Category, LogLevel Level, object State, Exception? Exception, string Text);
+
+	/// <summary>
+	/// A provider of Microsoft.Extensions.Logging that keeps what a real one, such as the console, gets.
+	/// </summary>
+	private sealed class RecordingLoggerProvider : ILoggerProvider
+	{
+		public List<LogEntry> Entries { get; } = [];
+
+		public ILogger CreateLogger(string categoryName) => new RecordingLogger(categoryName, Entries);
+
+		public void Dispose()
+		{
+		}
+
+		private sealed class RecordingLogger(string category, List<LogEntry> entries) : ILogger
+		{
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+			public bool IsEnabled(LogLevel logLevel) => true;
+
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+				=> entries.Add(new LogEntry(category, logLevel, state!, exception, formatter(state, exception)));
+		}
 	}
 }

@@ -9,7 +9,8 @@ public static class DbLiveBuilderExtensions
 {
 	/// <summary>
 	/// Logs to the output of the xUnit test, which shows the log of DbLive next to the result of the test.
-	/// Calls <see cref="global::DbLive.DbLiveBuilderExtensions.LogTo(DbLiveBuilder, Action{string})"/> with <c>output.WriteLine</c>.
+	/// Calls <see cref="global::DbLive.DbLiveBuilderExtensions.LogTo(DbLiveBuilder, Action{string}, Microsoft.Extensions.Logging.LogLevel)"/>
+	/// with <c>output.WriteLine</c>.
 	/// </summary>
 	/// <param name="builder">The builder instance to configure.</param>
 	/// <param name="output">The output of the test, from its constructor or <c>TestContext.Current.TestOutputHelper</c>.</param>

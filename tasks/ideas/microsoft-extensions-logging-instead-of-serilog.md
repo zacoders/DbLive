@@ -6,7 +6,7 @@ created: 2026-12-23
 ## Idea
 DbLive logs through Serilog inside, and every user gets `Serilog` and `Serilog.Sinks.Console` with the package. Log through `Microsoft.Extensions.Logging.Abstractions` instead and drop both packages.
 
-`tasks/0099-07-microsoft-extensions-logging.md` adds `LogTo(ILoggerFactory)` as a bridge over Serilog. Its public methods stay the same here; only the bridge goes away.
+`tasks/done/0099-07-microsoft-extensions-logging.md` adds `LogTo(ILoggerFactory)` as a bridge over Serilog. Its public methods stay the same here; only the bridge goes away.
 
 Why:
 

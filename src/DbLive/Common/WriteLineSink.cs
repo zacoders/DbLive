@@ -5,7 +5,7 @@ using Serilog.Formatting.Display;
 namespace DbLive.Common;
 
 /// <summary>
-/// The sink of <see cref="DbLiveBuilderExtensions.LogTo(DbLiveBuilder, Action{string})"/>: one call of the delegate per event.
+/// The sink of <see cref="DbLiveBuilderExtensions.LogTo(DbLiveBuilder, Action{string}, Microsoft.Extensions.Logging.LogLevel)"/>: one call of the delegate per event.
 /// </summary>
 internal sealed class WriteLineSink(Action<string> writeLine) : ILogEventSink
 {

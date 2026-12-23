@@ -112,9 +112,11 @@ override DbLive.DeployParameters.Equals(object? obj) -> bool
 override DbLive.DeployParameters.GetHashCode() -> int
 override DbLive.DeployParameters.ToString() -> string!
 override DbLive.Testing.SqlTestInfo.ToString() -> string!
+static DbLive.DbLiveBuilderExtensions.LogTo(this DbLive.DbLiveBuilder! builder, Microsoft.Extensions.Logging.ILoggerFactory! loggerFactory) -> DbLive.DbLiveBuilder!
 static DbLive.DbLiveBuilderExtensions.LogTo(this DbLive.DbLiveBuilder! builder, Serilog.ILogger! logger) -> DbLive.DbLiveBuilder!
-static DbLive.DbLiveBuilderExtensions.LogTo(this DbLive.DbLiveBuilder! builder, System.Action<string!>! writeLine) -> DbLive.DbLiveBuilder!
+static DbLive.DbLiveBuilderExtensions.LogTo(this DbLive.DbLiveBuilder! builder, System.Action<string!>! writeLine, Microsoft.Extensions.Logging.LogLevel minimumLevel = Microsoft.Extensions.Logging.LogLevel.Information) -> DbLive.DbLiveBuilder!
 static DbLive.DbLiveBuilderExtensions.LogToConsole(this DbLive.DbLiveBuilder! builder) -> DbLive.DbLiveBuilder!
+static DbLive.DbLiveBuilderExtensions.LogToConsole(this DbLive.DbLiveBuilder! builder, Microsoft.Extensions.Logging.LogLevel minimumLevel) -> DbLive.DbLiveBuilder!
 static DbLive.DbLiveBuilderExtensions.SetDbConnection(this DbLive.DbLiveBuilder! builder, string! sqlDbConnectionString) -> DbLive.DbLiveBuilder!
 static DbLive.DbLiveBuilderExtensions.SetProject(this DbLive.DbLiveBuilder! builder, System.Reflection.Assembly! projectAssembly) -> DbLive.DbLiveBuilder!
 static DbLive.DbLiveBuilderExtensions.SetScriptsFolder(this DbLive.DbLiveBuilder! builder, string! scriptsPath) -> DbLive.DbLiveBuilder!

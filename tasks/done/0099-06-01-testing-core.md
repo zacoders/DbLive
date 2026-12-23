@@ -12,7 +12,7 @@ New in `DbLive`, namespace `DbLive.Testing`: SQL tests in any test framework, wi
 - `DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnDispose)`: a new database for a test class, deployed once. `Tester.RunTestAsync` runs one SQL test on it, `DisposeAsync` drops it.
 - `DbLiveSqlTests.Get(assembly)`: the SQL tests of the project, one `SqlTestInfo` per file (`RelativePath`, `SourceFilePath`), for the data source of a data-driven test. It reads the dll and needs no database.
 - `DbLiveDeploymentTest.RunAsync(fixtureBuilder, writeLine, dropDatabaseOnComplete)`: the deployment test, with the log of DbLive written to a delegate.
-- `LogTo(Action<string> writeLine)` on `DbLiveBuilder`: the log of DbLive, one line per event, for the output of a test.
+- `LogTo(Action<string> writeLine, LogLevel minimumLevel = LogLevel.Information)` on `DbLiveBuilder`: the log of DbLive, one line per event, for the output of a test.
 
 The docs describe SQL tests in a test framework other than xUnit with these types. On a server of your own the test database now gets a random name and DbLive drops it, so the SQL that dropped a database with a fixed name before the deployment is no longer needed. `DbLive.xunit` is built on these types; its API and its behavior do not change. It no longer depends on `Serilog.Sinks.XUnit`: a test project that uses that sink itself must reference it.
 

@@ -99,13 +99,50 @@ A deployment does not run the SQL tests, so a production deployer cannot run the
 
 ## Logging
 
-DbLive logs through Serilog. Without configuration nothing is logged.
+Without configuration nothing is logged. When several of these methods are called, the last one wins.
 
 ```csharp
 builder.LogToConsole();                                   // console
-builder.LogToXUnitOutput(testOutputHelper);               // xUnit test output (DbLive.xunit)
-builder.LogTo(myLogger);                                  // any Serilog logger
+builder.LogTo(loggerFactory);                             // the logging of the application (Microsoft.Extensions.Logging)
+builder.LogTo(mySerilogLogger);                           // any Serilog logger
+builder.LogTo(TestContext.WriteLine);                     // a delegate, one line per event: the output of a test
+builder.LogToXUnitOutput(testOutputHelper);               // xUnit test output (DbLive.xunit, DbLive.xunit.v3)
 ```
+
+The console and the delegate log Information and above. Another minimum level is a `LogLevel` of `Microsoft.Extensions.Logging`:
+
+```csharp
+builder.LogToConsole(LogLevel.Warning);
+builder.LogTo(TestContext.WriteLine, LogLevel.Debug);
+```
+
+`Debug` adds the error of every code file that fails and is retried in the next round (see [Order, parallelism and retries](code.md#order-parallelism-and-retries)). `None` logs nothing.
+
+### In an application with a host
+
+A deployer is best a process of its own, and there `LogToConsole()` is enough. When DbLive runs inside an application with a host, pass it the `ILoggerFactory` of the host, and the log goes where the application logs:
+
+```csharp
+using DbLiveBuilder builder = new DbLiveBuilder()
+    .LogTo(host.Services.GetRequiredService<ILoggerFactory>())
+    .SqlServer()
+    .SetDbConnection(connectionString)
+    .SetProject(typeof(MyDbMarker).Assembly);
+```
+
+The log level filters of the application decide what is logged. The category of an event is the full name of the class that logs it, for example `DbLive.Deployers.Code.CodeDeployer`, so `DbLive` sets the level of the whole log:
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "DbLive": "Warning"
+    }
+  }
+}
+```
+
+The builder does not dispose the factory, nor a Serilog logger passed to `LogTo`.
 
 ## A typical pipeline
 

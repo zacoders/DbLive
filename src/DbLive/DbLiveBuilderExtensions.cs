@@ -1,5 +1,8 @@
 ﻿using Serilog.Core;
+using Serilog.Events;
 using System.Reflection;
+using ILoggerFactory = Microsoft.Extensions.Logging.ILoggerFactory;
+using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
 namespace DbLive;
 
@@ -11,15 +14,26 @@ namespace DbLive;
 public static class DbLiveBuilderExtensions
 {
 	/// <summary>
-	/// Logs to the console, with a Serilog console logger.
+	/// Logs to the console, with a Serilog console logger. Logs events of level Information and above.
 	/// </summary>
 	/// <param name="builder">The builder instance to configure.</param>
 	/// <returns>The same builder instance for chaining.</returns>
 	public static DbLiveBuilder LogToConsole(this DbLiveBuilder builder)
+		=> builder.LogToConsole(LogLevel.Information);
+
+	/// <summary>
+	/// Logs to the console, with a Serilog console logger. Logs events of level <paramref name="minimumLevel"/> and above.
+	/// </summary>
+	/// <param name="builder">The builder instance to configure.</param>
+	/// <param name="minimumLevel">The lowest level to log. <see cref="LogLevel.Debug"/> also shows the error of a code file that
+	/// fails and is retried; <see cref="LogLevel.None"/> logs nothing.</param>
+	/// <returns>The same builder instance for chaining.</returns>
+	public static DbLiveBuilder LogToConsole(this DbLiveBuilder builder, LogLevel minimumLevel)
 	{
 		return builder.ConfigureServices(services =>
 		{
 			Logger logger = new LoggerConfiguration()
+				.MinimumLevel.Is(ToSerilogLevel(minimumLevel))
 				.WriteTo.Console()
 				.CreateLogger();
 
@@ -45,27 +59,60 @@ public static class DbLiveBuilderExtensions
 	}
 
 	/// <summary>
+	/// Logs to <paramref name="loggerFactory"/>, the logging of the application (<c>Microsoft.Extensions.Logging</c>). Its log level
+	/// filters decide what is logged. The category is the full name of the class that logs, so <c>DbLive</c> in <c>Logging:LogLevel</c>
+	/// sets the level of the whole log of DbLive.
+	/// </summary>
+	/// <param name="builder">The builder instance to configure.</param>
+	/// <param name="loggerFactory">The factory, for example <c>host.Services.GetRequiredService&lt;ILoggerFactory&gt;()</c>.
+	/// The builder does not dispose it.</param>
+	/// <returns>The same builder instance for chaining.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="loggerFactory"/> is null.</exception>
+	public static DbLiveBuilder LogTo(this DbLiveBuilder builder, ILoggerFactory loggerFactory)
+	{
+		ArgumentNullException.ThrowIfNull(loggerFactory);
+
+		return builder.ConfigureServices(services =>
+		{
+			// every event reaches the sink: only the filters of the application apply.
+			Logger logger = new LoggerConfiguration()
+				.MinimumLevel.Verbose()
+				.WriteTo.Sink(new LoggerFactorySink(loggerFactory))
+				.CreateLogger();
+
+			_ = services.AddSingleton<ILogger>(logger);
+		});
+	}
+
+	/// <summary>
 	/// Logs to <paramref name="writeLine"/>, one line per event: <c>[12:34:56 INF] message</c>, the exception on the next lines.
 	/// For the output of a test in any test framework: <c>LogTo(TestContext.WriteLine)</c>, <c>LogTo(output.WriteLine)</c>.
-	/// Logs events of level Information and above.
+	/// Logs events of level <paramref name="minimumLevel"/> and above.
 	/// </summary>
 	/// <param name="builder">The builder instance to configure.</param>
 	/// <param name="writeLine">Gets each line. Called one line at a time, also while SQL tests run in parallel.</param>
+	/// <param name="minimumLevel">The lowest level to log, Information by default. <see cref="LogLevel.Debug"/> also shows the error of
+	/// a code file that fails and is retried; <see cref="LogLevel.None"/> logs nothing.</param>
 	/// <returns>The same builder instance for chaining.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="writeLine"/> is null.</exception>
-	public static DbLiveBuilder LogTo(this DbLiveBuilder builder, Action<string> writeLine)
+	public static DbLiveBuilder LogTo(this DbLiveBuilder builder, Action<string> writeLine, LogLevel minimumLevel = LogLevel.Information)
 	{
 		ArgumentNullException.ThrowIfNull(writeLine);
 
 		return builder.ConfigureServices(services =>
 		{
 			Logger logger = new LoggerConfiguration()
+				.MinimumLevel.Is(ToSerilogLevel(minimumLevel))
 				.WriteTo.Sink(new WriteLineSink(writeLine))
 				.CreateLogger();
 
 			_ = services.AddSingleton<ILogger>(logger);
 		});
 	}
+
+	// the levels have the same numbers in both libraries: Trace and Verbose are 0, Critical and Fatal are 5.
+	// None is 6, above every level of Serilog, so nothing is logged.
+	private static LogEventLevel ToSerilogLevel(LogLevel level) => (LogEventLevel)level;
 
 	/// <summary>
 	/// The database to deploy to and to run the SQL tests against.

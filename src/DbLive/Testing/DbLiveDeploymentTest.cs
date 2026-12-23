@@ -19,8 +19,8 @@ public static class DbLiveDeploymentTest
 	/// deployment, and disposes the builder.
 	/// </summary>
 	/// <param name="fixtureBuilder">Gives the builder of a new database; disposed at the end.</param>
-	/// <param name="writeLine">Gets the log of DbLive (<see cref="DbLiveBuilderExtensions.LogTo(DbLiveBuilder, Action{string})"/>) and
-	/// the error of a drop after a failed deployment, which does not replace the error of the deployment.</param>
+	/// <param name="writeLine">Gets the log of DbLive (<see cref="DbLiveBuilderExtensions.LogTo(DbLiveBuilder, Action{string}, Microsoft.Extensions.Logging.LogLevel)"/>)
+	/// and the error of a drop after a failed deployment, which does not replace the error of the deployment.</param>
 	/// <param name="dropDatabaseOnComplete">Drops the database at the end, also when the deployment fails.</param>
 	/// <exception cref="ArgumentNullException"><paramref name="fixtureBuilder"/> or <paramref name="writeLine"/> is null.</exception>
 	/// <exception cref="UnitTestsFailedException">A SQL test failed.</exception>
