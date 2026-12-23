@@ -17,7 +17,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [ ] `0099-04-several-assertions-per-test.md`: several assertions in one test
 - [ ] `0099-05-comparison-and-tsqlt-page.md`: comparison page and "Coming from tSQLt"; its tSQLt rows follow the tasks above
 - [ ] `0099-06-test-frameworks.md`: SQL tests on xUnit v3, MSTest, NUnit and TUnit, over a core without a test framework (0099-06-01 to 0099-06-05)
-- [ ] `0099-08-rerun-deadlocked-tests.md`: run a test again that failed because of the tests running in parallel (deadlock)
+- [x] `0099-08-rerun-deadlocked-tests.md`: a test that fails while the tests run in parallel (deadlock) runs again, alone
 
 Ideas about tests, not decided yet:
 - `tasks/ideas/migration-step-tests.md`: tests of a migration step on prepared data

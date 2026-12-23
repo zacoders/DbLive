@@ -528,7 +528,11 @@ Before the first test it checks the database, and runs no test if a check fails:
 
 Each result goes to the log by the relative path of the test file: `PASSED: Tests/Orders/select-order.test.sql`, or `FAILED: <path>. Error Message: <why>` with the exception of the test; nothing is written to the `dblive` tables. If any test fails, `RunAllTestsAsync` throws `DbLive.Testing.UnitTestsFailedException` after all tests have run: "Unit test run failed. Failed test count X of Y: '<path>', '<path>'.", with the first ten failed tests by relative path, sorted, then "and N more". Its properties: `FailedCount`, `TotalCount`, and `FailedTests` (relative paths of the failed test files, sorted). Unhandled, it fails the calling test and gives a console app a non-zero exit code. The deployment was a separate call and stays committed: a failed test reports a bad release, the release stays deployed.
 
-Parallel tests with `Serializable` isolation that touch the same tables can deadlock. If they do, set `"NumberOfThreadsForTestsRun": 1` or `"TestsTransactionIsolationLevel": "ReadCommitted"`. For tests that replace database objects `ReadCommitted` does not help: Section 8.5.
+**A failed test runs again, alone.** Tests that run at the same time in one database can fail only because of each other: tests that write and read the same tables deadlock (Msg 1205 on SQL Server, `40P01` on PostgreSQL), tests that replace database objects disturb the tests that use them (Section 8.5). So `RunAllTestsAsync` runs every test that failed once more, after all the others and one at a time, whatever its error, and the second result is the result of the test (verified on both providers). Nothing to configure:
+- The first failure is a warning in the log, with its error: `FAILED in parallel with other tests, will run again alone: <path>. Error Message: <why>`. The second run logs `PASSED: <path>` or `FAILED: <path>. ...`. After the summary comes `Tests that failed in parallel with other tests and passed alone: N.` when there are any. Read these warnings: a deadlock between two tests can also be one that the application has.
+- When a test fails twice with different errors, look at both. A test that commits rows fails first with `The transaction of the test ended before the test did: ...` and then, for example, with a duplicate key.
+- With `"NumberOfThreadsForTestsRun": 1` nothing runs in parallel, and a failed test does not run again. `[SqlFact]` (`RunTestAsync`) runs one test at a time and does not run it again either.
+- Deadlocks take time: SQL Server looks for them every 5 seconds, more often after it found one. If many tests run again, make the run faster with `"NumberOfThreadsForTestsRun": 1` or with an application lock in `setup.test.sql` (Section 8.5).
 
 ### 8.3 Assertions: exact semantics
 
@@ -647,9 +651,6 @@ To test an object without the tables and procedures it depends on, replace them 
 
 ```sql
 -- Tests/PlaceOrder/setup.test.sql
-exec sp_getapplock 'replaced objects', 'Exclusive', 'Transaction';   -- for tests in parallel, see below
-go
-
 alter table dbo.Orders nocheck constraint all;
 
 create table dbo.EmailLog (Recipient nvarchar(200));
@@ -698,10 +699,10 @@ SQL Server:
 - `nocheck constraint all` switches off the foreign keys and check constraints of that table only. `NOT NULL`, primary keys and unique constraints stay: give those columns a value.
 - Without a setup file, in the test itself: `exec('create or alter procedure ...')`, because a test file is one batch. A function is replaced the same way with `create or alter function`.
 - A function used by a `WITH SCHEMABINDING` object cannot be replaced: `Cannot ALTER 'dbo.Tax' because it is being referenced by object 'vTax'.`
-- **Tests in parallel** (`RunAllTestsAsync`, `[SqlDeployFact]`; `[SqlFact]` runs the tests one by one). The DDL holds schema locks until the rollback, so other tests that use the same objects fail at random: Msg 1205 (`... was deadlocked on lock resources ...`) or Msg 2801 (`The definition of object 'SendEmail' has changed since it was compiled.`). `ReadCommitted` does not help. Take the application lock above as the first statement of the setup, in a batch of its own, and in the `setup.test.sql` of every folder with other tests that use these objects: `exec sp_getapplock 'replaced objects', 'Shared', 'Transaction';`. The lock ends with the transaction of the test, and the wait counts toward `UnitTestItemTimeout`. Or set `"NumberOfThreadsForTestsRun": 1`.
+- **Tests in parallel** (`RunAllTestsAsync`, `[SqlDeployFact]`; `[SqlFact]` runs the tests one by one). The DDL holds schema locks until the rollback, so other tests that use the same objects can fail: Msg 1205 (`... was deadlocked on lock resources ...`), Msg 2801 (`The definition of object 'SendEmail' has changed since it was compiled.`), or a wrong result, because the test called the replaced procedure (verified). `ReadCommitted` does not help. The failed tests run again alone (Section 8.2), so the run passes without any lock. An application lock is optional: it keeps the two kinds of tests apart, which is faster when many of them deadlock. Take it as the first statement of the setup that replaces objects, in a batch of its own: `exec sp_getapplock 'replaced objects', 'Exclusive', 'Transaction';`, then `go`. And in the `setup.test.sql` of every folder with other tests that use these objects: `exec sp_getapplock 'replaced objects', 'Shared', 'Transaction';`. The lock ends with the transaction of the test, and the wait counts toward `UnitTestItemTimeout`. Or set `"NumberOfThreadsForTestsRun": 1`.
 
 PostgreSQL:
-- `session_replication_role = replica` switches off the foreign keys and the ordinary triggers of all tables until the end of the transaction. Check constraints and `NOT NULL` stay. It needs a superuser (the user of the test container is one). Without one: `alter table orders drop constraint orders_customer_id_fkey;` in the setup, which locks both tables and can deadlock with tests in parallel (`40P01: deadlock detected`).
+- `session_replication_role = replica` switches off the foreign keys and the ordinary triggers of all tables until the end of the transaction. Check constraints and `NOT NULL` stay. It needs a superuser (the user of the test container is one). Without one: `alter table orders drop constraint orders_customer_id_fkey;` in the setup, which locks both tables and can deadlock with tests in parallel (`40P01: deadlock detected`); the failed test runs again alone (Section 8.2).
 - Repeat the argument types exactly: with other types `create or replace` creates an overload, and the code under test may still call the original. Another parameter name fails with `42P13: cannot change name of input parameter "recipient"`, another return type with `42P13: cannot change return type of existing function`.
 - The setup above needs no application lock: the other tests keep calling the original procedure, and tests that create the same table wait for each other.
 
@@ -740,7 +741,7 @@ PostgreSQL:
 | `EnforceTimestampVersion` | bool | `false` | Require `yyyyMMddHHmmss` migration versions. |
 | `MigrationChecksumMode` | `Strict` \| `Warn` | `Strict` | Reaction to edited applied migrations. |
 | `NumberOfThreadsForCodeDeploy` | int | `10` | Parallel code deployment. |
-| `NumberOfThreadsForTestsRun` | int | `10` | Parallel tests of `IDbLiveTester.RunAllTestsAsync()`, also in `[SqlDeployFact]`. |
+| `NumberOfThreadsForTestsRun` | int | `10` | Parallel tests of `IDbLiveTester.RunAllTestsAsync()`, also in `[SqlDeployFact]`. More than 1: a test that fails runs once more, alone (Section 8.2). |
 | `DeploymentTimeout` | TimeSpan | `1.00:00:00` | Transaction timeout with `TransactionWrapLevel: Deployment`. |
 | `MigrationTimeout` | TimeSpan | `12:00:00` | Default `Timeout` of every migration and breaking script: the timeout of the script and of its transaction. |
 | `CodeItemTimeout` | TimeSpan | `00:00:30` | Timeout of each code file and each breaking script of the Code folder. |
@@ -903,7 +904,7 @@ Even with all flags off, a deployment still performs: ProjectId validation, self
 ### 11.4 `IDbLiveTester` (namespace `DbLive.Testing`)
 
 ```csharp
-Task RunAllTestsAsync();   // all SQL tests in parallel, each result logged; throws UnitTestsFailedException (Section 8.2)
+Task RunAllTestsAsync();   // all SQL tests in parallel, a failed one once more alone, each result logged; throws UnitTestsFailedException (Section 8.2)
 Task<TestRunResult> RunTestAsync(Action<string> writeLine, string relativePath);   // one test: a test case of [SqlFact] or of Section 11.6
 // TestRunResult (DbLive.Testing): IsSuccess, ErrorMessage, Exception; the output of the test goes to writeLine
 ```

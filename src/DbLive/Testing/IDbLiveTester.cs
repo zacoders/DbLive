@@ -7,8 +7,9 @@ namespace DbLive.Testing;
 public interface IDbLiveTester
 {
 	/// <summary>
-	/// Runs all SQL tests of the project in parallel and logs the result of each. Writes nothing to the <c>dblive</c> tables.
-	/// Not part of a deployment: a production deployer does not call it.
+	/// Runs all SQL tests of the project in parallel and logs the result of each. A test that fails runs once more after the others, alone,
+	/// and the second result counts: tests that run in parallel can fail because of each other, for example with a deadlock.
+	/// Writes nothing to the <c>dblive</c> tables. Not part of a deployment: a production deployer does not call it.
 	/// </summary>
 	/// <exception cref="UnitTestsFailedException">A test failed. All tests run first.</exception>
 	/// <exception cref="NotSupportedException">The connection string sets <c>Enlist=False</c>, or on SQL Server <c>Pooling=False</c> or

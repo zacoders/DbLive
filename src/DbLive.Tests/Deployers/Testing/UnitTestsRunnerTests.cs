@@ -1,9 +1,13 @@
+using System.Collections.Concurrent;
 using Xunit.Sdk;
 
 namespace DbLive.Tests.Deployers.Testing;
 
 public class UnitTestsRunnerTests
 {
+	private const string FailedInParallel = "FAILED in parallel with other tests, will run again alone: {filePath}. Error Message: {errorMessage}";
+	private const string PassedAlone = "Tests that failed in parallel with other tests and passed alone: {PassedAloneCount}. Their errors are in the warnings above.";
+
 	[Fact]
 	public async Task RunTest_Simple_Success()
 	{
@@ -239,6 +243,145 @@ public class UnitTestsRunnerTests
 		);
 		Assert.Equal(12, ex.FailedTests.Count);
 		Assert.Equal("Tests/t12.sql", ex.FailedTests[^1]);
+	}
+
+	[Fact]
+	public async Task Test_that_fails_in_parallel_and_passes_alone_is_passed()
+	{
+		MockSet mockSet = new();
+
+		UnitTestsRunner runner = mockSet.CreateUsingMocks<UnitTestsRunner>();
+
+		TestItem deadlocked = new() { Name = "a.sql", FileData = GetFileData("Tests/a.sql") };
+		TestItem other = new() { Name = "b.sql", FileData = GetFileData("Tests/b.sql") };
+		mockSet.DbLiveProject.GetTestsAsync().Returns([deadlocked, other]);
+
+		DbLiveSqlException deadlock = new("deadlocked");
+		mockSet.UnitTestItemRunner.RunTestAsync(other).Returns(new TestRunResult { IsSuccess = true });
+		mockSet.UnitTestItemRunner.RunTestAsync(deadlocked).Returns(
+			new TestRunResult { IsSuccess = false, ErrorMessage = "deadlocked", Exception = deadlock },
+			new TestRunResult { IsSuccess = true }
+		);
+
+		await runner.RunAllTestsAsync();
+
+		await mockSet.UnitTestItemRunner.Received(2).RunTestAsync(deadlocked);
+		await mockSet.UnitTestItemRunner.Received(1).RunTestAsync(other);
+
+		// the first error stays in the log: the deadlock can also be one of the application.
+		mockSet.Logger.Received(1).Warning(deadlock, FailedInParallel, "Tests/a.sql", "deadlocked");
+		mockSet.Logger.Received(1).Information("PASSED: {filePath}", "Tests/a.sql");
+		mockSet.Logger.DidNotReceive().Error(Arg.Any<Exception?>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+
+		mockSet.Logger.Received(1).Information("Tests Run Result> Passed: {PassedCount}, Failed: {FailedCount}.", 2, 0);
+		mockSet.Logger.Received(1).Warning(PassedAlone, 1);
+	}
+
+	[Fact]
+	public async Task Test_that_fails_alone_too_fails_with_the_error_of_its_second_run()
+	{
+		MockSet mockSet = new();
+
+		UnitTestsRunner runner = mockSet.CreateUsingMocks<UnitTestsRunner>();
+
+		TestItem failed = new() { Name = "a.sql", FileData = GetFileData("Tests/a.sql") };
+		TestItem other = new() { Name = "b.sql", FileData = GetFileData("Tests/b.sql") };
+		mockSet.DbLiveProject.GetTestsAsync().Returns([failed, other]);
+
+		mockSet.UnitTestItemRunner.RunTestAsync(other).Returns(new TestRunResult { IsSuccess = true });
+		mockSet.UnitTestItemRunner.RunTestAsync(failed).Returns(
+			new TestRunResult { IsSuccess = false, ErrorMessage = "first" },
+			new TestRunResult { IsSuccess = false, ErrorMessage = "second" },
+			new TestRunResult { IsSuccess = true }
+		);
+
+		UnitTestsFailedException ex = await Assert.ThrowsAsync<UnitTestsFailedException>(runner.RunAllTestsAsync);
+
+		// counted once, and it runs again only once.
+		Assert.Equal(1, ex.FailedCount);
+		Assert.Equal(2, ex.TotalCount);
+		Assert.Equal(["Tests/a.sql"], ex.FailedTests);
+		await mockSet.UnitTestItemRunner.Received(2).RunTestAsync(failed);
+
+		mockSet.Logger.Received(1).Warning((Exception?)null, FailedInParallel, "Tests/a.sql", "first");
+		mockSet.Logger.Received(1).Error((Exception?)null, "FAILED: {filePath}. Error Message: {errorMessage}", "Tests/a.sql", "second");
+		mockSet.Logger.DidNotReceive().Warning(PassedAlone, Arg.Any<int>());
+	}
+
+	[Fact]
+	public async Task Failed_tests_run_again_after_all_others_one_at_a_time()
+	{
+		MockSet mockSet = new();
+
+		UnitTestsRunner runner = mockSet.CreateUsingMocks<UnitTestsRunner>();
+
+		TestItem[] tests = [.. Enumerable.Range(1, 6).Select(i => new TestItem
+		{
+			Name = $"t{i}.sql",
+			FileData = GetFileData($"Tests/t{i}.sql")
+		})];
+		mockSet.DbLiveProject.GetTestsAsync().Returns(tests);
+
+		ConcurrentDictionary<TestItem, int> runs = new();
+		ConcurrentQueue<string> secondRuns = new();
+		int running = 0;
+
+		mockSet.UnitTestItemRunner.RunTestAsync(Arg.Any<TestItem>()).Returns(async call =>
+		{
+			TestItem test = call.Arg<TestItem>();
+			bool secondRun = runs.AddOrUpdate(test, 1, (_, count) => count + 1) == 2;
+
+			int runningNow = Interlocked.Increment(ref running);
+			await Task.Delay(20);
+
+			if (secondRun)
+			{
+				secondRuns.Enqueue(test.FileData.RelativePath);
+				Assert.Equal(1, runningNow);
+				Assert.Equal(tests.Length, runs.Count);
+			}
+
+			_ = Interlocked.Decrement(ref running);
+
+			// t1, t3 and t5 pass at once.
+			return new TestRunResult { IsSuccess = secondRun || Array.IndexOf(tests, test) % 2 == 0, ErrorMessage = "failed" };
+		});
+
+		await runner.RunAllTestsAsync();
+
+		Assert.Equal(["Tests/t2.sql", "Tests/t4.sql", "Tests/t6.sql"], secondRuns);
+	}
+
+	[Theory]
+	// one thread: the tests did not run in parallel.
+	[InlineData(1, 2)]
+	// a single test had no other test next to it.
+	[InlineData(10, 1)]
+	public async Task Test_that_ran_alone_does_not_run_again(int numberOfThreads, int numberOfTests)
+	{
+		MockSet mockSet = new();
+
+		mockSet.SettingsAccessor.GetProjectSettingsAsync().Returns(new DbLiveSettings
+		{
+			NumberOfThreadsForTestsRun = numberOfThreads
+		});
+
+		UnitTestsRunner runner = mockSet.CreateUsingMocks<UnitTestsRunner>();
+
+		mockSet.DbLiveProject.GetTestsAsync().Returns([.. Enumerable.Range(1, numberOfTests).Select(i => new TestItem
+		{
+			Name = $"t{i}.sql",
+			FileData = GetFileData($"Tests/t{i}.sql")
+		})]);
+
+		mockSet.UnitTestItemRunner.RunTestAsync(Arg.Any<TestItem>())
+			.Returns(new TestRunResult { IsSuccess = false, ErrorMessage = "failed" });
+
+		UnitTestsFailedException ex = await Assert.ThrowsAsync<UnitTestsFailedException>(runner.RunAllTestsAsync);
+
+		Assert.Equal(numberOfTests, ex.FailedCount);
+		await mockSet.UnitTestItemRunner.Received(numberOfTests).RunTestAsync(Arg.Any<TestItem>());
+		mockSet.Logger.DidNotReceive().Warning(Arg.Any<Exception?>(), FailedInParallel, Arg.Any<string>(), Arg.Any<string>());
 	}
 
 	[Fact]

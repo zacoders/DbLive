@@ -59,7 +59,7 @@ Came up 2026-11-02, after 0096-32 and 0096-32-02.
 - [ ] Failure message names the test and the step: `Migration test: MigrationTests/005/migration.null-phone.sql failed after Migrations/005.migration.sql: Expected 3 row(s), but 0 received.` A failed test stops the run (the next versions need this one applied), or the version is still applied and the next versions are tested?
 
 ## Depends on
-- `tasks/0099-08-rerun-deadlocked-tests.md` (schema changes inside the rolled-back test transaction with tests in parallel: its Notes have the experiments)
+- `tasks/done/0099-08-rerun-deadlocked-tests.md` (schema changes inside the rolled-back test transaction with tests in parallel: its Notes have the experiments)
 
 ## See also
 - `tasks/ideas/migration-breaking-change-check.md`: the deployment of the versions one by one, with a schema snapshot after each
