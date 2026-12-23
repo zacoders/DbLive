@@ -27,7 +27,7 @@ One test that chains every step (migration → test → breaking → test) is on
 
 A test is two files, as everywhere in DbLive now (`setup.test.sql` and the test): the data, run before the migration, and the check, run after the step.
 
-Test data and foreign keys. A test needs rows only in the tables the migration touches, but with foreign keys on it must also fill every table they reference, and a small test grows into an integration test (the same problem for SQL tests, solved there by `dblive.FakeTable` of 0099-01; it does not fit here, because the migration changes the real table). A setting switches off all foreign keys for the migration tests: the data file inserts fake rows with any key values, and the rollback of the test switches the keys back on (DDL is transactional).
+Test data and foreign keys. A test needs rows only in the tables the migration touches, but with foreign keys on it must also fill every table they reference, and a small test grows into an integration test (the same problem for SQL tests, solved there by switching the constraints of the table off in `setup.test.sql`: `docs/unit-testing/index.md`, "Replacing dependencies"). A setting switches off all foreign keys for the migration tests: the data file inserts fake rows with any key values, and the rollback of the test switches the keys back on (DDL is transactional).
 
 Why:
 - The deployment test runs migrations on an empty database. A migration that moves data (backfill, column split, table split) and a breaking script that cleans up both run on empty tables and pass with any `insert ... select`. Today only "the script does not throw" is checked, and for a breaking script that its second run does not change the schema.
@@ -59,7 +59,7 @@ Came up 2026-11-02, after 0096-32 and 0096-32-02.
 - [ ] Failure message names the test and the step: `Migration test: MigrationTests/005/migration.null-phone.sql failed after Migrations/005.migration.sql: Expected 3 row(s), but 0 received.` A failed test stops the run (the next versions need this one applied), or the version is still applied and the next versions are tested?
 
 ## Depends on
-- `tasks/0099-01-test-helpers.md` (schema changes inside the rolled-back test transaction, schema locks with tests in parallel: verified there)
+- `tasks/0099-08-rerun-deadlocked-tests.md` (schema changes inside the rolled-back test transaction with tests in parallel: its Notes have the experiments)
 
 ## See also
 - `tasks/ideas/migration-breaking-change-check.md`: the deployment of the versions one by one, with a schema snapshot after each

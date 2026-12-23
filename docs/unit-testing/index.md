@@ -126,11 +126,100 @@ Code/
 - It is never a test itself and never deployed as code, whatever `TestFilePatterns` contains.
 - If it fails, the test does not run and fails with an error that names the setup file: `Setup file error (Tests/Orders/setup.test.sql): <error>`.
 
+## Replacing dependencies
+
+A test of one procedure often needs neither the tables that its tables reference nor the procedures it calls. Replace them in `setup.test.sql`, in plain SQL. DDL runs in the transaction of the test like everything else, so the rollback brings the original objects back.
+
+Here `PlaceOrder` inserts into `Orders`, which references `Customers`, and calls `SendEmail`. The setup switches the foreign keys off and records the e-mail instead of sending it:
+
+=== "SQL Server"
+
+    ```sql
+    -- Tests/PlaceOrder/setup.test.sql
+    alter table dbo.Orders nocheck constraint all;
+
+    create table dbo.EmailLog (Recipient nvarchar(200));
+    go
+
+    create or alter procedure dbo.SendEmail
+        @To nvarchar(200)
+    as
+        insert into dbo.EmailLog (Recipient) values (@To);
+    ```
+
+    ```sql
+    -- Tests/PlaceOrder/sends-email.test.sql
+    exec dbo.PlaceOrder @CustomerId = 1;
+
+    select Recipient from dbo.EmailLog;
+    select 'rows' as assert;
+    select 'customer1@example.com' as Recipient;
+    ```
+
+=== "PostgreSQL"
+
+    ```sql
+    -- Tests/PlaceOrder/setup.test.sql
+    set local session_replication_role = replica;
+
+    create table email_log (recipient text);
+
+    create or replace procedure send_email(recipient text)
+    language sql
+    as $$
+        insert into email_log (recipient) values (recipient);
+    $$;
+    ```
+
+    ```sql
+    -- Tests/PlaceOrder/sends-email.test.sql
+    call place_order(1);
+
+    select recipient from email_log;
+    select 'rows' as assert;
+    select 'customer1@example.com' as recipient;
+    ```
+
+Keep the tests that need the replacements in a folder of their own: the setup applies to every test of its folder.
+
+On SQL Server:
+
+- `nocheck constraint all` switches off the foreign keys and the check constraints of that table. `NOT NULL`, primary keys and unique constraints stay.
+- A test file is one batch, so a test that replaces a procedure without a setup file needs `exec('create or alter procedure ...')`.
+- A function that a `WITH SCHEMABINDING` object uses cannot be replaced: `Cannot ALTER 'dbo.Tax' because it is being referenced by object 'vTax'.`
+- Tests that run in parallel need one more line: see [Tests that replace objects, in parallel](#tests-that-replace-objects-in-parallel).
+
+On PostgreSQL:
+
+- `session_replication_role = replica` switches off the foreign keys and the ordinary triggers of **all** tables until the end of the test. Check constraints and `NOT NULL` stay. It needs a superuser, as the user of the test container is. Without one, drop the foreign key in the setup: `alter table orders drop constraint orders_customer_id_fkey;`. That locks both tables, and tests that run in parallel can deadlock.
+- Repeat the argument types exactly. `create or replace` with other types creates a second procedure next to the original, and the code under test may still call the original. Another parameter name or return type fails: `cannot change name of input parameter "recipient"`.
+
 ## Isolation and parallelism
 
 - Each test runs in its own transaction with `TestsTransactionIsolationLevel` (default `Serializable`) and a timeout of twice `UnitTestItemTimeout` (default 1 minute). The transaction is rolled back after the assertion, whatever the result. A test or its `setup.test.sql` that runs longer than `UnitTestItemTimeout` fails with `ExecutionTimeoutException` on both providers: `Execution Timeout Expired. The script ran longer than its timeout of 00:01:00.` Each file has its own limit, so the two together may run up to twice `UnitTestItemTimeout`.
 - A test must not end its transaction, and neither may the code it calls: see [Code that rolls back the transaction](#code-that-rolls-back-the-transaction).
-- The [deployment test](deployment-tests.md) and `RunAllTestsAsync()` run all tests in parallel (`NumberOfThreadsForTestsRun`, default 10). Tests that write to the same tables under `Serializable` can deadlock; lower the thread count to 1 or use `ReadCommitted` if that happens.
+- The [deployment test](deployment-tests.md) and `RunAllTestsAsync()` run all tests in parallel (`NumberOfThreadsForTestsRun`, default 10). Tests that write to the same tables under `Serializable` can deadlock; lower the thread count to 1 or use `ReadCommitted` if that happens. `[SqlFact]` runs the tests one by one.
+
+### Tests that replace objects, in parallel
+
+On SQL Server a test that [replaces objects](#replacing-dependencies) holds a schema lock on them until its rollback. In the deployment test and in `RunAllTestsAsync()`, other tests that use the same objects at that moment fail, a different one each time, with a deadlock (`Transaction (Process ID 68) was deadlocked on lock resources ...`) or with `The definition of object 'SendEmail' has changed since it was compiled.` `ReadCommitted` does not help.
+
+Let the two kinds of tests wait for each other with an application lock, which ends with the transaction of the test. It must be the first statement of the setup:
+
+```sql
+-- setup.test.sql of the tests that replace objects: one such test at a time
+exec sp_getapplock 'replaced objects', 'Exclusive', 'Transaction';
+go
+```
+
+```sql
+-- setup.test.sql in the folders of the other tests that use these objects: together, but not with a test above
+exec sp_getapplock 'replaced objects', 'Shared', 'Transaction';
+```
+
+Or set `NumberOfThreadsForTestsRun` to 1. The time a test waits counts toward its `UnitTestItemTimeout`.
+
+On PostgreSQL the replacements above need no lock: the other tests keep calling the original procedure, and tests that create the same table wait for each other.
 
 ### Code that rolls back the transaction
 

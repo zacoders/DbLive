@@ -528,7 +528,7 @@ Before the first test it checks the database, and runs no test if a check fails:
 
 Each result goes to the log by the relative path of the test file: `PASSED: Tests/Orders/select-order.test.sql`, or `FAILED: <path>. Error Message: <why>` with the exception of the test; nothing is written to the `dblive` tables. If any test fails, `RunAllTestsAsync` throws `DbLive.Testing.UnitTestsFailedException` after all tests have run: "Unit test run failed. Failed test count X of Y: '<path>', '<path>'.", with the first ten failed tests by relative path, sorted, then "and N more". Its properties: `FailedCount`, `TotalCount`, and `FailedTests` (relative paths of the failed test files, sorted). Unhandled, it fails the calling test and gives a console app a non-zero exit code. The deployment was a separate call and stays committed: a failed test reports a bad release, the release stays deployed.
 
-Parallel tests with `Serializable` isolation that touch the same tables can deadlock. If they do, set `"NumberOfThreadsForTestsRun": 1` or `"TestsTransactionIsolationLevel": "ReadCommitted"`.
+Parallel tests with `Serializable` isolation that touch the same tables can deadlock. If they do, set `"NumberOfThreadsForTestsRun": 1` or `"TestsTransactionIsolationLevel": "ReadCommitted"`. For tests that replace database objects `ReadCommitted` does not help: Section 8.5.
 
 ### 8.3 Assertions: exact semantics
 
@@ -638,6 +638,72 @@ select 1 as album_id
 select * from genre;
 select 'has-rows' as assert;
 ```
+
+### 8.5 Replacing dependencies (fakes, mocks, spies)
+
+To test an object without the tables and procedures it depends on, replace them in `setup.test.sql`: DDL runs in the transaction of the test, and the rollback restores the original objects. Put the tests that need the replacements in a folder of their own: the setup applies to every test of its folder. The examples and the error messages below are verified on SQL Server 2022 and PostgreSQL 18.
+
+`PlaceOrder` inserts into `Orders` (foreign key to `Customers`) and calls `SendEmail`. SQL Server:
+
+```sql
+-- Tests/PlaceOrder/setup.test.sql
+exec sp_getapplock 'replaced objects', 'Exclusive', 'Transaction';   -- for tests in parallel, see below
+go
+
+alter table dbo.Orders nocheck constraint all;
+
+create table dbo.EmailLog (Recipient nvarchar(200));
+go
+
+create or alter procedure dbo.SendEmail
+    @To nvarchar(200)
+as
+    insert into dbo.EmailLog (Recipient) values (@To);
+```
+
+```sql
+-- Tests/PlaceOrder/sends-email.test.sql
+exec dbo.PlaceOrder @CustomerId = 1;
+
+select Recipient from dbo.EmailLog;
+select 'rows' as assert;
+select 'customer1@example.com' as Recipient;
+```
+
+PostgreSQL:
+
+```sql
+-- Tests/PlaceOrder/setup.test.sql
+set local session_replication_role = replica;
+
+create table email_log (recipient text);
+
+create or replace procedure send_email(recipient text)
+language sql
+as $$
+    insert into email_log (recipient) values (recipient);
+$$;
+```
+
+```sql
+-- Tests/PlaceOrder/sends-email.test.sql
+call place_order(1);
+
+select recipient from email_log;
+select 'rows' as assert;
+select 'customer1@example.com' as recipient;
+```
+
+SQL Server:
+- `nocheck constraint all` switches off the foreign keys and check constraints of that table only. `NOT NULL`, primary keys and unique constraints stay: give those columns a value.
+- Without a setup file, in the test itself: `exec('create or alter procedure ...')`, because a test file is one batch. A function is replaced the same way with `create or alter function`.
+- A function used by a `WITH SCHEMABINDING` object cannot be replaced: `Cannot ALTER 'dbo.Tax' because it is being referenced by object 'vTax'.`
+- **Tests in parallel** (`RunAllTestsAsync`, `[SqlDeployFact]`; `[SqlFact]` runs the tests one by one). The DDL holds schema locks until the rollback, so other tests that use the same objects fail at random: Msg 1205 (`... was deadlocked on lock resources ...`) or Msg 2801 (`The definition of object 'SendEmail' has changed since it was compiled.`). `ReadCommitted` does not help. Take the application lock above as the first statement of the setup, in a batch of its own, and in the `setup.test.sql` of every folder with other tests that use these objects: `exec sp_getapplock 'replaced objects', 'Shared', 'Transaction';`. The lock ends with the transaction of the test, and the wait counts toward `UnitTestItemTimeout`. Or set `"NumberOfThreadsForTestsRun": 1`.
+
+PostgreSQL:
+- `session_replication_role = replica` switches off the foreign keys and the ordinary triggers of all tables until the end of the transaction. Check constraints and `NOT NULL` stay. It needs a superuser (the user of the test container is one). Without one: `alter table orders drop constraint orders_customer_id_fkey;` in the setup, which locks both tables and can deadlock with tests in parallel (`40P01: deadlock detected`).
+- Repeat the argument types exactly: with other types `create or replace` creates an overload, and the code under test may still call the original. Another parameter name fails with `42P13: cannot change name of input parameter "recipient"`, another return type with `42P13: cannot change return type of existing function`.
+- The setup above needs no application lock: the other tests keep calling the original procedure, and tests that create the same table wait for each other.
 
 ---
 

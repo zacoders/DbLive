@@ -2,8 +2,20 @@
 type: feature
 priority: low
 created: 2026-10-31
+rejected: 2026-12-23
 ---
 # Test helpers FakeTable, SpyProcedure and FakeFunction
+
+## Rejected
+Rejected by the maintainer on 2026-12-23: no helper procedures. A test replaces its dependencies in plain SQL, in `setup.test.sql`; the docs show how (`docs/unit-testing/index.md`, "Replacing dependencies"; `docs/llms-full.txt` §8.5). This withdraws the decision of 2026-11-03 below. Why:
+- The main argument for the helpers was that every test repeats the DDL. `setup.test.sql` holds it once for the tests of a folder, and allows `GO` on SQL Server, so no `exec('...')` either.
+- The DDL is short, because nothing has to be renamed: `alter table ... nocheck constraint all` and `create or alter procedure` on SQL Server, `set local session_replication_role = replica` and `create or replace procedure` on PostgreSQL. Verified in DbLive on SQL Server 2022 and PostgreSQL 18; the rollback restores the originals.
+- Tests are written mostly by LLMs, and plain SQL is what they write best.
+- The helpers would be a framework of our own to maintain on two engines, installed into every production database.
+
+What is lost: the replacement repeats the signature of the procedure by hand, and columns that are `NOT NULL` still need a value.
+
+The helpers would not avoid the conflicts with parallel tests either, because the locks come from the DDL itself: `0099-08-rerun-deadlocked-tests.md`.
 
 ## Goal
 Let a test isolate the object under test from its dependencies, as tSQLt does: replace a table with an empty copy without constraints, replace a procedure with one that records its calls, replace a function with a fake. Without this a procedure that writes to a table with many foreign keys, or calls `dbo.SendEmail`, gets only a long integration test: the Arrange fills every referenced table, and the test really sends the e-mail. An outside review (2026-10-31) named this the main weakness of DbLive compared with tSQLt. It also solves the foreign keys problem: `FakeTable` removes every constraint of the table, so a test needs no recipe that switches foreign keys off.

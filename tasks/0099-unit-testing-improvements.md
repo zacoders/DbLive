@@ -6,17 +6,18 @@ created: 2026-11-03
 # Unit testing improvements
 
 ## Goal
-Rich tools for unit tests of database objects: the helpers `dblive.FakeTable`, `dblive.SpyProcedure` and `dblive.FakeFunction`, which let a test isolate the object under test from its dependencies, and other improvements of SQL tests.
+Rich tools for unit tests of database objects: assertions, tests of errors, more test frameworks, and tests that run in parallel without disturbing each other. A test isolates the object under test from its dependencies in plain SQL, in `setup.test.sql` (0099-01).
 
-Tests are now written mostly by LLMs. Prefer APIs they already know: the helpers take the names, parameters and behavior of tSQLt (decision of the maintainer, 2026-11-03, in 0099-01).
+Tests are now written mostly by LLMs. Prefer what they already know: plain SQL over an API of our own (decision of the maintainer, 2026-12-23, in 0099-01).
 
 ## Tasks
-- [ ] `0099-01-test-helpers.md`: `dblive.FakeTable`, `dblive.SpyProcedure`, `dblive.FakeFunction`
+- [x] `rejected/0099-01-test-helpers.md`: `dblive.FakeTable`, `dblive.SpyProcedure`, `dblive.FakeFunction`; rejected on 2026-12-23, the docs show how to replace dependencies in `setup.test.sql`
 - [ ] `0099-02-rows-unordered-assert.md`: an assertion that compares rows in any order
 - [ ] `0099-03-expected-error-tests.md`: testing that a procedure raises an error
 - [ ] `0099-04-several-assertions-per-test.md`: several assertions in one test
 - [ ] `0099-05-comparison-and-tsqlt-page.md`: comparison page and "Coming from tSQLt"; its tSQLt rows follow the tasks above
 - [ ] `0099-06-test-frameworks.md`: SQL tests on xUnit v3, MSTest, NUnit and TUnit, over a core without a test framework (0099-06-01 to 0099-06-05)
+- [ ] `0099-08-rerun-deadlocked-tests.md`: run a test again that failed because of the tests running in parallel (deadlock)
 
 Ideas about tests, not decided yet:
 - `tasks/ideas/migration-step-tests.md`: tests of a migration step on prepared data
@@ -55,7 +56,7 @@ Open questions:
 
 What it changes:
 - 0099-03 (expected errors): the `throw` patterns end with the new value, or check the message with `rows` as the verified pattern in its Notes does. A built-in `error` assert, placed before the act, is proposed there (2026-11-24).
-- 0099-01 (helpers) and 0099-04 (several assertions): no change of the design; their examples and demo tests have an assert.
+- 0099-04 (several assertions): no change of the design; its examples and demo tests have an assert.
 - 0099-05 (comparison page): the assertions row says that every test states its check; check what tSQLt does with a test without an assertion in its docs.
 - Tests without an assert in the repository: the template `Tests/user-name-is-required.sql` (SQL Server and PostgreSQL, its comment says "Without an assert, the test passes ..."), `src/Demo/DemoMSSQL` (`Code/root.test.sql`, `Tests/root.test.sql`, `Tests/Common/admin-must-exists.test.sql`, `Tests/Common/t.select-from-new-tables.sql`, `Tests/Common/unique-user-name.test.sql`), `src/DbLive.Tests/Scripts/Tests/example.sql`, integration tests such as `SqlTestResultSetTests.Empty_test_passes`.
 - Docs: `docs/llms-full.txt` §0 rule 8, §8.3 (no assert, typo guard), the template description; `docs/unit-testing/index.md` (Anatomy, "Without an assert result set, raise an error"); `README.md` (assertions table, the "_(no assert)_" row).
@@ -70,3 +71,4 @@ What it changes:
 - 2026-11-08: the comparison page moved here too, 0096-21 → 0099-05 (decision of the maintainer: the page is mostly about tests). Before, it stayed under #96 as documentation.
 - 2026-11-26: a review of the docs by an agent that played a new user (chat with the maintainer) ordered these tasks by what it would meet first in a project: the `error` assert (0099-03), the mandatory assert, rows in any order (0099-02), `SpyProcedure`, `FakeTable` (0099-01). Reasons: a test that a procedure rejects bad input is among the first tests of a project, and on SQL Server its `try`/`catch` patterns break on a `catch` that rolls back and on a doomed transaction; a PostgreSQL test with `select 'rows'::text` checks nothing and passes, and an agent makes that mistake; with a new database per test class and a rolled-back transaction per test, tests through the real tables are acceptable, so `FakeTable` is needed less often than the others. Input for the maintainer, not a decision.
 - 2026-11-29: the idea `tasks/ideas/tests-without-xunit-v2.md` became 0099-06 (decision of the maintainer: a core without a test framework, then MSTest and xUnit v3 next to xUnit v2; NUnit and TUnit optional).
+- 2026-12-23: the maintainer rejected the helpers (0099-01) in favor of plain SQL in `setup.test.sql`, described in the docs, and took the rerun of deadlocked tests into work (0099-08).
