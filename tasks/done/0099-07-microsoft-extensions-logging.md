@@ -87,7 +87,7 @@ public static DbLiveBuilder LogTo(this DbLiveBuilder builder, Action<string> wri
 - Verified on 2026-12-23 with packed packages from a local feed:
   - A project with only `DbLive.PostgreSQL` gets `Microsoft.Extensions.Logging.Abstractions` 8.0.0 on `net8.0` and 10.0.0 on `net10.0`, the versions of Npgsql.
   - A `net8.0` application with a host (`Microsoft.Extensions.Hosting` 8.0.1, the JSON console) deployed to PostgreSQL in Docker with `Logging:LogLevel:DbLive` set to `Debug`, `Warning` and `None`: the level applies, every event has the category of its class, the error of a retried code file is there at Debug, and the factory works after the builder is disposed.
-- Found: restore fails on an advisory of 2026-12-10 for `Microsoft.Bcl.Cryptography`, also without this change: `tasks/0099-07-01-vulnerable-bcl-cryptography.md`. The builds and tests of this task ran with `-p:NuGetAudit=false`.
+- Found: restore fails on an advisory of 2026-12-10 for `Microsoft.Bcl.Cryptography`, also without this change: `tasks/done/0099-07-01-vulnerable-bcl-cryptography.md`. The builds and tests of this task ran with `-p:NuGetAudit=false`.
 
 - Two integration tests with tight time limits failed in some runs and passed in others: `MsSqlDADropDbTests.Drops_a_database_in_use_without_waiting_for_rollback_immediate` (2.2 s with a limit of 2 s, while all test projects ran at once) and `TransactionTimeoutTests.Setup_and_test_that_each_fit_into_UnitTestItemTimeout_pass_together` on PostgreSQL (`pg_sleep(2)` with a limit of 3 s). Not from this change: in a plain `postgres:18` container without DbLive, one `pg_sleep(2)` of 22 took 4.5 s on the same machine.
 

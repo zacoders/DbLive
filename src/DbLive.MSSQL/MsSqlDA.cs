@@ -387,26 +387,17 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// would open a transaction when the one of DbLive is gone already, and the script would run in it unnoticed.
 	private const string StartTransactionGuardSql = "select current_transaction_id() as Id, @@trancount as TranCount; set implicit_transactions on;";
 
-	private sealed record TransactionGuardStart(long Id, int TranCount);
+	// the same after the script. Neither statement opens a transaction when the one of DbLive is gone: a select without a table does not.
+	private const string EndTransactionGuardSql = "select current_transaction_id() as Id, @@trancount as TranCount; set implicit_transactions off;";
+
+	private sealed record TransactionGuardState(long Id, int TranCount);
 
 	private enum TransactionGuardResult
 	{
-		Kept = 0,
-		Ended = 1,
-		LeftOpen = 2
+		Kept,
+		Ended,
+		LeftOpen
 	}
-
-	// another ID: the script ended the transaction of DbLive, and IMPLICIT_TRANSACTIONS made its statements after the end open a new one
-	// instead of committing at once. The same ID and more open transactions: the script began one and did not commit it, and the commit
-	// of DbLive would only lower the count. Either is rolled back, the whole transaction: SQL Server cannot roll back a nested one alone.
-	// So nothing of it stays, and the caller finds no transaction on the connection. None of these statements opens a transaction of its
-	// own with the setting on: a select without a table does not.
-	private const string EndTransactionGuardSql = """
-		declare @result int = iif(current_transaction_id() = @id, iif(@@trancount > @tranCount, 2, 0), 1);
-		if @result <> 0 and @@trancount > 0 rollback;
-		set implicit_transactions off;
-		select @result;
-		""";
 
 	/// <summary>
 	/// Runs a script in the transaction of DbLive, the ambient one or the own transaction of a code file, and fails when the script ended
@@ -422,7 +413,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open.</exception>
 	private static async Task<T> ExecuteGuardedAsync<T>(SqlConnection sqlConnection, Func<Task<T>> script)
 	{
-		TransactionGuardStart start = await sqlConnection.QuerySingleAsync<TransactionGuardStart>(StartTransactionGuardSql).ConfigureAwait(false);
+		TransactionGuardState start = await sqlConnection.QuerySingleAsync<TransactionGuardState>(StartTransactionGuardSql).ConfigureAwait(false);
 
 		T result;
 		try
@@ -455,10 +446,28 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		return result;
 	}
 
-	private static async Task<TransactionGuardResult> EndTransactionGuardAsync(SqlConnection sqlConnection, TransactionGuardStart start) =>
-		(TransactionGuardResult)await sqlConnection
-			.ExecuteScalarAsync<int>(EndTransactionGuardSql, new { id = start.Id, tranCount = start.TranCount })
-			.ConfigureAwait(false);
+	// another ID: the script ended the transaction of DbLive, and IMPLICIT_TRANSACTIONS made its statements after the end open a new one
+	// instead of committing at once. The same ID and more open transactions: the script began one and did not commit it, and the commit
+	// of DbLive would only lower the count. Either is rolled back, the whole transaction: SQL Server cannot roll back a nested one alone.
+	// So nothing of it stays, and the caller finds no transaction on the connection.
+	// The states are compared here and not in SQL: with parameters SqlClient runs the SQL through sp_executesql, where a rollback raises
+	// Msg 266 and the SET ends with the call.
+	private static async Task<TransactionGuardResult> EndTransactionGuardAsync(SqlConnection sqlConnection, TransactionGuardState start)
+	{
+		TransactionGuardState end = await sqlConnection.QuerySingleAsync<TransactionGuardState>(EndTransactionGuardSql).ConfigureAwait(false);
+
+		TransactionGuardResult result =
+			end.Id != start.Id ? TransactionGuardResult.Ended
+			: end.TranCount > start.TranCount ? TransactionGuardResult.LeftOpen
+			: TransactionGuardResult.Kept;
+
+		if (result != TransactionGuardResult.Kept)
+		{
+			_ = await sqlConnection.ExecuteAsync("if @@trancount > 0 rollback transaction;").ConfigureAwait(false);
+		}
+
+		return result;
+	}
 
 	private static Task<bool> ExecuteGuardedAsync(SqlConnection sqlConnection, Func<Task> script) =>
 		ExecuteGuardedAsync(sqlConnection, async () =>
@@ -468,7 +477,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		});
 
 	// the connection may be broken by the error of the script, which is the error to throw: null then.
-	private static async Task<TransactionGuardResult?> TryEndTransactionGuardAsync(SqlConnection sqlConnection, TransactionGuardStart start)
+	private static async Task<TransactionGuardResult?> TryEndTransactionGuardAsync(SqlConnection sqlConnection, TransactionGuardState start)
 	{
 		try
 		{

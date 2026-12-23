@@ -11,7 +11,7 @@ What it touches:
 - `<TargetFrameworks>` of the packages: `DbLive`, `DbLive.MSSQL`, `DbLive.PostgreSQL`, `DbLive.xunit`, `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`, `DbLive.Console`.
 - CI: `dotnet-version: 10.0.x` in `.github/workflows/cicd.yml` and `release-notes.yml`. Building `net11.0` needs the .NET 11 SDK; the maintainer's machine has SDK 9 and 10 only.
 - The test projects (`DbLive.Tests`, `DbLive.MSSQL.Tests`, `DbLive.PostgreSQL.Tests`, `DbLive.Tests.Common`) and the demos target `net8.0` only, so the tests do not run the `net9.0` and `net10.0` builds of the packages either.
-- `src/Directory.Packages.props`: `Microsoft.Extensions.*`, `System.IO.Hashing`, `System.Security.Cryptography.Pkcs` are on 10.0.x. A new major version of them may drop `net8.0`.
+- `src/Directory.Packages.props`: `Microsoft.Extensions.*`, `System.IO.Hashing` are on 10.0.x. A new major version of them may drop `net8.0`.
 - Docs: `docs/llms-full.txt` Section 2 ("Target frameworks"), Section 3.3 (the file-based app of .NET 10 sets `PublishAot=true` by default, verified with the .NET 10.0.404 SDK; check the .NET 11 SDK).
 
 The template (`DbLive.Templates`, `MyDb`, `MyDb.Tests`) stays on `net10.0`, so `docs/llms-full.txt` Section 18.1 and `docs/gettingstarted.md` "With the template" do not change.
