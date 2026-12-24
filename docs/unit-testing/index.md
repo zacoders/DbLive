@@ -46,6 +46,8 @@ A misspelled column (`select asstert = 'rows'`) or a missing alias of a literal 
 |--------|-------------|
 | `rows` | There are as many actual result sets as expected ones, and each expected result set matches the actual result set at the same position: same column names (case-sensitive, character by character) in the same order, same number of rows, same values row by row. |
 | `rows-with-schema` | Like `rows`, and the SQL column types match as well (for example `nvarchar(255)` vs `nvarchar(100)` fails, and `time(3)` vs `time(7)`; on PostgreSQL `timestamp(0)` vs `timestamp`). PostgreSQL returns the columns of a function without their length and precision (`varchar(50)` as `text`, `timestamp(0)` as `timestamp`), so cast the expected values of a function without them. A PostgreSQL domain is compared as its base type with the length or precision of the domain (a column of `create domain ts0 as timestamp(0)` is `timestamp(0)`), a SQL Server alias type as its base type. |
+| `rows-unordered` | Like `rows`, but the rows of a result set may come in any order. A row expected twice must come twice. |
+| `rows-with-schema-unordered` | Like `rows-unordered`, and the SQL column types match as well. |
 | `has-rows` | The first actual result set has at least one row. |
 | `row-count=N` | There is exactly one actual result set, with exactly N rows. N is digits only: `row-count=-1` and `row-count=+3` are errors. |
 | `empty` | Shortcut for `row-count=0`. |
@@ -74,9 +76,26 @@ begin
 end $$;
 ```
 
+### Rows in any order
+
+A query without `order by` may return its rows in any order, and a new index or another plan can change it. `rows` compares the rows by position, so a test of such a procedure can fail although the procedure is right. Use `rows-unordered`:
+
+```sql
+-- Act: the procedure has no "order by"
+exec dbo.GetOrdersByStatus @Status = 'Pending';
+
+-- Assert
+select assert = 'rows-unordered';
+select OrderId, CustomerId from (values (3, 103), (1, 101)) as t (OrderId, CustomerId);
+```
+
+When the procedure promises an order, keep `rows`: it checks the order too. If `rows` fails only because of the order, its message says so: `The rows are the same, in another order.`
+
+A failed `rows-unordered` lists the expected rows that were not found and the actual rows that were not expected, the first 10 of each. Several result sets are still compared by position.
+
 ### How values are compared
 
-`rows` compares each value by its JSON representation, and a failed test prints that text: `Expected values: null, 150.00, "test-user"`.
+`rows` and its variants compare each value by its JSON representation, and a failed test prints that text: `Expected values: null, 150.00, "test-user"`.
 
 - `int` 10 and `bigint` 10 are equal.
 - `decimal` values must have the same scale: `150.00` is not `150` and not `150.0`. Cast the expected value, for example `cast(150 as decimal(10,2))`.
@@ -89,7 +108,7 @@ end $$;
 - `NaN` and infinity of PostgreSQL `real` and `double precision` equal themselves.
 - Some values cannot be read, and fail the test whatever it asserts: `Cannot read the value of the column 'p' in row 1 of result set 1, of the type public.pair: ...`, then `Select the value as text in the test.` On PostgreSQL such are a composite type (a column, or `select f()` of a function that returns one), the row of a table (`select u from users u`), a value of an enum, a range or another type that the test or its `setup.test.sql` creates (Npgsql knows only the types created before the test), `regclass` and the other `reg*` types but `regtype` and `regconfig`, `pg_snapshot`, a `numeric` `NaN` or infinity, an `interval` with months or years, a date after the year 9999, an array of `tid` or `pg_lsn`, a multidimensional array with a NULL element. Select the value as text (`p::text`, `'users'::regclass::text`); a composite value also as its fields (`(p).*`, `select * from f()`), a `numeric` also as `float8`; create a type in a migration, not in the test. An `aclitem` fails with `no binary output function available for type aclitem`: select it as text too.
 - On SQL Server such are `geography`, `geometry` and `hierarchyid` without the `Microsoft.SqlServer.Types` package in the test project (`Could not load file or assembly 'Microsoft.SqlServer.Types ...'`), and a `decimal` with more than 28 or 29 significant digits (`Conversion overflows.`). Select `.ToString()` of a `geography`, `geometry` or `hierarchyid` value, or add the package to the test project; select a `decimal` as text: `cast(v as varchar(40))`.
-- Row order matters; use `order by` in the act.
+- Row order matters in `rows` and `rows-with-schema`; see [Rows in any order](#rows-in-any-order).
 - Column names must match exactly. SQL Server gives an unnamed expression an empty name, so `select dbo.GetFullName('a', 'b')` can be compared with `select cast('a b' as nvarchar(255))`. PostgreSQL names such columns (`?column?` or the function name), so give both sides an alias.
 
 !!! note "`rows` compares all actual output"

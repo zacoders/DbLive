@@ -2,6 +2,9 @@
 
 internal class UnitTestResultChecker : IUnitTestResultChecker
 {
+	// How many rows without a pair the failure message of rows-unordered prints, of the expected and of the actual ones.
+	private const int MaxRowsInMessage = 10;
+
 	public ValidationResult ValidateTestResult(List<SqlResult> multiResult)
 	{
 		TestRunSqlResults testRunResults = GetTestRunResults(multiResult);
@@ -11,12 +14,14 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 			return new ValidationResult { IsValid = true };
 		}
 
-		if (testRunResults.AssertInfo.AssertType is AssertType.Rows or AssertType.RowsWithSchema)
+		if (testRunResults.AssertInfo.AssertType
+			is AssertType.Rows or AssertType.RowsWithSchema or AssertType.RowsUnordered or AssertType.RowsWithSchemaUnordered)
 		{
 			return CompareResultSets(
 				testRunResults.ExpectedResults,
 				testRunResults.ActualResults,
-				columnTypesCheck: testRunResults.AssertInfo.AssertType == AssertType.RowsWithSchema
+				columnTypesCheck: testRunResults.AssertInfo.AssertType is AssertType.RowsWithSchema or AssertType.RowsWithSchemaUnordered,
+				anyRowOrder: testRunResults.AssertInfo.AssertType is AssertType.RowsUnordered or AssertType.RowsWithSchemaUnordered
 			);
 		}
 
@@ -173,7 +178,7 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 		return previous[b.Length];
 	}
 
-	private ValidationResult CompareResultSets(List<SqlResult> expectedResults, List<SqlResult> actualResults, bool columnTypesCheck)
+	private ValidationResult CompareResultSets(List<SqlResult> expectedResults, List<SqlResult> actualResults, bool columnTypesCheck, bool anyRowOrder)
 	{
 		if (expectedResults.Count == 0)
 		{
@@ -199,7 +204,7 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 
 		for (int i = 0; i < expectedResults.Count; i++)
 		{
-			ValidationResult compareResult = CompareResults(expectedResults[i], actualResults[i], columnTypesCheck);
+			ValidationResult compareResult = CompareResults(expectedResults[i], actualResults[i], columnTypesCheck, anyRowOrder);
 
 			if (!compareResult.IsValid)
 			{
@@ -222,7 +227,7 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 		return new ValidationResult { IsValid = true };
 	}
 
-	private ValidationResult CompareResults(SqlResult expected, SqlResult actual, bool columnTypesCheck)
+	private ValidationResult CompareResults(SqlResult expected, SqlResult actual, bool columnTypesCheck, bool anyRowOrder)
 	{
 		ValidationResult columnsCompareResult = CompareColumns(expected.Columns, actual.Columns, columnTypesCheck);
 		if (!columnsCompareResult.IsValid)
@@ -239,16 +244,15 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 			};
 		}
 
-		for (int i = 0; i < expected.Rows.Count; i++)
+		if (!TryWriteRows("expected", expected, out List<string>? expectedRows, out ValidationResult? notComparable)
+			|| !TryWriteRows("actual", actual, out List<string>? actualRows, out notComparable))
 		{
-			ValidationResult rowCompareResult = CompareRows(expected.Columns, expected.Rows[i], actual.Rows[i], rowNumber: i + 1);
-			if (!rowCompareResult.IsValid)
-			{
-				return rowCompareResult;
-			}
+			return notComparable;
 		}
 
-		return new ValidationResult { IsValid = true };
+		return anyRowOrder
+			? CompareRowsInAnyOrder(expected.Columns, expectedRows, actualRows)
+			: CompareRowsInOrder(expected.Columns, expectedRows, actualRows, columnTypesCheck);
 	}
 
 	private ValidationResult CompareColumns(List<SqlColumn> expected, List<SqlColumn> actual, bool columnTypesCheck)
@@ -298,46 +302,126 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 		return new ValidationResult { IsValid = true };
 	}
 
-	/// <summary>
-	/// Compares the values by their text (<see cref="RowValueText"/>), and prints that text when they differ.
-	/// The columns of both rows are the same: <see cref="CompareColumns"/> has checked them.
-	/// </summary>
-	private static ValidationResult CompareRows(List<SqlColumn> columns, SqlRow expected, SqlRow actual, int rowNumber)
+	private static ValidationResult CompareRowsInOrder(List<SqlColumn> columns, List<string> expectedRows, List<string> actualRows, bool columnTypesCheck)
 	{
-		string[] expectedValues = new string[expected.Count];
-		string[] actualValues = new string[actual.Count];
-
-		for (int i = 0; i < expected.Count; i++)
+		for (int i = 0; i < expectedRows.Count; i++)
 		{
-			if (RowValueText.Write(expected[i], out string? expectedError) is not string expectedValue)
+			if (expectedRows[i] == actualRows[i]) continue;
+
+			string output = $"""
+				Data for one or more rows does not match:
+				Columns: {string.Join(",", columns)}
+				[Row {i + 1}]>
+				Expected values: {expectedRows[i]}
+				Actual values:   {actualRows[i]}
+				""";
+
+			// The number of rows is the same, so then no actual row is left over either.
+			if (RowsWithoutPair(expectedRows, actualRows).Count == 0)
 			{
-				return NotComparable("expected", columns[i], rowNumber, expected[i], expectedError);
-			}
-			if (RowValueText.Write(actual[i], out string? actualError) is not string actualValue)
-			{
-				return NotComparable("actual", columns[i], rowNumber, actual[i], actualError);
+				string unorderedAssert = columnTypesCheck ? "rows-with-schema-unordered" : "rows-unordered";
+				output = $"""
+					{output}
+					The rows are the same, in another order. If the tested code does not promise an order, use the assert '{unorderedAssert}'.
+					""";
 			}
 
-			expectedValues[i] = expectedValue;
-			actualValues[i] = actualValue;
+			return new ValidationResult { IsValid = false, Output = output };
 		}
 
-		if (expectedValues.SequenceEqual(actualValues, StringComparer.Ordinal))
+		return new ValidationResult { IsValid = true };
+	}
+
+	private static ValidationResult CompareRowsInAnyOrder(List<SqlColumn> columns, List<string> expectedRows, List<string> actualRows)
+	{
+		List<int> notFound = RowsWithoutPair(expectedRows, actualRows);
+		if (notFound.Count == 0)
 		{
 			return new ValidationResult { IsValid = true };
 		}
+
+		// The number of rows is the same, so there are as many actual rows without a pair.
+		List<int> notExpected = RowsWithoutPair(actualRows, expectedRows);
 
 		return new ValidationResult
 		{
 			IsValid = false,
 			Output = $"""
-			Data for one or more rows does not match:
+			Data for one or more rows does not match, in any order:
 			Columns: {string.Join(",", columns)}
-			[Row {rowNumber}]>
-			Expected values: {string.Join(", ", expectedValues)}
-			Actual values:   {string.Join(", ", actualValues)}
+			Expected rows not found: {notFound.Count}
+			{PrintRows(expectedRows, notFound)}
+			Actual rows not expected: {notExpected.Count}
+			{PrintRows(actualRows, notExpected)}
 			"""
 		};
+	}
+
+	/// <summary>
+	/// The indexes of the rows that are not among the other rows. Each of the other rows is the pair of one row only, so of two equal
+	/// rows the second one has no pair when the other rows have such a row once.
+	/// </summary>
+	private static List<int> RowsWithoutPair(List<string> rows, List<string> otherRows)
+	{
+		Dictionary<string, int> freeRows = otherRows.GroupBy(row => row).ToDictionary(group => group.Key, group => group.Count());
+
+		List<int> result = [];
+		for (int i = 0; i < rows.Count; i++)
+		{
+			if (freeRows.TryGetValue(rows[i], out int count) && count > 0)
+			{
+				freeRows[rows[i]] = count - 1;
+			}
+			else
+			{
+				result.Add(i);
+			}
+		}
+		return result;
+	}
+
+	private static string PrintRows(List<string> rows, List<int> indexes)
+	{
+		IEnumerable<string> lines = indexes.Take(MaxRowsInMessage).Select(i => $"[Row {i + 1}]> {rows[i]}");
+		if (indexes.Count > MaxRowsInMessage)
+		{
+			lines = lines.Append($"... and {indexes.Count - MaxRowsInMessage} more");
+		}
+		return string.Join(Environment.NewLine, lines);
+	}
+
+	/// <summary>
+	/// The text of each row, by which the rows are compared and which the failure message prints: the texts of its values
+	/// (<see cref="RowValueText"/>), separated by a comma. The texts are JSON, so two rows of the same columns have the same text only
+	/// when each value has.
+	/// </summary>
+	private static bool TryWriteRows(
+		string side,
+		SqlResult result,
+		[NotNullWhen(true)] out List<string>? rows,
+		[NotNullWhen(false)] out ValidationResult? notComparable)
+	{
+		rows = null;
+		List<string> texts = new(result.Rows.Count);
+
+		foreach (SqlRow row in result.Rows)
+		{
+			string[] values = new string[row.Count];
+			for (int i = 0; i < row.Count; i++)
+			{
+				if (RowValueText.Write(row[i], out string? error) is not string value)
+				{
+					notComparable = NotComparable(side, result.Columns[i], rowNumber: texts.Count + 1, row[i], error);
+					return false;
+				}
+				values[i] = value;
+			}
+			texts.Add(string.Join(", ", values));
+		}
+
+		rows = texts;
+		notComparable = null;
+		return true;
 	}
 
 	private static ValidationResult NotComparable(string side, SqlColumn column, int rowNumber, object value, string? error) => new()

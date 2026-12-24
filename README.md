@@ -221,6 +221,8 @@ Assertions are defined by returning a result set with a column named `assert`.
 |--------|-------------|
 | `rows` | Compare columns and row values with expected result sets; the number of result sets and rows must match too. |
 | `rows-with-schema` | Compare columns, row values, and SQL types. |
+| `rows-unordered` | Like `rows`, with the rows in any order: for code that has no `order by`. |
+| `rows-with-schema-unordered` | Like `rows-with-schema`, with the rows in any order. |
 | `has-rows` | Pass if at least one row is returned. |
 | `row-count=N` | Pass if exactly N rows are returned. |
 | `single-row` | Shortcut for `row-count=1`. |

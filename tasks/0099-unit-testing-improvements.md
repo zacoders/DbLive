@@ -12,7 +12,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 
 ## Tasks
 - [x] `rejected/0099-01-test-helpers.md`: `dblive.FakeTable`, `dblive.SpyProcedure`, `dblive.FakeFunction`; rejected on 2026-12-23, the docs show how to replace dependencies in `setup.test.sql`
-- [ ] `0099-02-rows-unordered-assert.md`: an assertion that compares rows in any order
+- [x] `0099-02-rows-unordered-assert.md`: `rows-unordered` and `rows-with-schema-unordered`, assertions that compare rows in any order
 - [ ] `0099-03-expected-error-tests.md`: testing that a procedure raises an error
 - [ ] `0099-04-several-assertions-per-test.md`: several assertions in one test
 - [ ] `0099-05-comparison-and-tsqlt-page.md`: comparison page and "Coming from tSQLt"; its tSQLt rows follow the tasks above

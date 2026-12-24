@@ -8,6 +8,8 @@ internal static class AssertTypeExtensions
 	{
 		{AssertType.Rows, "rows" },
 		{AssertType.RowsWithSchema, "rows-with-schema" },
+		{AssertType.RowsUnordered, "rows-unordered" },
+		{AssertType.RowsWithSchemaUnordered, "rows-with-schema-unordered" },
 		{AssertType.HasRows, "has-rows" },
 		{AssertType.RowCount, "row-count" },
 		{AssertType.Empty, "empty" },

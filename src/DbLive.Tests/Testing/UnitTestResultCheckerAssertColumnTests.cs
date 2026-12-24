@@ -154,6 +154,6 @@ public class UnitTestResultCheckerAssertColumnTests
 		InvalidAssertException ex = Assert.Throws<InvalidAssertException>(() => checker.ValidateTestResult([ThreeRows, assertMark]));
 
 		// Assert: row-count only with its number.
-		Assert.Equal("Unknown assert type row-cnt. Supported values: rows, rows-with-schema, has-rows, row-count=N, empty, single-row", ex.Message);
+		Assert.Equal("Unknown assert type row-cnt. Supported values: rows, rows-with-schema, rows-unordered, rows-with-schema-unordered, has-rows, row-count=N, empty, single-row", ex.Message);
 	}
 }
