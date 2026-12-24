@@ -601,7 +601,7 @@ Limits of `expect`:
 - SQL Server: when the act raises several errors (`raiserror`, then `throw`), only the first one is compared (verified).
 - PostgreSQL: a deferred constraint is checked at the commit, which a test never reaches. End the act with `set constraints all immediate;` (verified).
 
-Value comparison in `rows`, the same in `rows-with-schema`, `rows-unordered` and `rows-with-schema-unordered`: each value is written as JSON (`System.Text.Json`) and the texts are compared. A failed test prints these texts, whatever the culture of the machine: `Expected values: null, 150.00, "test-user", "2026-01-01T00:00:00"` (a string in double quotes, `NULL` as `null`).
+Value comparison in `rows`, the same in `rows-with-schema`, `rows-unordered` and `rows-with-schema-unordered`: each value is written as JSON (`System.Text.Json`) and the texts are compared. A failed test prints these texts, whatever the culture of the machine: `null, 150.00, "test-user", "2026-01-01T00:00:00"` (a string in double quotes, `NULL` as `null`).
 - `int` 10 equals `bigint` 10. `decimal` 150.00 does **not** equal `int` 150 or `decimal` 150.0; the scale must match. Cast expected values: `cast(150 as decimal(10,2))`.
 - Strings are compared exactly (case- and whitespace-sensitive).
 - Dates: compare dates with dates of the same type; cast the expected value to the column's type: `cast('2026-01-01' as date)`. The text of a `date` differs by provider. On SQL Server SqlClient reads it as `DateTime`, so it serializes as `"2026-01-01T00:00:00"` and `'2026-01-01'` never equals it. On PostgreSQL Npgsql reads `date` as `DateOnly` and `time` as `TimeOnly`: a `date` serializes as `"2026-01-01"`, so it equals the string `'2026-01-01'` and never a `timestamp` at midnight (`"2026-01-01T00:00:00"`) (verified). A `time` is `"10:00:00"` on both. On PostgreSQL a `timestamptz` value is read as UTC (`...Z`), so it equals only a `timestamptz`: `cast('2026-01-01 00:00:00+00' as timestamptz)`.
@@ -615,10 +615,87 @@ Value comparison in `rows`, the same in `rows-with-schema`, `rows-unordered` and
 - SQL Server values that SqlClient cannot read (the same error, verified with Microsoft.Data.SqlClient 6.1.8): `geography`, `geometry` and `hierarchyid` without the `Microsoft.SqlServer.Types` package in the test project (`... of the type geography: Could not load file or assembly 'Microsoft.SqlServer.Types, Version=10.0.0.0, ...'`), and a CLR type of the user without its assembly; a `decimal` that does not fit the .NET `decimal`, also in a `sql_variant` (`... of the type decimal(38, 0): Conversion overflows.`): more than 28 or 29 significant digits (the largest is `79228162514264337593543950335`), or more than 28 digits after the point. Trailing zeros of the fraction do not count: SqlClient reads a scale above 28 as 28, so `cast(0.5 as decimal(38, 38))` is read and written as `0.5000000000000000000000000000`, and equals `cast(0.5 as decimal(38, 28))`. Select such a value as text: `.ToString()` of a CLR value (`"POINT (2 1)"`, `"/"`), `cast(v as varchar(40))` of a `decimal`. Or add the `Microsoft.SqlServer.Types` package to the test project: `geography`, `geometry` and `hierarchyid` are then read, and compared by the same text (above).
 - Column names must match exactly. SQL Server gives unnamed expressions an empty name, so `select dbo.F(1)` against `select cast('x' as nvarchar(10))` compares fine. PostgreSQL names them (`?column?`, or the function name), so alias both sides explicitly.
 - Row order matters in `rows` and `rows-with-schema`. When the tested code promises an order (its last `select` has `order by`), use them: they check it. When it does not, the server may return the rows in any order, and the order can change with an index or a plan (verified on SQL Server 2025: a new index reversed the rows of a procedure without `order by`). Use `rows-unordered` then, or add `order by` to the act (`select * from get_orders() order by order_id` on PostgreSQL). A SQL Server procedure takes no `order by`; do not capture its output with `insert into #t exec ...` to sort it: the names and types of its columns are lost, and it fails when the procedure itself uses `insert ... exec` (Msg 8164), returns result sets with other columns (Msg 213) or runs `rollback` (Msg 3915) (verified).
-- When `rows` or `rows-with-schema` fails and the rows are the same in another order, the message ends with `The rows are the same, in another order. If the tested code does not promise an order, use the assert 'rows-unordered'.` (`'rows-with-schema-unordered'` for `rows-with-schema`). When the code does promise the order, it is a bug in the code: keep `rows`.
-- A failed `rows-unordered` starts with `Data for one or more rows does not match, in any order:` and lists `Expected rows not found: N` and `Actual rows not expected: N`, the first 10 rows of each with their row numbers.
-- Counts are checked before values: `Expected 2 result set(s), but 1 received.`, then per result set the columns, then `Expected 1 row(s), but 3 received.`, then the values. With several expected result sets the message starts with `Result set N:`. No result set after the assert result set: `No expected result set after the 'assert' result set.`
+- When `rows` or `rows-with-schema` fails and the rows are the same in another order, the message shows the first row that differs and ends with `The rows are the same, in another order. If the tested code does not promise an order, use the assert 'rows-unordered'.` (`'rows-with-schema-unordered'` for `rows-with-schema`). When the code does promise the order, it is a bug in the code: keep `rows`.
+- Counts are checked before values: the number of result sets, then per result set the columns, then the number of rows, then the values. No result set after the assert result set: `No expected result set after the 'assert' result set.`
 - Every result set returned before the assert result set is actual, including output from the Arrange part (`update ... output`, a `select` used for debugging). Remove such output, or move data setup into `setup.test.sql`, whose result sets are ignored. On PostgreSQL that includes a function called with `select` in the Arrange part, also a `void` one: `select add_user('x');` returns one row with a column `add_user` and `NULL`. Then `rows` fails with `Expected 1 result set(s), but 2 received.`, and `row-count=N`, `empty` and `single-row` with `Only one result set is expected, but multiple received.`; `has-rows` checks that row and passes whatever the act returns (verified). Call such a function with `perform` in a `do` block, which returns no result set: `do $$ begin perform add_user('x'); end $$;`, or in `setup.test.sql`.
+
+**The message of a failed test** has what one run can tell; read it whole before you change anything and run again. It states what came and what differs, not which side is wrong: do not copy the actual rows into the expected ones without checking that the code is right. Every list shows its first 10 rows (or result sets), then `... and N more`.
+
+`rows` and `rows-with-schema`, other values: one line per row that differs, with each column that differs. The SQL types stand next to the values only when they explain the difference (`int` against `decimal`); a column without a name, or with a name that occurs twice, has its number (`column 2`, `Id (column 4)`):
+
+```
+Data for one or more rows does not match: 2 of 3 rows.
+[Row 2] Status: expected "Paid", actual "Cancelled"
+[Row 3] Amount: expected 150 (int), actual 150.00 (decimal(10, 2)); Note: expected null, actual "x"
+```
+
+`rows` and `rows-with-schema`, when fewer rows have no equal row on the other side than differ by position: one missing or extra row has shifted the others, and the rows without a pair are listed. The first line has both numbers: 4 rows are not at their place, and 1 is not there at all.
+
+```
+Data for one or more rows does not match: 4 of 4 rows by position, 1 in any order.
+Columns: Code: varchar(10)
+Expected rows not found: 1
+[Row 1]> "A"
+Actual rows not expected: 1
+[Row 4]> "E"
+```
+
+`rows-unordered` and `rows-with-schema-unordered`, other values: `Data for one or more rows does not match, in any order:`, then the same lists.
+
+`rows` and its variants, another number of rows: the same lists; one without rows is left out. The columns are the expected ones. For `rows` and `rows-with-schema` the lists do not say whether the other rows are in the expected order.
+
+```
+Expected 2 row(s), but 3 received.
+Columns: CustomerId: int,Status: nvarchar(20)
+Expected rows not found: 1
+[Row 2]> 2, "Paid"
+Actual rows not expected: 2
+[Row 2]> 2, "Cancelled"
+[Row 3]> 3, "New"
+```
+
+`rows` and its variants, other columns: the values are not compared, the actual rows are shown (`Actual rows: none` when there are none).
+
+```
+Columns does not match:
+Expected columns: CustomerId: int, Status: nvarchar(20)
+Actual columns:   CustomerId: int, State: nvarchar(20)
+Actual rows:
+[Row 1]> 1, "New"
+```
+
+`row-count=N`, `empty` and `single-row`, another number of rows: the actual rows.
+
+```
+Expected 0 row(s), but 2 received.
+Columns: CustomerId: int,Status: nvarchar(20)
+Actual rows:
+[Row 1]> 1, "New"
+[Row 2]> 2, "Paid"
+```
+
+Another number of result sets: each one that came, with its columns. With `row-count=N`, `empty` and `single-row` the first line is `Only one result set is expected, but multiple received.`
+
+```
+Expected 1 result set(s), but 2 received.
+Actual result sets:
+[Result set 1] 1 row(s), columns: OrderId: int
+[Result set 2] 3 row(s), columns: CustomerId: int,Status: nvarchar(20)
+```
+
+Several expected result sets: every one that fails, each under its line `Result set N:`.
+
+Long values, whose printed text has more than 200 characters:
+- In a line by column, the place of the first difference and the 40 characters on each side of it. The position and the length are those of the text itself, as `substring` counts them, without the quotes and escapes of JSON; of a value that is not a string (an array, `varbinary`), those of the printed text. A long value against `NULL` is cut as in the next point.
+  ```
+  [Row 1] Body: differs from character 1532
+    expected (3000 characters): ...", please pay on time. The amount is 150 EUR, to be paid within 14 days of the in"...
+    actual (3000 characters):   ...", please pay on time. The amount is 150 USD, to be paid within 14 days of the in"...
+  ```
+- Under `Actual rows:`, the first 200 characters and the length: `"..."... (3000 characters)`.
+- Under `Expected rows not found` and `Actual rows not expected`, whole.
+
+A value that can be written neither as JSON nor as text: with `rows` and its variants `Cannot compare the ...` (above) stands in place of the lists, after the line about the number of rows if that is wrong too; under `Actual rows:` the value is `<cannot be printed: <type>>`.
 
 ### 8.4 Examples
 
@@ -1377,7 +1454,9 @@ select relative_path, item_type, status, applied_utc, verified_utc from dblive.c
 | Test: `The assert '...' compares no rows, but a result set comes after it. ...` | Expected rows after `no-error`, `has-rows`, `row-count=N`, `empty` or `single-row`, which compare no rows | Use `rows` or one of its variants, or remove the result set |
 | Test: `No result set comes before the assert '...', but one comes after it. ...` | The assert stands before the act | Move it after the act: the result sets before it are the actual ones |
 | Test: `... The rows are the same, in another order. ...` | A `rows` / `rows-with-schema` test, and the act returns the rows in another order | The tested code promises an order: fix the code. It does not: use `rows-unordered` / `rows-with-schema-unordered` (Section 8.3) |
-| Test: `Expected N result set(s), but M received.` | A `rows` / `rows-with-schema` test, or an unordered one, returns more or fewer result sets than it expects, often extra output in Arrange | Remove the extra output, or add the missing expected result set (Section 8.3) |
+| Test: `Data for one or more rows does not match: ...` | The act returns other values than the test expects. `N of M rows by position, K in any order`: K rows are missing or extra, and they shifted the others | The message names each row and column that differs. Decide which side is wrong: the tested code, or what the test expects. `150 (int)` against `150.00 (decimal(10, 2))` is a difference of types: cast the expected value (Section 8.3) |
+| Test: `Expected N row(s), but M received.` | The act returns more or fewer rows. `rows` and its variants list the rows without an equal row on the other side, `row-count=N`, `empty` and `single-row` the actual rows | An extra row often comes from data that a migration or `setup.test.sql` inserts, or from a missing filter of the code; the rows of the message tell which |
+| Test: `Expected N result set(s), but M received.`, `Only one result set is expected, but multiple received.` | The test returns more or fewer result sets than it expects, often extra output in Arrange. The message lists the ones that came, with their columns | Remove the extra output, or add the missing expected result set (Section 8.3) |
 | Test: `Cannot read the value of the column '<column>' in row N of result set M, of the type <type>: ...` | PostgreSQL: Npgsql cannot read the value: a composite type, the row of a table (type `-.-`), a type that the test or its `setup.test.sql` created (an enum, a range type; type `-.-`), `regclass` and the other `reg*` types but `regtype` and `regconfig`, `pg_snapshot`, a `numeric` `NaN` or infinity (`... Numeric NaN not supported by System.Decimal`, `... Numeric value does not fit in a System.Decimal`), an `interval` with months or years (`... Cannot read interval values with non-zero months as TimeSpan ...`), a date after the year 9999, an array of `tid` or `pg_lsn`, a multidimensional array with a NULL element. SQL Server: SqlClient cannot read the value: `geography`, `geometry` or `hierarchyid` without the `Microsoft.SqlServer.Types` package in the test project, a CLR type of the user without its assembly (`... Could not load file or assembly ...`), a `decimal` beyond the .NET `decimal` (`... Conversion overflows.`) | Select the value as text in the test (`.ToString()` of a CLR value on SQL Server); a composite value also as its fields, a `numeric` also as `float8`; a type of the test also by creating it in a migration (Section 8.3) |
 | Test: `A CLR type 'System.Object' was passed but the resolved PgTypeInfo does not have an equal Type: System.Array.` | PostgreSQL: `Array Nullability Mode=PerInstance` in the connection string, and the test selects an array of `timestamp`, `timestamptz`, `tsrange` or `tstzrange`, which Npgsql then cannot read | Remove `Array Nullability Mode` from the connection string of the tests: DbLive reads arrays with NULL elements without it (Section 8.3) |
 | Test: `42883: no binary output function available for type aclitem` | PostgreSQL: the test selects an `aclitem` | Select it as text (Section 8.3) |

@@ -113,7 +113,7 @@ internal sealed class ExpectedError
 		SqlColumn? unknown = expect.Columns.Skip(1).FirstOrDefault(column => !IsColumn(column, MessageColumn) && !IsColumn(column, CodeColumn));
 		if (unknown is not null)
 		{
-			string description = unknown.ColumnName is "" or "?column?" ? "a column without a name" : $"a column '{unknown.ColumnName}'";
+			string description = unknown.HasName ? $"a column '{unknown.ColumnName}'" : "a column without a name";
 			return $"The '{ColumnName}' result set has {description}. Its columns are '{ColumnName}', '{MessageColumn}' and '{CodeColumn}'.";
 		}
 

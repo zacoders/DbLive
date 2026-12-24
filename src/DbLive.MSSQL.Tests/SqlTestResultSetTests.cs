@@ -146,10 +146,90 @@ public class SqlTestResultSetTests(SqlServerIntegrationFixture fixture, ITestOut
 			Columns does not match:
 			Expected columns: t: time(7), n: nvarchar(10)
 			Actual columns:   t: time(3), n: nvarchar(max)
+			Actual rows:
+			[Row 1]> "10:00:00", "x"
 			""",
 			result.ErrorMessage,
 			ignoreLineEndingDifferences: true
 		);
+	}
+
+	/// <summary>
+	/// One run of a failed test gives what is needed to fix it (0099-09): the rows and result sets that came, the column that differs, the
+	/// SQL types when 150 is an int and 150.00 a decimal, the place of the difference in a long text.
+	/// </summary>
+	[Fact]
+	public async Task Failed_test_shows_the_rows_and_result_sets_that_came()
+	{
+		Dictionary<string, (string Sql, string Message)> tests = new()
+		{
+			["Tests/row-count.sql"] = (
+				"select * from ( values ( 1, N'New' ), ( 2, null ) ) t ( Id, Status ); select assert = 'empty';",
+				"""
+				Expected 0 row(s), but 2 received.
+				Columns: Id: int,Status: nvarchar(3)
+				Actual rows:
+				[Row 1]> 1, "New"
+				[Row 2]> 2, null
+				"""
+			),
+			["Tests/result-sets.sql"] = (
+				"""
+				declare @t table ( Id int, Amount decimal(10, 2) );
+				insert into @t output inserted.Id values ( 1, 150 );
+				select Amount from @t;
+				select assert = 'single-row';
+				""",
+				"""
+				Only one result set is expected, but multiple received.
+				Actual result sets:
+				[Result set 1] 1 row(s), columns: Id: int
+				[Result set 2] 1 row(s), columns: Amount: decimal(10, 2)
+				"""
+			),
+			["Tests/types.sql"] = (
+				"""
+				select cast(150 as decimal(10, 2)) as Amount, cast(N'Paid' as nvarchar(20)) as Status, 1;
+				select assert = 'rows';
+				select 150 as Amount, 'New' as Status, 2;
+				""",
+				"""
+				Data for one or more rows does not match: 1 of 1 rows.
+				[Row 1] Amount: expected 150 (int), actual 150.00 (decimal(10, 2)); Status: expected "New", actual "Paid"; column 3: expected 2, actual 1
+				"""
+			),
+			["Tests/long-text.sql"] = (
+				"""
+				declare @text nvarchar(max) = replicate(cast(N'a' as nvarchar(max)), 5000);
+				select stuff(@text, 4500, 1, N'b') as Body;
+				select assert = 'rows';
+				select @text as Body;
+				""",
+				$"""
+				Data for one or more rows does not match: 1 of 1 rows.
+				[Row 1] Body: differs from character 4500
+				  expected (5000 characters): ..."{new string('a', 80)}"...
+				  actual (5000 characters):   ..."{new string('a', 40)}b{new string('a', 39)}"...
+				"""
+			),
+		};
+
+		using TempProject project = new();
+		foreach ((string path, (string sql, _)) in tests)
+		{
+			_ = project.AddFile(path, sql);
+		}
+
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		foreach ((string path, (_, string message)) in tests)
+		{
+			TestRunResult result = await tester.RunTestAsync(Output.WriteLine, path);
+			Assert.False(result.IsSuccess, path);
+			Assert.Equal(message.ReplaceLineEndings(), result.ErrorMessage?.ReplaceLineEndings());
+		}
 	}
 
 	/// <summary>

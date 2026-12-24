@@ -120,7 +120,15 @@ public class UnitTestResultCheckerRowsUnorderedTests
 		ValidationResult validationResult = Check([Ids(1, 2, 3)], "rows-unordered", [Ids(1, 2)]);
 
 		Assert.False(validationResult.IsValid);
-		Assert.Equal("Expected 2 row(s), but 3 received.", validationResult.Output);
+		Assert.Equal(
+			"""
+			Expected 2 row(s), but 3 received.
+			Columns: Id: int
+			Actual rows not expected: 1
+			[Row 3]> 3
+			"""
+			, validationResult.Output
+		);
 	}
 
 	[Fact]
@@ -138,6 +146,9 @@ public class UnitTestResultCheckerRowsUnorderedTests
 			Columns does not match:
 			Expected columns: Id: int
 			Actual columns:   Id: bigint
+			Actual rows:
+			[Row 1]> 2
+			[Row 2]> 1
 			"""
 			, withSchema.Output
 		);
@@ -178,11 +189,8 @@ public class UnitTestResultCheckerRowsUnorderedTests
 		Assert.False(validationResult.IsValid);
 		Assert.Equal(
 			$"""
-			Data for one or more rows does not match:
-			Columns: Id: int
-			[Row 2]>
-			Expected values: 2
-			Actual values:   3
+			Data for one or more rows does not match: 2 of 3 rows.
+			[Row 2] Id: expected 2, actual 3
 			The rows are the same, in another order. If the tested code does not promise an order, use the assert '{unorderedAssertValue}'.
 			"""
 			, validationResult.Output
@@ -197,11 +205,12 @@ public class UnitTestResultCheckerRowsUnorderedTests
 		Assert.False(validationResult.IsValid);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
+			Data for one or more rows does not match: 3 of 3 rows by position, 1 in any order.
 			Columns: Id: int
-			[Row 1]>
-			Expected values: 1
-			Actual values:   2
+			Expected rows not found: 1
+			[Row 3]> 2
+			Actual rows not expected: 1
+			[Row 3]> 1
 			"""
 			, validationResult.Output
 		);

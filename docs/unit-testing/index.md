@@ -165,11 +165,61 @@ select OrderId, CustomerId from (values (3, 103), (1, 101)) as t (OrderId, Custo
 
 When the procedure promises an order, keep `rows`: it checks the order too. If `rows` fails only because of the order, its message says so: `The rows are the same, in another order.`
 
-A failed `rows-unordered` lists the expected rows that were not found and the actual rows that were not expected, the first 10 of each. Several result sets are still compared by position.
+A failed `rows-unordered` lists the expected rows that were not found and the actual rows that were not expected, the first 10 of each (see [What a failed test shows](#what-a-failed-test-shows)). Several result sets are still compared by position.
+
+### What a failed test shows
+
+The message of a failed test has everything that one run can tell, so that you, or an AI agent, can fix the cause without running the test again to see more. `rows` names each row and each column that differs, with the SQL types when they are the difference:
+
+```text
+Data for one or more rows does not match: 2 of 3 rows.
+[Row 2] Status: expected "Paid", actual "Cancelled"
+[Row 3] Amount: expected 150 (int), actual 150.00 (decimal(10, 2)); Note: expected null, actual "x"
+```
+
+When the number of rows is wrong, `rows` and its variants list the rows that have no equal row on the other side:
+
+```text
+Expected 2 row(s), but 3 received.
+Columns: CustomerId: int,Status: nvarchar(20)
+Expected rows not found: 1
+[Row 2]> 2, "Paid"
+Actual rows not expected: 2
+[Row 2]> 2, "Cancelled"
+[Row 3]> 3, "New"
+```
+
+`rows` shows the same lists when a missing row has shifted the rows after it: `4 of 4 rows by position, 1 in any order`.
+
+`empty`, `single-row` and `row-count=N` show the rows that came:
+
+```text
+Expected 0 row(s), but 2 received.
+Columns: CustomerId: int,Status: nvarchar(20)
+Actual rows:
+[Row 1]> 1, "New"
+[Row 2]> 2, "Paid"
+```
+
+A wrong number of result sets lists the ones that came, for example an extra one from `update ... output` in the Arrange part:
+
+```text
+Expected 1 result set(s), but 2 received.
+Actual result sets:
+[Result set 1] 1 row(s), columns: OrderId: int
+[Result set 2] 3 row(s), columns: CustomerId: int,Status: nvarchar(20)
+```
+
+- Other columns than expected: both lists of columns and the actual rows.
+- Several expected result sets: every one that fails, each under its `Result set N:`.
+- Each list shows its first 10 rows, then `... and N more`.
+- Of a value longer than 200 characters `rows` shows the place of the first difference, `Body: differs from character 1532`, and the text around it on both sides.
+
+The message does not say which side is wrong. Before you change the expected rows, check that the code is right.
 
 ### How values are compared
 
-`rows` and its variants compare each value by its JSON representation, and a failed test prints that text: `Expected values: null, 150.00, "test-user"`.
+`rows` and its variants compare each value by its JSON representation, and a failed test prints that text: `null`, `150.00`, `"test-user"`.
 
 - `int` 10 and `bigint` 10 are equal.
 - `decimal` values must have the same scale: `150.00` is not `150` and not `150.0`. Cast the expected value, for example `cast(150 as decimal(10,2))`.
@@ -186,7 +236,7 @@ A failed `rows-unordered` lists the expected rows that were not found and the ac
 - Column names must match exactly. SQL Server gives an unnamed expression an empty name, so `select dbo.GetFullName('a', 'b')` can be compared with `select cast('a b' as nvarchar(255))`. PostgreSQL names such columns (`?column?` or the function name), so give both sides an alias.
 
 !!! note "`rows` compares all actual output"
-    `rows` fails on extra or missing result sets and rows, for example `Expected 1 row(s), but 3 received.` Every result set returned before the assert counts as actual, including output from the Arrange part (`update ... output`, a debugging `select`). Remove such output, or move the setup into `setup.test.sql`.
+    `rows` fails on extra or missing result sets and rows, for example `Expected 1 result set(s), but 2 received.`, and lists what came. Every result set returned before the assert counts as actual, including output from the Arrange part (`update ... output`, a debugging `select`). Remove such output, or move the setup into `setup.test.sql`.
 
     On PostgreSQL a function called with `select` in the Arrange part returns a result set too, also a `void` function: `select add_user('x');` returns one row with `NULL`. `rows`, `row-count=N`, `empty` and `single-row` then fail on the extra result set, and `has-rows` checks that row and always passes. Call the function with `perform` in a `do` block, which returns nothing: `do $$ begin perform add_user('x'); end $$;`.
 

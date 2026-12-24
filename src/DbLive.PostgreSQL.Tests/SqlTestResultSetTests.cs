@@ -99,11 +99,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(nanAgainstNumber.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: v: double precision
-			[Row 1]>
-			Expected values: 1
-			Actual values:   "NaN"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] v: expected 1, actual "NaN"
 			""".ReplaceLineEndings(),
 			nanAgainstNumber.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -140,11 +137,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(againstTimestamp.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: d: timestamp
-			[Row 1]>
-			Expected values: "2026-01-01T00:00:00"
-			Actual values:   "2026-01-01"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] d: expected "2026-01-01T00:00:00" (timestamp), actual "2026-01-01" (date)
 			""".ReplaceLineEndings(),
 			againstTimestamp.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -216,6 +210,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Columns does not match:
 			Expected columns: at: timestamp, starts: time
 			Actual columns:   at: timestamp(0), starts: time(2)
+			Actual rows:
+			[Row 1]> "2026-01-01T10:00:00", "10:00:00"
 			""".ReplaceLineEndings(),
 			tableAgainstNoPrecision.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -227,6 +223,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Columns does not match:
 			Expected columns: tz: timestamptz, ttz: timetz, i: interval
 			Actual columns:   tz: timestamptz(3), ttz: timetz(2), i: interval(3)
+			Actual rows:
+			[Row 1]> "2026-01-01T10:00:00Z", "0001-01-02T10:00:00+02:00", "00:00:01"
 			""".ReplaceLineEndings(),
 			otherPrecision.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -337,6 +335,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Columns does not match:
 			Expected columns: c: char(1), b: varbit(5)
 			Actual columns:   c: bpchar, b: varbit
+			Actual rows:
+			[Row 1]> "a", [true,false,true]
 			""".ReplaceLineEndings(),
 			result.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -402,6 +402,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Columns does not match:
 			Expected columns: at: timestamp, c: text
 			Actual columns:   at: timestamp(0), c: varchar(10)
+			Actual rows:
+			[Row 1]> "2026-01-01T10:00:00", "A1"
 			""".ReplaceLineEndings(),
 			otherTypes.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -499,11 +501,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(nullAgainstMacaddr.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: m: macaddr
-			[Row 1]>
-			Expected values: "08002B010203"
-			Actual values:   null
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] m: expected "08002B010203", actual null
 			""".ReplaceLineEndings(),
 			nullAgainstMacaddr.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -522,11 +521,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(otherNetmask.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: n: inet
-			[Row 1]>
-			Expected values: "192.168.0.1/16"
-			Actual values:   "192.168.0.1/24"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] n: expected "192.168.0.1/16", actual "192.168.0.1/24"
 			""".ReplaceLineEndings(),
 			otherNetmask.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -615,11 +611,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(otherTsQuery.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: q: tsquery
-			[Row 1]>
-			Expected values: "'a' & 'c'"
-			Actual values:   "'a' & 'b'"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] q: expected "'a' & 'c'", actual "'a' & 'b'"
 			""".ReplaceLineEndings(),
 			otherTsQuery.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -628,11 +621,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(openAgainstClosed.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: p: path
-			[Row 1]>
-			Expected values: "[(0,0),(1,1)]"
-			Actual values:   "((0,0),(1,1))"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] p: expected "[(0,0),(1,1)]", actual "((0,0),(1,1))"
 			""".ReplaceLineEndings(),
 			openAgainstClosed.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -728,11 +718,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(otherElement.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: v: integer[]
-			[Row 1]>
-			Expected values: [10,20,30]
-			Actual values:   [10,null,30]
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] v: expected [10,20,30], actual [10,null,30]
 			""".ReplaceLineEndings(),
 			otherElement.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -741,11 +728,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(openAgainstClosed.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: v: path[]
-			[Row 1]>
-			Expected values: ["[(0,0),(1,1)]",null]
-			Actual values:   ["((0,0),(1,1))",null]
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] v: expected ["[(0,0),(1,1)]",null], actual ["((0,0),(1,1))",null]
 			""".ReplaceLineEndings(),
 			openAgainstClosed.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -793,8 +777,7 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Assert.False(openAgainstClosed.IsSuccess, mode);
 			Assert.EndsWith(
 				"""
-				Expected values: ["[(0,0),(1,1)]"]
-				Actual values:   ["((0,0),(1,1))"]
+				[Row 1] v: expected ["[(0,0),(1,1)]"], actual ["((0,0),(1,1))"]
 				""".ReplaceLineEndings(),
 				openAgainstClosed.ErrorMessage?.ReplaceLineEndings()
 			);

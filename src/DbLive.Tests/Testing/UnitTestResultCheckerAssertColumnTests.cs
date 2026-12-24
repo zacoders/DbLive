@@ -31,7 +31,7 @@ public class UnitTestResultCheckerAssertColumnTests
 
 		// Assert
 		Assert.False(validationResult.IsValid);
-		Assert.Equal("Expected 2 row(s), but 3 received.", validationResult.Output);
+		Assert.StartsWith("Expected 2 row(s), but 3 received.", validationResult.Output);
 	}
 
 	[Theory]

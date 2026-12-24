@@ -2,8 +2,27 @@
 type: feature
 priority: medium
 created: 2026-12-24
+closed: 2026-12-24
 ---
 # A failed test does not say in one run everything needed to fix it
+
+## Release note
+**A failed SQL test shows in one run what is needed to fix it.** Before, a wrong number of rows gave only the two numbers, and `rows` printed the first row that differs, without the name of the column.
+
+```
+Data for one or more rows does not match: 2 of 3 rows.
+[Row 2] Status: expected "Paid", actual "Cancelled"
+[Row 3] Amount: expected 150 (int), actual 150.00 (decimal(10, 2)); Note: expected null, actual "x"
+```
+
+- `rows` and `rows-with-schema` name every column that differs, in the first 10 rows that differ, with the SQL types when they are the difference. When a missing row has shifted the others, they list the missing and the extra rows instead.
+- A wrong number of rows: `rows` and its variants list the missing and the extra rows; `row-count=N`, `empty` and `single-row` the rows that came.
+- A wrong number of result sets lists the ones that came, with their columns.
+- Other columns than expected: the actual rows too.
+- Several expected result sets: all that fail, not only the first one.
+- A long text: the place of the first difference and the text around it.
+
+What passes and what fails does not change. Nothing to change on your side, unless a C# test of yours compares the text of these messages.
 
 ## Problem
 The one who fixes a failed test is now mostly an LLM. It reads the test file anyway; what costs it time is one more cycle of changing the test, building and running. One run must give every fact needed to find the cause. Today it does not:
@@ -112,14 +131,14 @@ Actual result sets:
 - `docs/unit-testing/stored-proc-and-unit-test.md` ("Break the procedure" shows the whole message)
 
 ## Done when
-- [ ] A wrong number of rows shows the rows, for `rows*` and for `row-count=N`, `empty`, `single-row`
-- [ ] A wrong number of result sets lists the ones that came, in both messages
-- [ ] `rows` shows up to 10 rows that differ, by column, with the types when they matter; shifted rows as the rows without a pair
-- [ ] `Columns does not match` shows the actual rows
-- [ ] All expected result sets that fail are shown
-- [ ] Long values: the place of the difference, a cut in `Actual rows:`
-- [ ] Unit tests of each message; the tests that compare whole messages updated: `UnitTestResultChecker*Tests.cs` in `src/DbLive.Tests/Testing`, `SqlTestResultSetTests.cs` in `src/DbLive.MSSQL.Tests` and `src/DbLive.PostgreSQL.Tests`
-- [ ] Docs updated
+- [x] A wrong number of rows shows the rows, for `rows*` and for `row-count=N`, `empty`, `single-row`
+- [x] A wrong number of result sets lists the ones that came, in both messages
+- [x] `rows` shows up to 10 rows that differ, by column, with the types when they matter; shifted rows as the rows without a pair
+- [x] `Columns does not match` shows the actual rows
+- [x] All expected result sets that fail are shown
+- [x] Long values: the place of the difference, a cut in `Actual rows:`
+- [x] Unit tests of each message; the tests that compare whole messages updated: `UnitTestResultChecker*Tests.cs` in `src/DbLive.Tests/Testing`, `SqlTestResultSetTests.cs` in `src/DbLive.MSSQL.Tests` and `src/DbLive.PostgreSQL.Tests`
+- [x] Docs updated
 
 ## Notes
 - 2026-12-24: found while an agent went through the testing features as a user (chat with the maintainer). The maintainer agreed to add the task.
@@ -127,3 +146,12 @@ Actual result sets:
 - 2026-12-24: decisions of the maintainer on the two questions left: shifted rows are printed as the rows without a pair when these are fewer than the rows that differ by position, and `Columns does not match` prints the first 10 actual rows.
 - If it has to be smaller, leave out the long values first: they are the rarest case.
 - `RunAllTestsAsync` can run on a database that is already deployed, such as QA. Its log then gets up to 10 rows of a failed `empty` test. `rows` already prints values of rows there, so it is not a new kind of output.
+- 2026-12-24, found while implementing: two .NET types can have one SQL type name (PostgreSQL reads `integer[]` as `int[]`, and as `int?[]` when an element is NULL; `sql_variant`). `expected [1,2] (integer[]), actual [1,null] (integer[])` says nothing, so the types are printed only when their names differ too.
+- 2026-12-24, details the formats above left open: a long value in a row with other differences gets lines of its own, after the line of the short ones, with the same `[Row N]`; the position and the length of a string are those of the string, as `substring` counts them, not of its JSON with quotes and escapes; 40 characters are printed on each side of the difference; a long value against NULL is cut, as in `Actual rows:`; the list of result sets stops after 10 too; `row-count=N` with 0 rows received prints only its first line.
+- Not done, not in the agreed formats: with another number of rows, `rows` does not say when the other rows are also in a wrong order. The next run shows it. The docs name this limit.
+
+## Result
+- `ResultSetText` (new, `src/DbLive/Deployers/Testing`) writes the lines of rows, values and result sets; `UnitTestResultChecker` compares and chooses what to show. What passes and what fails did not change.
+- `SqlColumn.HasName`: one place for "a column without a name" (`""`, `?column?`), used by the hints of the assert and of `expect` too.
+- Tests: `UnitTestResultCheckerFailureMessageTests` (new) has each message; `SqlTestResultSetTests.Failed_test_shows_the_rows_and_result_sets_that_came` checks four of them on SQL Server; the tests that compare whole messages updated, also on PostgreSQL.
+- Docs: "The message of a failed test" in `docs/llms-full.txt` §8.3, "What a failed test shows" in `docs/unit-testing/index.md`.

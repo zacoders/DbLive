@@ -74,14 +74,11 @@ Change `Scripts/Code/dbo.GetUser.sql` to return the name in upper case:
 Run the tests again. You do not need to run the console app: Test Explorer builds first, and the fixture deploys the changed procedure. `Code/dbo.GetUser.test.sql` fails with:
 
 ```
-Data for one or more rows does not match:
-Columns: UserId: int,Name: varchar(9)
-[Row 1]>
-Expected values: 1000, "test-user"
-Actual values:   1000, "TEST-USER"
+Data for one or more rows does not match: 1 of 1 rows.
+[Row 1] Name: expected "test-user", actual "TEST-USER"
 ```
 
-`rows` compares strings exactly, including case ([How values are compared](index.md#how-values-are-compared)). Change it back, and the test passes again.
+The message names each row and column that differs ([What a failed test shows](index.md#what-a-failed-test-shows)). `rows` compares strings exactly, including case ([How values are compared](index.md#how-values-are-compared)). Change it back, and the test passes again.
 
 ## Next steps
 
