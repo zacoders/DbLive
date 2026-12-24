@@ -78,7 +78,8 @@ internal interface IDbLiveDA
 	/// <param name="sqlStatement">The script; every result set it returns is an item of the result.</param>
 	/// <param name="isolationLevel">The isolation level of the session when no ambient transaction runs; in one, the level of that transaction applies.</param>
 	/// <param name="timeout">The timeout of the script; <see cref="TimeSpan.Zero"/> is no limit.</param>
-	/// <exception cref="DbLiveSqlException"/>
+	/// <exception cref="DbLiveSqlException">With <see cref="DbLiveSqlException.TestError"/> when it is an error of the server: it has the
+	/// result sets that the script returned before the error.</exception>
 	/// <exception cref="ExecutionTimeoutException">The script ran longer than <paramref name="timeout"/>.</exception>
 	Task<List<SqlResult>> ExecuteQueryMultipleAsync(
 		string sqlStatement,

@@ -446,6 +446,107 @@ public class UnitTestItemRunnerTests
 		Assert.StartsWith("ERROR: test error", result.Output);
 	}
 
+	private static DbLiveSqlException TestError(string message) => new(message)
+	{
+		TestError = new SqlTestError
+		{
+			Message = message,
+			Code = "50001",
+			TextToExpect = message,
+			IsErrorOfCall = false,
+			ResultsBeforeError = []
+		}
+	};
+
+	[Fact]
+	public async Task RunTest_ExpectedError_Passes_WithoutCheckingTheTransaction()
+	{
+		MockSet mockSet = CreateMockSet();
+		DbLiveSqlException error = TestError("boom");
+		mockSet.DbLiveDA.Provider.Returns(DbProvider.PostgreSql);
+		mockSet.DbLiveDA.ExecuteQueryMultipleAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+			.Returns(Task.FromException<List<SqlResult>>(error));
+		mockSet.UnitTestResultChecker.ValidateTestError(error, DbProvider.PostgreSql).Returns(new ValidationResult { IsValid = true });
+
+		UnitTestItemRunner runner = mockSet.CreateUsingMocks<UnitTestItemRunner>();
+
+		TestRunResult result = await runner.RunTestAsync(new TestItem
+		{
+			Name = "test1",
+			FileData = GetFileData("Tests/test1.sql"),
+			SetupFileData = null
+		});
+
+		Assert.True(result.IsSuccess);
+		Assert.Null(result.ErrorMessage);
+		Assert.Null(result.Exception);
+		Assert.Equal("Success", result.Output);
+		// the error may have ended the transaction (SQL Server) or aborted it (PostgreSQL).
+		_ = await mockSet.DbLiveDA.DidNotReceive().IsTransactionUsableAsync();
+		_ = mockSet.UnitTestResultChecker.DidNotReceive().ValidateTestResult(Arg.Any<List<SqlResult>>());
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task RunTest_ErrorNotExpected_Fails_WithTheError(bool testHasExpect)
+	{
+		MockSet mockSet = CreateMockSet();
+		DbLiveSqlException error = TestError("boom");
+		mockSet.DbLiveDA.ExecuteQueryMultipleAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+			.Returns(Task.FromException<List<SqlResult>>(error));
+		mockSet.UnitTestResultChecker.ValidateTestError(error, Arg.Any<DbProvider>())
+			.Returns(testHasExpect ? new ValidationResult { IsValid = false, Output = "another error" } : null);
+
+		UnitTestItemRunner runner = mockSet.CreateUsingMocks<UnitTestItemRunner>();
+
+		TestRunResult result = await runner.RunTestAsync(new TestItem
+		{
+			Name = "test1",
+			FileData = GetFileData("Tests/test1.sql"),
+			SetupFileData = null
+		});
+
+		Assert.False(result.IsSuccess);
+		Assert.Equal(testHasExpect ? "another error" : "boom", result.ErrorMessage);
+		Assert.Same(error, result.Exception);
+	}
+
+	[Theory]
+	[InlineData(true, "Setup file error (Tests/setup.test.sql): ")]
+	[InlineData(false, "")]
+	public async Task RunTest_CaughtUncommittableError_Fails_WithTheMessageOfDbLiveAndTheErrorOfTheServer(bool inSetup, string prefix)
+	{
+		MockSet mockSet = CreateMockSet();
+		DbLiveSqlException error = new("Uncommittable transaction", "Msg 3998, Uncommittable transaction", null) { CaughtUncommittableError = true };
+		if (inSetup)
+		{
+			mockSet.DbLiveDA.ExecuteNonQueryAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+				.Returns(Task.FromException(error));
+		}
+		else
+		{
+			mockSet.DbLiveDA.ExecuteQueryMultipleAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+				.Returns(Task.FromException<List<SqlResult>>(error));
+		}
+
+		UnitTestItemRunner runner = mockSet.CreateUsingMocks<UnitTestItemRunner>();
+
+		TestRunResult result = await runner.RunTestAsync(new TestItem
+		{
+			Name = "test1",
+			FileData = GetFileData("Tests/test1.sql"),
+			SetupFileData = GetFileData("Tests/setup.test.sql")
+		});
+
+		Assert.False(result.IsSuccess);
+		Assert.Equal(
+			$"{prefix}{UnitTestItemRunner.CaughtUncommittableErrorMessage}{Environment.NewLine}Msg 3998, Uncommittable transaction",
+			result.ErrorMessage
+		);
+		Assert.Same(error, result.Exception);
+	}
+
 	/// <summary>
 	/// The transaction of the test is still open after the test unless a test sets otherwise.
 	/// </summary>

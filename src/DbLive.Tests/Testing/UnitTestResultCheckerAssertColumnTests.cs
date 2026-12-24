@@ -5,7 +5,8 @@ public class UnitTestResultCheckerAssertColumnTests
 {
 	private const string NoAssertMessage =
 		"The test has no assert result set. Add one, for example: select 'rows' as assert; "
-		+ "a test that checks with throw: select 'no-error' as assert.";
+		+ "a test that checks with throw: select 'no-error' as assert; "
+		+ "a test of an error, before the act: select 'error' as expect, 'a part of its text' as message.";
 
 	private static readonly SqlResult ThreeRows = new(
 		sqlColumns: [new SqlColumn("Id", "int")],
@@ -102,6 +103,75 @@ public class UnitTestResultCheckerAssertColumnTests
 		// Assert
 		Assert.Equal(
 			$"{NoAssertMessage} A result set has a column 'Assert', but it is column 2. It must be the first column of its result set.",
+			ex.Message
+		);
+	}
+
+	[Theory]
+	[InlineData("expct", "error", "is named 'expct'")]
+	[InlineData("", "Error", "has no name")]
+	[InlineData("?column?", "error", "has no name")]
+	public void MisnamedExpectColumn_Throws_With_A_Hint(string columnName, string value, string expectedColumnDescription)
+	{
+		// Arrange
+		UnitTestResultChecker checker = new();
+
+		SqlResult misnamedExpect = new(
+			sqlColumns: [new SqlColumn(columnName, "..."), new SqlColumn("message", "...")],
+			resultRows: [new SqlRow(value, "boom")]
+		);
+
+		// Act
+		InvalidAssertException ex = Assert.Throws<InvalidAssertException>(() => checker.ValidateTestResult([misnamedExpect, ThreeRows]));
+
+		// Assert
+		Assert.Equal(
+			$"{NoAssertMessage} "
+			+ $"A result set with the value 'error' looks like an expect result set, but its first column {expectedColumnDescription}. "
+			+ "If it is the expected error, name the column 'expect': select 'error' as expect, 'a part of its text' as message.",
+			ex.Message
+		);
+	}
+
+	[Fact]
+	public void ExpectColumn_NotTheFirst_Throws_With_A_Hint()
+	{
+		// Arrange
+		UnitTestResultChecker checker = new();
+
+		SqlResult misplacedExpect = new(
+			sqlColumns: [new SqlColumn("message", "..."), new SqlColumn("expect", "...")],
+			resultRows: [new SqlRow("boom", "error")]
+		);
+
+		// Act
+		InvalidAssertException ex = Assert.Throws<InvalidAssertException>(() => checker.ValidateTestResult([misplacedExpect]));
+
+		// Assert
+		Assert.Equal(
+			$"{NoAssertMessage} A result set has a column 'expect', but it is column 2. It must be the first column of its result set.",
+			ex.Message
+		);
+	}
+
+	[Fact]
+	public void AssertValue_Error_Throws_And_Names_Expect()
+	{
+		// Arrange
+		UnitTestResultChecker checker = new();
+
+		SqlResult assertMark = new(
+			sqlColumns: [new SqlColumn("assert", "...")],
+			resultRows: [new SqlRow("error")]
+		);
+
+		// Act
+		InvalidAssertException ex = Assert.Throws<InvalidAssertException>(() => checker.ValidateTestResult([assertMark]));
+
+		// Assert
+		Assert.Equal(
+			"'error' is not an assert. A test states the error it expects before the act: "
+			+ "select 'error' as expect, 'a part of its text' as message.",
 			ex.Message
 		);
 	}

@@ -287,7 +287,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		}
 
 		const string noAssert = "The test has no assert result set. Add one, for example: select 'rows' as assert; "
-			+ "a test that checks with throw: select 'no-error' as assert.";
+			+ "a test that checks with throw: select 'no-error' as assert; "
+			+ "a test of an error, before the act: select 'error' as expect, 'a part of its text' as message.";
 
 		Assert.Null(errors["Tests/no-error.sql"]);
 		Assert.Contains("boom", errors["Tests/no-error-throw.sql"]);

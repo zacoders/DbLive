@@ -35,10 +35,10 @@ select 10 as UserId, 'TestUser10' as Name;
 
 The **assert result set** is a result set whose first column is named `assert` (in any case). Its value chooses the assertion. Result sets returned **before** it are the actual results; result sets **after** it are the expected results. Statements that return no result set (`insert`, `set`, `declare`) are ignored.
 
-Every test needs an assert result set: it says what the test checks. A test without one fails, also an empty file, so a mistake does not silently turn the assertion off. When the column is misspelled (`select asstert = 'rows'`), has no alias (`select 'rows'`) or is not the first one (`select count(*) as n, 'row-count=3' as assert`), the message names it:
+Every test needs an assert result set: it says what the test checks. A test of an error has an [`expect` result set](#expected-errors) instead. A test with neither fails, also an empty file, so a mistake does not silently turn the assertion off. When the column is misspelled (`select asstert = 'rows'`), has no alias (`select 'rows'`) or is not the first one (`select count(*) as n, 'row-count=3' as assert`), the message names it:
 
 ```text
-The test has no assert result set. Add one, for example: select 'rows' as assert; a test that checks with throw: select 'no-error' as assert. A result set with the value 'rows' looks like an assert result set, but its first column is named 'asstert'. If it is the assert, name the column 'assert': select 'rows' as assert.
+The test has no assert result set. Add one, for example: select 'rows' as assert; a test that checks with throw: select 'no-error' as assert; a test of an error, before the act: select 'error' as expect, 'a part of its text' as message. A result set with the value 'rows' looks like an assert result set, but its first column is named 'asstert'. If it is the assert, name the column 'assert': select 'rows' as assert.
 ```
 
 !!! warning "No `GO` in SQL Server test files"
@@ -60,7 +60,69 @@ The test has no assert result set. Add one, for example: select 'rows' as assert
 
 Only one assert result set is allowed per test. Assert values are case-insensitive.
 
+To test that the code raises an error, see [Expected errors](#expected-errors).
+
 Only `rows` and its variants compare the result sets after the assert. After any other assert a result set fails the test, because nothing would compare it: `The assert 'has-rows' compares no rows, but a result set comes after it.` If the assert stands before the act, the message says to move it.
+
+### Expected errors
+
+A test that a procedure rejects bad input, or that a constraint holds, states the error it expects **before** the act:
+
+=== "SQL Server"
+
+    ```sql
+    -- Arrange
+    insert into dbo.Customers (CustomerId) values (1);
+
+    -- Expect
+    select 'error' as expect, 'Id must be positive.' as message;
+
+    -- Act
+    exec dbo.AddOrder @CustomerId = 1, @Id = -1;
+    ```
+
+=== "PostgreSQL"
+
+    ```sql
+    -- Arrange
+    insert into customers (customer_id) values (1);
+
+    -- Expect
+    select 'error' as expect, 'id must be positive' as message;
+
+    -- Act
+    call add_order(1, -1);
+    ```
+
+The test passes when the act raises this error, and fails when it raises another one or none. Such a test has no assert: nothing after the error runs. The act is the last statement of the test.
+
+Give `message`, `code` or both:
+
+| Column | Matches when |
+|--------|--------------|
+| `message` | The text of the error contains it, case-sensitive, character by character. For a violated constraint or unique index give its name: `'CK_Users_Name' as message`. On SQL Server write a text with non-ASCII characters as `N'...'`. |
+| `code` | It is the error number on SQL Server (`50001`), the SQLSTATE on PostgreSQL (`'23514'`). Too coarse for a constraint: on SQL Server a `CHECK` and a `FOREIGN KEY` violation have the same number, 547. |
+
+You need not know the text beforehand. Write `select 'error' as expect;` and run the test. It fails, because it would pass on any error, and gives the line to paste:
+
+```text
+The 'expect' result set gives neither 'message' nor 'code', so any error would pass the test.
+The test raised this error:
+Message: The INSERT statement conflicted with the CHECK constraint "CK_Users_Name". The conflict occurred in database "DbLive--1f0c", table "dbo.Users", column 'Name'.
+Code:    547
+To expect it, write:
+select 'error' as expect, 'CK_Users_Name' as message;
+```
+
+Check that it is the error you mean. The line has only the part of the text that is the same in every database: the whole text above names the test database, which has another name on the next run. When the error comes from the call itself, such as a misspelled procedure or a missing parameter, there is no line to paste, and the message says to check the call.
+
+- An error before the `expect` result set, in the Arrange part, fails the test.
+- Do not catch the error in the test. The code may do with its transaction what it does in production: a handler with `rollback`, `XACT_ABORT ON` and a failed conversion all work.
+- Only an error of a statement counts. A timeout or a broken connection fails the test.
+- Result sets that the act returns before its error are ignored.
+- When the act raises several errors on SQL Server (`raiserror`, then `throw`), only the first one is compared.
+- PostgreSQL checks a deferred constraint at the commit, which a test never reaches. End the act with `set constraints all immediate;`.
+- A column of the act that is first in its result set and is named `expect` needs another alias.
 
 ### Custom checks
 
@@ -86,7 +148,7 @@ end $$;
 select 'no-error' as assert;
 ```
 
-`no-error` checks nothing by itself. A test that catches an expected error must raise one of its own when that error did not come.
+`no-error` checks nothing by itself. For an error that the act should raise, use [`expect`](#expected-errors).
 
 ### Rows in any order
 
@@ -274,7 +336,7 @@ Tests that run at the same time can fail only because of each other, a different
 
 ### Code that rolls back the transaction
 
-On SQL Server `ROLLBACK` without a savepoint name ends the transaction of the test, also inside a procedure the test calls. The usual error handler does it when the test catches the error:
+On SQL Server `ROLLBACK` without a savepoint name ends the transaction of the test, also inside a procedure the test calls. The usual error handler does it:
 
 ```sql
 begin catch
@@ -282,6 +344,8 @@ begin catch
     throw;
 end catch
 ```
+
+A test that [expects the error](#expected-errors) with `expect` passes with such a procedure: write tests of errors that way. It matters when the test catches the error, or when the procedure does not rethrow it.
 
 `COMMIT` or `ROLLBACK` in a test or in `setup.test.sql` ends the transaction too, on PostgreSQL as well. DbLive compares the ID of the transaction before and after `setup.test.sql` and the test, and the test fails:
 
@@ -291,7 +355,7 @@ The transaction of the test ended before the test did: the test, its setup.test.
 
 DbLive rolls back what ran after the end of the transaction, but what a `COMMIT` committed stays in the database: in the test database of `[SqlFact]` the other tests see it, and a database you test with `RunAllTestsAsync()` keeps it.
 
-A procedure whose error path you test must not end a transaction it did not open. Inside a transaction of its caller it rolls back to a savepoint of its own:
+When a test does catch the error, the procedure must not end a transaction it did not open. Inside a transaction of its caller it rolls back to a savepoint of its own:
 
 ```sql
 create or alter proc dbo.AddOrder
@@ -317,7 +381,13 @@ begin
 end
 ```
 
-An error that dooms the transaction (any run-time error with `XACT_ABORT ON`, a failed conversion) cannot be rolled back to a savepoint, so a test that catches such an error still fails.
+An error that dooms the transaction (any run-time error with `XACT_ABORT ON`, a failed conversion) cannot be rolled back to a savepoint, so a test that catches such an error still fails. When nothing rolled the transaction back, the message is:
+
+```text
+The test, its setup.test.sql or the code they call caught an error after which SQL Server allows only a rollback of the whole transaction: ...
+```
+
+State such an error with `expect`.
 
 On PostgreSQL a procedure cannot end the transaction of its caller: `ROLLBACK` or `COMMIT` in it fails with `invalid transaction termination`, and so does the test.
 

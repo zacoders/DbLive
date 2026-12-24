@@ -318,7 +318,10 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			}
 			catch (SqlException e)
 			{
-				throw new DbLiveSqlException(e.Message, GetSqlServerError(e, batch.StartLine), e);
+				throw new DbLiveSqlException(e.Message, GetSqlServerError(e, batch.StartLine), e)
+				{
+					CaughtUncommittableError = IsCaughtUncommittableError(e)
+				};
 			}
 		}
 	}
@@ -525,33 +528,143 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		TimeSpan timeout
 	)
 	{
+		// filled while the script runs, so that the error of the script has the result sets before it.
+		List<SqlResult> results = [];
+		string database = "";
 		try
 		{
 			using SqlConnection cnn = GetConnection();
+			database = cnn.Database;
 
 			await cnn.OpenAsync().ConfigureAwait(false);
 			await SetScriptIsolationLevelAsync(cnn, isolationLevel).ConfigureAwait(false);
 
 			// a SQL test runs in a transaction of DbLive, which it must not end.
-			return Transaction.Current is null
-				? await QueryMultipleAsync(cnn, sqlStatement, timeout).ConfigureAwait(false)
-				: await ExecuteGuardedAsync(cnn, () => QueryMultipleAsync(cnn, sqlStatement, timeout)).ConfigureAwait(false);
+			if (Transaction.Current is null)
+			{
+				await QueryMultipleAsync(cnn, sqlStatement, timeout, results).ConfigureAwait(false);
+			}
+			else
+			{
+				_ = await ExecuteGuardedAsync(cnn, () => QueryMultipleAsync(cnn, sqlStatement, timeout, results)).ConfigureAwait(false);
+			}
+
+			return results;
 		}
 		catch (Exception e) when (e is not DbLiveSqlException)
 		{
 			SqlException? sqlException = e.Get<SqlException>();
-			throw new DbLiveSqlException(sqlException?.Message ?? e.Message, GetSqlServerError(sqlException), e);
+			throw new DbLiveSqlException(sqlException?.Message ?? e.Message, GetSqlServerError(sqlException), e)
+			{
+				TestError = sqlException is null ? null : GetTestError(sqlException, database, results),
+				CaughtUncommittableError = sqlException is not null && IsCaughtUncommittableError(sqlException)
+			};
 		}
 	}
 
-	// the reader is closed when it returns: the connection takes no other command while a reader is open.
-	private static async Task<List<SqlResult>> QueryMultipleAsync(SqlConnection cnn, string sqlStatement, TimeSpan timeout)
+	// "Uncommittable transaction is detected at the end of the batch. The transaction is rolled back." Comes alone, or after Msg 3930 when
+	// the script wrote something after the error it caught ("The current transaction cannot be committed and cannot support operations that
+	// write to the log file."). Not there when nobody caught the error (verified, 0099-03).
+	private const int UncommittableTransactionError = 3998;
+	private const int CannotWriteInUncommittableTransactionError = 3930;
+
+	private static bool IsCaughtUncommittableError(SqlException e) =>
+		e.Errors.Cast<SqlError>().Any(err => err.Number == UncommittableTransactionError);
+
+	// SQL Server ends the session after an error of this severity, SqlClient gives a broken connection the same: not an error to expect.
+	private const int ConnectionBrokenSeverity = 20;
+
+	/// <summary>
+	/// The error of a test that it can expect, or null: a timeout, a broken connection, or no error of the code under test but only the one
+	/// of its transaction, because the code caught its own (<see cref="IsCaughtUncommittableError"/>).
+	/// </summary>
+	private static SqlTestError? GetTestError(SqlException e, string database, IReadOnlyList<SqlResult> resultsBeforeError)
+	{
+		// Message of the exception joins all errors.
+		SqlError error = e.Errors[0];
+
+		if (IsCommandTimeout(e)
+			|| e.Errors.Cast<SqlError>().Any(err => err.Class >= ConnectionBrokenSeverity)
+			|| (IsCaughtUncommittableError(e) && error.Number is UncommittableTransactionError or CannotWriteInUncommittableTransactionError))
+		{
+			return null;
+		}
+
+		return new SqlTestError
+		{
+			Message = error.Message,
+			Code = error.Number.ToString(CultureInfo.InvariantCulture),
+			TextToExpect = GetTextToExpect(error.Number, error.Message, database),
+			IsErrorOfCall = IsErrorOfCall(error),
+			ResultsBeforeError = resultsBeforeError
+		};
+	}
+
+	/// <summary>
+	/// Whether the error comes from the call in the test, before the code under test ran. A wrong parameter (a missing one 201, too many 8144,
+	/// a value of a wrong type 8114, 206) names the procedure and has no line in it. An error of the test itself names no procedure, so its
+	/// number tells: a wrong name of a procedure (2812), a table (208) or a function (4121), and a value of a wrong type, which for a function
+	/// is an error of the statement that calls it (241, 242, 245, 8114, 8115). An error in dynamic SQL and in an inlined function names no
+	/// procedure either and is taken for one of the call (all verified on SQL Server 2025).
+	/// </summary>
+	private static bool IsErrorOfCall(SqlError error) =>
+		string.IsNullOrEmpty(error.Procedure)
+			? error.Number is 2812 or 208 or 4121 or 241 or 242 or 245 or 8114 or 8115
+			: error.LineNumber == 0;
+
+	/// <summary>
+	/// The part of the text of an error that is the same in every test database (<see cref="SqlTestError.TextToExpect"/>). A test database
+	/// has a random name, and the texts of some errors have it: <c>The conflict occurred in database "DbLive--1f0c", table ...</c>. SQL Server
+	/// gives the name of a violated constraint only in the text: <c>constraint "CK_Users_Name"</c>, <c>constraint 'PK_Users'</c>,
+	/// <c>unique index 'IX_Users_Name'</c>.
+	/// </summary>
+	internal static string GetTextToExpect(int number, string message, string database)
+	{
+		Match match = number switch
+		{
+			// CHECK, FOREIGN KEY and REFERENCE; PRIMARY KEY and UNIQUE KEY. The name is the first text in quotes, in other languages too.
+			547 or 2627 => QuotedNameRegex().Match(message),
+			2601 => UniqueIndexRegex().Match(message),
+			// Cannot insert the value NULL into column 'Name', table '<database>.dbo.Users'; ...
+			515 => UpToColumnRegex().Match(message),
+			_ => Match.Empty
+		};
+
+		if (match.Success)
+		{
+			string text = match.Groups["text"].Value;
+			Match generated = GeneratedConstraintNameRegex().Match(text);
+			return generated.Success ? generated.Groups["text"].Value : text;
+		}
+
+		return database == ""
+			? message
+			: message.Split(database, StringSplitOptions.TrimEntries).MaxBy(part => part.Length)!;
+	}
+
+	[GeneratedRegex("""["'](?<text>[^"']+)["']""")]
+	private static partial Regex QuotedNameRegex();
+
+	[GeneratedRegex("unique index '(?<text>[^']+)'")]
+	private static partial Regex UniqueIndexRegex();
+
+	[GeneratedRegex("^(?<text>[^']*'[^']+'), ")]
+	private static partial Regex UpToColumnRegex();
+
+	// CK__Users__Name__4BAC3F29, PK__Users__3214EC073C3D6219: the name of a constraint without one in the script ends with a number that
+	// is another one in every database (verified).
+	[GeneratedRegex("^(?<text>(CK|FK|PK|UQ)__.*__)([0-9A-F]{8}|[0-9A-F]{16})$", RegexOptions.ExplicitCapture)]
+	private static partial Regex GeneratedConstraintNameRegex();
+
+	// adds each result set to results when it is read. The reader is closed when it returns: the connection takes no other command while
+	// a reader is open.
+	private static async Task QueryMultipleAsync(SqlConnection cnn, string sqlStatement, TimeSpan timeout, List<SqlResult> results)
 	{
 		// SqlCommand fails on an empty text, as in ExecuteBatchesAsync: a test of white space returns no result sets, as on PostgreSQL,
 		// and fails because it has no assert.
 		if (string.IsNullOrWhiteSpace(sqlStatement))
 		{
-			return [];
+			return;
 		}
 
 		ScriptTimeout scriptTimeout = ScriptTimeout.Start(timeout);
@@ -565,18 +678,15 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			// no CommandBehavior.KeyInfo: it turns on browse mode, and SQL Server adds the key columns of the base table as hidden columns.
 			using SqlDataReader reader = await cmd.ExecuteReaderAsync().ConfigureAwait(false);
 
-			List<SqlResult> multipleResults = [];
 			do
 			{
-				SqlResult? sqlResult = await ReadResultAsync(reader, multipleResults.Count + 1).ConfigureAwait(false);
+				SqlResult? sqlResult = await ReadResultAsync(reader, results.Count + 1).ConfigureAwait(false);
 				if (sqlResult is not null)
 				{
-					multipleResults.Add(sqlResult);
+					results.Add(sqlResult);
 				}
 			}
 			while (await reader.NextResultAsync().ConfigureAwait(false));
-
-			return multipleResults;
 		}
 		catch (SqlException e) when (IsCommandTimeout(e))
 		{

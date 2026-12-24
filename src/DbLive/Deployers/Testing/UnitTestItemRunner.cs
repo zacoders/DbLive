@@ -18,6 +18,11 @@ internal class UnitTestItemRunner(
 		+ "for example a procedure that returns between them; called by an application, SQL Server fails such a procedure with Msg 266. "
 		+ "DbLive rolled back the transaction of the test. Code that begins a transaction commits it on every path before it returns.";
 
+	internal const string CaughtUncommittableErrorMessage =
+		"The test, its setup.test.sql or the code they call caught an error after which SQL Server allows only a rollback of the whole transaction: "
+		+ "any run-time error with XACT_ABORT ON, or a failed conversion. "
+		+ $"Do not catch it in the test, state it before the act: {ExpectedError.Example};";
+
 	public async Task<TestRunResult> RunTestAsync(TestItem test)
 	{
 		DbLiveSettings projectSettings = await _projectSettingsAccessor.GetProjectSettingsAsync().ConfigureAwait(false);
@@ -55,7 +60,7 @@ internal class UnitTestItemRunner(
 					setupFileDeployed = true;
 				}
 
-				List<SqlResult> resutls = await _da.ExecuteQueryMultipleAsync(
+				List<SqlResult> results = await _da.ExecuteQueryMultipleAsync(
 					test.FileData.Content,
 					testsIsolationLevel,
 					projectSettings.UnitTestItemTimeout
@@ -71,24 +76,23 @@ internal class UnitTestItemRunner(
 					return result;
 				}
 
-				ValidationResult compareResult = _unitTestResultChecker.ValidateTestResult(resutls);
-				if (!compareResult.IsValid)
-				{
-					result.Output = compareResult.Output;
-					result.ErrorMessage = compareResult.Output;
-					result.IsSuccess = false;
-				}
-				else
-				{
-					result.IsSuccess = true;
-					result.Output = "Success";
-				}
+				SetResult(result, _unitTestResultChecker.ValidateTestResult(results));
 
 				_transactionScope.Dispose(); //canceling transaction
 			}
 			catch (Exception ex) when (transactionTimeout.IsCauseOf(transaction, transactionStarted, ex))
 			{
 				throw transactionTimeout.Expired(ex);
+			}
+			// the error of the test file, not of setup.test.sql, which has no TestError. The transaction is not checked after an expected
+			// error: the error may have rolled it back (SQL Server) or aborted it (PostgreSQL), and the scope rolls back the rest.
+			catch (DbLiveSqlException ex) when (ex.TestError is not null)
+			{
+				ValidationResult? errorResult = _unitTestResultChecker.ValidateTestError(ex, _da.Provider);
+				if (errorResult is null) throw;
+
+				SetResult(result, errorResult);
+				result.Exception = errorResult.IsValid ? null : ex;
 			}
 		}
 		catch (DbLiveTransactionEndedException)
@@ -107,10 +111,16 @@ internal class UnitTestItemRunner(
 		{
 			// ErrorMessage is what [SqlFact] fails with and RunAllTestsAsync logs: it names setup.test.sql when that failed,
 			// also when it ran out of time, otherwise the error reads as one of the test file.
-			string errorMessage = test.SetupFileData is not null && !setupFileDeployed
-				? $"Setup file error ({test.SetupFileData.RelativePath}): {ex.Message}"
+			string errorMessage = ex is DbLiveSqlException { CaughtUncommittableError: true }
+				? ex.WithSqlErrorOrMessage(CaughtUncommittableErrorMessage)
 				: ex.Message;
 
+			if (test.SetupFileData is not null && !setupFileDeployed)
+			{
+				errorMessage = $"Setup file error ({test.SetupFileData.RelativePath}): {errorMessage}";
+			}
+
+			result.IsSuccess = false;
 			result.ErrorMessage = errorMessage;
 			result.Output = "ERROR: " + errorMessage + Environment.NewLine + result.Output;
 			result.Exception = ex;
@@ -123,6 +133,13 @@ internal class UnitTestItemRunner(
 		}
 
 		return result;
+	}
+
+	private static void SetResult(TestRunResult result, ValidationResult validationResult)
+	{
+		result.IsSuccess = validationResult.IsValid;
+		result.ErrorMessage = validationResult.IsValid ? null : validationResult.Output;
+		result.Output = validationResult.IsValid ? "Success" : validationResult.Output;
 	}
 
 	// settings.json takes a time span up to TimeSpan.MaxValue ("10675199.00:00:00" meant as no limit), and twice more than half of it

@@ -215,7 +215,7 @@ select 10 as UserId, 'TestUser10' as Name
 
 ### Supported assertions
 
-Assertions are defined by returning a result set whose first column is named `assert`. Every test needs one: a test without it fails.
+Assertions are defined by returning a result set whose first column is named `assert`. Every test needs one, or an `expect` result set for a [test of an error](#expected-errors): a test with neither fails.
 
 | Assert | Description |
 |--------|-------------|
@@ -263,6 +263,18 @@ if @cnt != 1 throw 50000, 'Expected one admin user.', 0
 
 select assert = 'no-error'
 ```
+
+### Expected errors
+
+A test that the code raises an error states it before the act, and needs no assert:
+
+```sql
+select 'error' as expect, 'Id must be positive.' as message
+
+exec dbo.AddOrder @CustomerId = 1, @Id = -1
+```
+
+`message` is a part of the text of the error, for a violated constraint its name. `code` is the error number, on PostgreSQL the SQLSTATE. Give one of them or both: `select 'error' as expect` alone fails, and the message has the line to paste.
 
 ### Shared test data with `setup.test.sql`
 

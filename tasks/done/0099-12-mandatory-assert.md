@@ -8,12 +8,12 @@ breaking: true
 # Every SQL test states its check: the assert is mandatory
 
 ## Release note
-**Every SQL test needs an assert.** A test without an assert result set fails with `The test has no assert result set. ...`. Before, it passed when its script ran without an error, so a test that had lost its assert checked nothing: an `assert` column that is not the first one, a column without an alias on PostgreSQL (`select 'rows'::text`), an empty file. The new assert `no-error` is for a test that checks with `throw` or `raise exception`, or only that its script runs. Deployments do not run the tests, so nothing changes for them.
+**Every SQL test needs an assert, or `expect` when it expects an error.** A test with neither fails with `The test has no assert result set. ...`. Before, it passed when its script ran without an error, so a test that had lost its assert checked nothing: an `assert` column that is not the first one, a column without an alias on PostgreSQL (`select 'rows'::text`), an empty file. The new assert `no-error` is for a test that checks with `throw` or `raise exception`, or only that its script runs. Deployments do not run the tests, so nothing changes for them.
 
 A result set after `no-error`, `has-rows`, `row-count=N`, `empty` or `single-row` fails the test too. These asserts compare no rows, so expected rows after them were ignored before.
 
 To upgrade, run the tests. The message of each failed test says what to do:
-- A test without an assert: add `select 'no-error' as assert;` at its end. When the message names a column that looks like the assert, correct that column instead: the test was meant to check something and did not.
+- A test without an assert: add `select 'no-error' as assert;` at its end. A test that catches an error to check it is shorter with `expect` (see "A SQL test can expect an error"). When the message names a column that looks like the assert, correct that column instead: the test was meant to check something and did not.
 - A result set after an assert that compares no rows: use `rows`, or remove the result set. When the assert stands before the act, move it after the act.
 
 The error `... looks like an assert result set ...` of 2.0.0 is now a hint at the end of the message of a test without an assert.

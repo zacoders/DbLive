@@ -1,4 +1,6 @@
-﻿namespace DbLive.Deployers.Testing;
+﻿using System.Text;
+
+namespace DbLive.Deployers.Testing;
 
 internal class UnitTestResultChecker : IUnitTestResultChecker
 {
@@ -7,6 +9,20 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 
 	public ValidationResult ValidateTestResult(List<SqlResult> multiResult)
 	{
+		ExpectedError? expectedError = ExpectedError.Find(multiResult, out string? mistake);
+		if (mistake is not null)
+		{
+			throw new InvalidAssertException(mistake);
+		}
+
+		if (expectedError is not null)
+		{
+			return Failed([expectedError.IsEmpty
+				? $"{EmptyExpectMessage}. The test ran without one. Give the error to expect, for example: {ExpectedError.Example}."
+				: "Expected an error, but the test ran without one."
+			]);
+		}
+
 		TestRunSqlResults testRunResults = GetTestRunResults(multiResult);
 
 		if (testRunResults.AssertInfo.AssertType
@@ -90,6 +106,72 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 		throw new InternalException($"Not supported assert {testRunResults.AssertInfo.AssertType}.");
 	}
 
+	public ValidationResult? ValidateTestError(DbLiveSqlException exception, DbProvider provider)
+	{
+		SqlTestError error = exception.TestError ?? throw new InternalException("The exception has no error of a test.");
+
+		ExpectedError? expectedError = ExpectedError.Find(error.ResultsBeforeError, out string? mistake);
+		if (mistake is not null)
+		{
+			return Failed([mistake, .. TestErrorLines(error)]);
+		}
+
+		if (expectedError is null)
+		{
+			// the act of a test with a misspelled 'expect' raises its error all the same: without the hint only that error would be seen.
+			return ExpectHint(error.ResultsBeforeError) is string hint ? Failed([exception.Message, hint]) : null;
+		}
+
+		if (expectedError.IsEmpty)
+		{
+			return Failed([$"{EmptyExpectMessage}.", .. TestErrorLines(error), .. HowToExpectLines(error, provider)]);
+		}
+
+		return expectedError.Matches(error)
+			? new ValidationResult { IsValid = true }
+			: Failed([
+				"The test raised another error than the expected one:",
+				.. expectedError.Describe(),
+				$"Actual message:   {error.Message}",
+				$"Actual code:      {error.Code}"
+			]);
+	}
+
+	private const string EmptyExpectMessage =
+		"The 'expect' result set gives neither 'message' nor 'code', so any error would pass the test";
+
+	private static ValidationResult Failed(IEnumerable<string> lines) =>
+		new() { IsValid = false, Output = string.Join(Environment.NewLine, lines) };
+
+	private static string[] TestErrorLines(SqlTestError error) =>
+		["The test raised this error:", $"Message: {error.Message}", $"Code:    {error.Code}"];
+
+	/// <summary>
+	/// The line to paste into the test. Not for an error of the call itself: with the line the test would pass on a typo in the name of the
+	/// procedure.
+	/// </summary>
+	private static string[] HowToExpectLines(SqlTestError error, DbProvider provider)
+	{
+		if (error.IsErrorOfCall)
+		{
+			return [
+				"It seems to come from the call itself and not from the code under test: check the name, the parameters and the types of their "
+				+ "values. If it is the error to expect, give a part of its text as 'message'."
+			];
+		}
+
+		// one line of a text of several: the line ends of the file may be others than those of the text.
+		string? text = error.TextToExpect.Split('\r', '\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line));
+		if (text is null)
+		{
+			return ["To expect it, write:", $"select 'error' as expect, '{error.Code}' as code;"];
+		}
+
+		// SQL Server turns the characters that the code page of the database does not have into '?' in a literal without N.
+		string prefix = provider == DbProvider.MsSql && !Ascii.IsValid(text) ? "N" : "";
+		return ["To expect it, write:", $"select 'error' as expect, {prefix}'{text.Replace("'", "''")}' as message;"];
+	}
+
 	private TestRunSqlResults GetTestRunResults(List<SqlResult> multiResult)
 	{
 		int? assertResultIndex = UnitTestResultChecker.GetExpectedResultPosition(multiResult);
@@ -150,18 +232,19 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 	private static string NoAssertMessage(List<SqlResult> multiResult)
 	{
 		const string message = "The test has no assert result set. Add one, for example: select 'rows' as assert; "
-			+ "a test that checks with throw: select 'no-error' as assert.";
+			+ "a test that checks with throw: select 'no-error' as assert; "
+			+ $"a test of an error, before the act: {ExpectedError.Example}.";
 
-		string? hint = MisplacedAssertHint(multiResult) ?? MisnamedAssertHint(multiResult);
+		string? hint = MisplacedColumnHint(multiResult, "assert") ?? MisnamedAssertHint(multiResult) ?? ExpectHint(multiResult);
 		return hint is null ? message : $"{message} {hint}";
 	}
 
-	/// <summary>A column `assert` that is not the first one: `select 5 as n, 'row-count=3' as assert`.</summary>
-	private static string? MisplacedAssertHint(List<SqlResult> multiResult)
+	/// <summary>A column `assert` or `expect` that is not the first one: `select 5 as n, 'row-count=3' as assert`.</summary>
+	private static string? MisplacedColumnHint(IReadOnlyList<SqlResult> multiResult, string columnName)
 	{
 		foreach (SqlResult result in multiResult)
 		{
-			int index = result.Columns.FindIndex(IsAssertColumn);
+			int index = result.Columns.FindIndex(column => column.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
 			if (index < 0) continue;
 
 			return $"A result set has a column '{result.Columns[index].ColumnName}', but it is column {index + 1}. "
@@ -182,14 +265,37 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 			if (result.Columns.Count == 0 || result.Rows.Count == 0) continue;
 			if (result.Rows[0][0] is not string value || !value.TryParseAssertInfo(out _)) continue;
 
-			string columnName = result.Columns[0].ColumnName;
-			bool unnamed = columnName is "" or "?column?"; // SQL Server and PostgreSQL names of an unnamed column
-			string columnDescription = unnamed ? "has no name" : $"is named '{columnName}'";
-			return $"A result set with the value '{value}' looks like an assert result set, but its first column {columnDescription}. "
+			return $"A result set with the value '{value}' looks like an assert result set, but its first column {DescribeName(result.Columns[0])}. "
 				+ $"If it is the assert, name the column 'assert': select '{value}' as assert.";
 		}
 		return null;
 	}
+
+	/// <summary>
+	/// An <c>expect</c> result set with its column misspelled, without a name, not the first one, or named <c>assert</c>. The act can
+	/// return a status <c>error</c> too, so the hint is not certain.
+	/// </summary>
+	private static string? ExpectHint(IReadOnlyList<SqlResult> multiResult)
+	{
+		if (MisplacedColumnHint(multiResult, ExpectedError.ColumnName) is string misplaced) return misplaced;
+
+		SqlResult? misnamed = multiResult.FirstOrDefault(result =>
+			result.Columns.Count > 0
+			&& result.Rows.Count > 0
+			&& result.Rows[0][0] is string value
+			&& value.Trim().Equals(ExpectedError.Value, StringComparison.OrdinalIgnoreCase)
+		);
+
+		return misnamed is null
+			? null
+			: $"A result set with the value '{ExpectedError.Value}' looks like an expect result set, but its first column "
+				+ $"{DescribeName(misnamed.Columns[0])}. If it is the expected error, name the column '{ExpectedError.ColumnName}': "
+				+ $"{ExpectedError.Example}.";
+	}
+
+	// "" and "?column?": the SQL Server and PostgreSQL names of an unnamed column.
+	private static string DescribeName(SqlColumn column) =>
+		column.ColumnName is "" or "?column?" ? "has no name" : $"is named '{column.ColumnName}'";
 
 	private ValidationResult CompareResultSets(List<SqlResult> expectedResults, List<SqlResult> actualResults, bool columnTypesCheck, bool anyRowOrder)
 	{

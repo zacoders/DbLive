@@ -6,19 +6,11 @@ insert into dbo.Users ( Name )
 values ( @DupUserName )
 
 
+-- Expect
+-- the name of the violated constraint or unique index is a part of the text of the error
+select 'error' as expect, 'IDX_Users_Name' as message
+
+
 -- Act
-declare @ErrorMessage nvarchar(max)
-
-begin try	
-	insert into dbo.Users ( Name )
-	values ( @DupUserName )
-end try
-begin catch
-	set @ErrorMessage = error_message()
-end catch
-
--- Assert
-if @ErrorMessage is null or @ErrorMessage not like '%IDX_Users_Name%'
-	throw 50001, 'Unique index violation is expected.', 0;
-
-select assert = 'no-error'
+insert into dbo.Users ( Name )
+values ( @DupUserName )

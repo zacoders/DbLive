@@ -2,9 +2,25 @@
 type: feature
 priority: medium
 created: 2026-10-31
+closed: 2026-12-24
 breaking: true
 ---
 # Testing that a procedure raises an error
+
+## Release note
+**A SQL test can expect an error.** A test that a procedure rejects bad input, or that a constraint holds, states the error before the act and needs no assert.
+
+```sql
+select 'error' as expect, 'Id must be positive.' as message;
+
+exec dbo.AddOrder @CustomerId = 1, @Id = -1;
+```
+
+`message` is a part of the text of the error; for a violated constraint or unique index give its name. `code` is the error number, on PostgreSQL the SQLSTATE. Give one of them or both: `select 'error' as expect` alone fails the test, and the message has the line to paste. On SQL Server such a test also passes when the procedure rolls back the whole transaction, runs with `XACT_ABORT ON` or fails on a conversion, where a test that catches the error fails.
+
+To upgrade: a result set of a test whose first column is named `expect` now has this meaning. When your act returns such a column, give it another alias. Tests that catch the error themselves work as before.
+
+SQL Server: a test that catches an error after which only a rollback of the whole transaction is allowed still fails, but its message now says why and what to write. Before, it was only `Uncommittable transaction is detected at the end of the batch. ...`.
 
 ## Problem
 Validation errors are part of a procedure's contract, so a test that a procedure rejects bad input is common, and among the first tests of a project. tSQLt has `ExpectException`. In DbLive an error in the act fails the test, so the test has to catch the error itself.
@@ -91,29 +107,30 @@ The text to compare: on PostgreSQL `PostgresException.MessageText`, because `Mes
 ## Plan
 - [x] Verify the patterns on both engines (Problem)
 - [x] Verify when SqlClient and Npgsql raise the error (Notes, 2026-12-24)
-- [ ] Compare `message` and `code` with the parameters of tSQLt `ExpectException`, from its current docs. A pattern (`like`) is not needed: `message` is a part of the text.
-- [ ] Data access: the result sets read before the error
-- [ ] Runner and checker: the rules of Design
-- [ ] SQL Server: the message of a doomed transaction, with integration tests of the five cases in Notes (2026-12-24)
-- [ ] Unit tests; integration tests on both engines: every procedure of the table above, an error in the arrange, no error, another error, a typo in the name of the procedure, result sets before the error, a constraint violation by the name of the constraint (`CHECK`, foreign key, primary key, unique constraint, unique index), an empty `message`; the line to paste: the pasted line makes the test pass, also for every constraint violation above and a text with a quote, and a wrong name or parameter gets no line
-- [ ] Demo tests on both engines (`src/Demo/DemoMSSQL`, `src/Demo/Demo.PostgreSQL.Chinook`), one of them of "raised the error and wrote nothing"
-- [ ] `src/Demo/DemoMSSQL/Scripts/Tests/Common/unique-user-name.test.sql`: rewrite it with `expect`. It checked nothing when the insert succeeded; 0099-12 corrected its `try`/`catch` pattern.
-- [ ] The template tests `user-name-is-required.sql` (SQL Server and PostgreSQL): `expect` with the name of the constraint as `message` instead of the `try`/`catch`, the `do` block and `no-error`
-- [ ] A test with `expect` needs no `assert`: the check of `0099-12-mandatory-assert.md` accepts it, and the message of a test without an assert names `expect` too
+- [x] Compare `message` and `code` with the parameters of tSQLt `ExpectException`, from its current docs. A pattern (`like`) is not needed: `message` is a part of the text.
+- [x] Data access: the result sets read before the error
+- [x] Runner and checker: the rules of Design
+- [x] SQL Server: the message of a doomed transaction, with integration tests of the five cases in Notes (2026-12-24)
+- [x] Unit tests; integration tests on both engines: every procedure of the table above, an error in the arrange, no error, another error, a typo in the name of the procedure, result sets before the error, a constraint violation by the name of the constraint (`CHECK`, foreign key, primary key, unique constraint, unique index), an empty `message`; the line to paste: the pasted line makes the test pass, also for every constraint violation above and a text with a quote, and a wrong name or parameter gets no line
+- [x] Demo tests on both engines (`src/Demo/DemoMSSQL`, `src/Demo/Demo.PostgreSQL.Chinook`). One of "raised the error and wrote nothing" was written and dropped (Notes)
+- [x] `src/Demo/DemoMSSQL/Scripts/Tests/Common/unique-user-name.test.sql`: rewrite it with `expect`. It checked nothing when the insert succeeded; 0099-12 corrected its `try`/`catch` pattern.
+- [x] The template tests `user-name-is-required.sql` (SQL Server and PostgreSQL): `expect` with the name of the constraint as `message` instead of the `try`/`catch`, the `do` block and `no-error`
+- [x] A test with `expect` needs no `assert`: the check of `0099-12-mandatory-assert.md` accepts it, and the message of a test without an assert names `expect` too
 
 ## Docs to update
 - `docs/llms-full.txt` §0 rule 19 and §8.2 (a procedure that rolls back needs no savepoint for a test with `expect`), §8.3, §8.4, §17 (the new messages), §18.1 (template)
 - `docs/unit-testing/index.md` ("Anatomy of a test", "Assertions", "Custom checks", "Code that rolls back the transaction")
 - `docs/gettingstarted.md` (the template test in the table of files)
 - `README.md` ("Supported assertions")
+- `docs/llms.txt`, `docs/versioning.md` ("SQL test semantics"), `docs/examples/index.md` (found while working)
 - Comparison page (0099-05): `ExpectException` row
 
 ## Done when
 - [x] Decision on a built-in check of an error recorded
-- [ ] `expect` works on SQL Server and PostgreSQL, with unit and integration tests
-- [ ] Demo and template tests use it
-- [ ] A test that catches an error which dooms the transaction fails with the message of DbLive (SQL Server)
-- [ ] Docs updated, with the pattern for "raised the error and wrote nothing"
+- [x] `expect` works on SQL Server and PostgreSQL, with unit and integration tests
+- [x] Demo and template tests use it
+- [x] A test that catches an error which dooms the transaction fails with the message of DbLive (SQL Server)
+- [x] Docs updated (without a pattern for "raised the error and wrote nothing", see Notes)
 
 ## Additional ideas
 Only additional ideas for this task (2026-12-24), not part of Design, Plan or Done when, except 2. The names of the columns are proposals. "Verified" here means with the drivers alone, on SQL Server 2025 and PostgreSQL 18; none of it is written in DbLive.
@@ -195,3 +212,31 @@ Only additional ideas for this task (2026-12-24), not part of Design, Plan or Do
   | the same, the procedure has a `catch` with `throw` | 50001 of the `throw` |
 
 - 2026-12-24: a helper procedure like `tSQLt.ExpectException` was not considered further: helpers were rejected in 0099-01.
+- 2026-12-24, the parameters of tSQLt `ExpectException` (tsqlt.org, read on this day): `@ExpectedMessage`, `@ExpectedMessagePattern`, `@ExpectedErrorNumber`, `@ExpectedSeverity`, `@ExpectedState`, and `@Message`, a text for the failure. All are optional, and without any of them every error passes the test. `message` and `code` cover the message, the pattern and the number. Severity and state are left out: they rarely tell two errors apart, and PostgreSQL has no state.
+- 2026-12-24, verified, how the server names the place of an error (`IsErrorOfCall` in both data accesses):
+  - SQL Server: a wrong parameter (201, 8144, 8146, 8114, 206, 8162) names the procedure and has line 0. A wrong name (2812, 208, 4121) names no procedure. A value of a wrong type for a function (241, 242, 245, 8114, 8115) names none either, as an error in dynamic SQL and in an inlined scalar function does.
+  - PostgreSQL: `Where` is empty for an error of a statement of the test, and `PL/pgSQL function inline_code_block ...` in a `do` block. Then the SQLSTATE tells: class 42 without 42501, 3F000, 22P02, 22003, 22007, 22008.
+  - An error of the test's own `insert` with such a number gets no line to paste. The message says how to state it, so the mistake costs a second look and no wrong test.
+- 2026-12-24, verified, SQL Server texts with the name of the database: 547, 515 (`NOT NULL`), 2628 (truncation), 229 (permission). The line to paste has the name of the constraint for 547, 2627 and 2601, the text up to the column for 515, otherwise the longest part next to the name of the database.
+- 2026-12-24, verified: SQL Server ends the generated name of a constraint differently in every database (`CK__Users__Name__4BAC3F29`, `PK__Users__3214EC07...`), so the line to paste has it without the end (`CK__Users__Name__`).
+- 2026-12-24, verified: `print` and `raiserror` of severity 10 before the error do not take the place of the first error.
+- 2026-12-24, verified: a handler that raises its own error with `raiserror` under `XACT_ABORT ON` gives the driver only that error, without 3998. So it can be expected.
+- 2026-12-24, verified on both: a `COMMIT` of the test's transaction before the expected error is not detected. The test passes, and the committed row stays. The data access cannot tell it from an error that ended the transaction itself. Written in the docs as a limit, not guarded.
+- 2026-12-24, verified: PostgreSQL checks a deferred constraint at the commit, which a test never reaches; with `set constraints all immediate;` after the act it can be expected.
+- 2026-12-24, maintainer: a test that catches the error to check that the procedure wrote nothing is an antipattern. It needs a savepoint in the procedure only for the test. So the demo and the docs do not have it. The maintainer rewrote `sales.AddOrder` with `XACT_ABORT ON` and the limit checked before the insert; its test is a plain `expect` (`AddOrder_rejects_order_over_limit.test.sql`).
+- 2026-12-24, decided while working, not by the maintainer:
+  - an unknown column next to `expect`, several rows and a second `expect` result set fail the test: a misspelled `mesage` would otherwise not be compared;
+  - white space in `message` and `code` counts as empty;
+  - a misspelled `expect` gets its hint also when the act raised its error, next to that error;
+  - an error that ends the session (SQL Server severity 20 and higher, PostgreSQL `FATAL`) cannot be expected;
+  - when the code caught an error that dooms the transaction, a test with `expect` fails with the message about it: the only error that arrives is the one of the transaction (3998, 3930).
+
+## Result
+- `expect` works on SQL Server and PostgreSQL as in Design. `ExpectedError` reads the result set and compares the error, `UnitTestResultChecker.ValidateTestError` gives the messages.
+- Data access: `ExecuteQueryMultipleAsync` puts the error of the server, its place and the result sets before it into `DbLiveSqlException.TestError`. `UnitTestItemRunner` checks it against `expect`, and does not look at the transaction after an expected error.
+- SQL Server: `DbLiveSqlException.CaughtUncommittableError` (3998) gives the message of a test, its setup file or their code that caught an error which dooms the transaction. Deployments keep the text of the server.
+- `'error' as assert` names `expect` in its message, and so does the message of a test without an assert.
+- No change of the public API and of the `dblive` tables.
+- Demo: `sales.AddOrder` with two tests (DemoMSSQL), `change_quantity` with two tests and `invoice_line_needs_a_track.sql` (Chinook). `unique-user-name.test.sql` and both template tests use `expect`.
+- Tests: `UnitTestResultCheckerExpectTests`, `UnitTestItemRunnerTests`, `MsSqlDATextToExpectTests`, and `SqlTestExpectedErrorTests` on both providers. The line to paste is checked by running the tests again with it, on SQL Server in another database.
+- All test projects, the package tests with both templates and `mkdocs build --strict` pass.

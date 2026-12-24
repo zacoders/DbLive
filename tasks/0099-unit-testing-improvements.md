@@ -13,7 +13,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 ## Tasks
 - [x] `rejected/0099-01-test-helpers.md`: `dblive.FakeTable`, `dblive.SpyProcedure`, `dblive.FakeFunction`; rejected on 2026-12-23, the docs show how to replace dependencies in `setup.test.sql`
 - [x] `0099-02-rows-unordered-assert.md`: `rows-unordered` and `rows-with-schema-unordered`, assertions that compare rows in any order
-- [ ] `0099-03-expected-error-tests.md`: testing that a procedure raises an error
+- [x] `0099-03-expected-error-tests.md`: testing that a procedure raises an error, the `expect` result set
 - [x] `rejected/0099-04-several-assertions-per-test.md`: several assertions in one test; rejected on 2026-12-24, one `rows` already compares several result sets
 - [ ] `0099-05-comparison-and-tsqlt-page.md`: comparison page and "Coming from tSQLt"; its tSQLt rows follow the tasks above
 - [ ] `0099-06-test-frameworks.md`: SQL tests on xUnit v3 and MSTest, over a core without a test framework; NUnit and TUnit only if a user needs them (0099-06-01 to 0099-06-05)

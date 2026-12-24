@@ -17,7 +17,7 @@ cd MyDb
 | `MyDb/Scripts/settings.json` | The [ProjectId](features/project-id.md) of the project, the name in lower case |
 | `MyDb/Scripts/Migrations/<timestamp>.users.sql` | The first migration: a users table. The version is the UTC time when the template ran |
 | `MyDb/Scripts/Code/dbo.GetUser.sql`, `dbo.GetUser.test.sql` | A procedure and its test (PostgreSQL: `get_user.sql`, a function) |
-| `MyDb/Scripts/Tests/user-name-is-required.sql` | A test of a data rule, with the assert `no-error`: it fails when the script raises an error |
+| `MyDb/Scripts/Tests/user-name-is-required.sql` | A test of a data rule: it [expects the error](unit-testing/index.md#expected-errors) of the check constraint |
 | `MyDb/Program.cs` | The deployer: deploys the scripts to a local database and creates it if it does not exist |
 | `MyDb.Tests/SqlTests.cs` | The fixture and `[SqlFact]`: every SQL test file is a test case of its own |
 | `MyDb.Tests/DeploymentTests.cs` | `[SqlDeployFact]`: deploys the project as production does, the release and then the breaking phase twice ([Deployment tests](unit-testing/deployment-tests.md)) |

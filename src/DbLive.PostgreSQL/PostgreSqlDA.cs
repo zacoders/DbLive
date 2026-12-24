@@ -429,6 +429,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		TimeSpan timeout
 	)
 	{
+		// filled while the script runs, so that the error of the script has the result sets before it.
+		List<SqlResult> results = [];
 		try
 		{
 			using NpgsqlConnection cnn = CreateConnection();
@@ -441,18 +443,61 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 			// a SQL test runs in a transaction of DbLive, which it must not end. The check adds a statement without a result set.
 			return System.Transactions.Transaction.Current is null
-				? await QueryMultipleAsync(cnn, sqlStatement, timeout).ConfigureAwait(false)
-				: await ExecuteGuardedAsync(cnn, sqlStatement, script => QueryMultipleAsync(cnn, script, timeout)).ConfigureAwait(false);
+				? await QueryMultipleAsync(cnn, sqlStatement, timeout, results).ConfigureAwait(false)
+				: await ExecuteGuardedAsync(cnn, sqlStatement, script => QueryMultipleAsync(cnn, script, timeout, results)).ConfigureAwait(false);
 		}
 		catch (Exception e) when (e is not DbLiveSqlException)
 		{
-			throw ScriptError(e, sqlStatement);
+			throw ScriptError(e, sqlStatement, e is PostgresException serverError ? GetTestError(serverError, results) : null);
 		}
 	}
 
-	// the reader is closed when it returns: the connection takes no other command while a reader is open.
+	/// <summary>
+	/// The error of a test that it can expect, or null when the server ended the session with it (<c>FATAL</c>, <c>PANIC</c>).
+	/// </summary>
+	private static SqlTestError? GetTestError(PostgresException e, IReadOnlyList<SqlResult> resultsBeforeError)
+	{
+		if (e.InvariantSeverity is not "ERROR") return null;
+
+		// 'raise ... using constraint = ...' gives a name that its text may not have.
+		bool textNamesConstraint = !string.IsNullOrEmpty(e.ConstraintName) && e.MessageText.Contains(e.ConstraintName, StringComparison.Ordinal);
+
+		return new SqlTestError
+		{
+			// Message of the exception starts with the SQLSTATE.
+			Message = e.MessageText,
+			Code = e.SqlState,
+			TextToExpect = textNamesConstraint ? e.ConstraintName! : e.MessageText,
+			IsErrorOfCall = IsErrorOfCall(e.SqlState, e.Where),
+			ResultsBeforeError = resultsBeforeError
+		};
+	}
+
+	/// <summary>
+	/// Whether the error comes from the call in the test, before the code under test ran. <c>Where</c> is the call stack, the innermost first:
+	/// empty for an error of a statement of the test, and with only <c>inline_code_block</c> for one in a <c>do</c> block of the test. Then the
+	/// SQLSTATE tells: class 42, a wrong name, number or type of the arguments (42883), a wrong table or column, a syntax error, but not a
+	/// missing permission (42501); a wrong schema (3F000); a literal that is not a value of the type of the parameter (22P02, 22003, 22007, 22008).
+	/// An insert in the test can raise the last ones on purpose, and is taken for a call (all verified on PostgreSQL 18).
+	/// </summary>
+	internal static bool IsErrorOfCall(string sqlState, string? where)
+	{
+		bool inTest = string.IsNullOrEmpty(where) || where.Split('\n')[0].Contains("inline_code_block", StringComparison.Ordinal);
+
+		return inTest && (
+			(sqlState.StartsWith("42", StringComparison.Ordinal) && sqlState != PostgresErrorCodes.InsufficientPrivilege)
+			|| sqlState is PostgresErrorCodes.InvalidSchemaName
+				or PostgresErrorCodes.InvalidTextRepresentation
+				or PostgresErrorCodes.NumericValueOutOfRange
+				or PostgresErrorCodes.InvalidDatetimeFormat
+				or PostgresErrorCodes.DatetimeFieldOverflow
+		);
+	}
+
+	// adds each result set to results when it is read, and returns results. The reader is closed when it returns: the connection takes no
+	// other command while a reader is open.
 	// Every call of the reader takes the token: the server runs the statements after the first result set while the reader moves on.
-	private static async Task<List<SqlResult>> QueryMultipleAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout)
+	private static async Task<List<SqlResult>> QueryMultipleAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout, List<SqlResult> results)
 	{
 		ScriptTimeout scriptTimeout = ScriptTimeout.Start(timeout);
 		using CancellationTokenSource cancellation = scriptTimeout.CreateCancellation();
@@ -465,8 +510,6 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			// (timestamp(0)), and a table that the test created or changed had its committed type or none (all verified with Npgsql 10.0.1).
 			// The row description of the server names a domain by its base type and the modifier of the domain, for every column.
 			using NpgsqlDataReader reader = await cmd.ExecuteReaderAsync(cancellation.Token).ConfigureAwait(false);
-
-			List<SqlResult> results = [];
 
 			do
 			{
@@ -1090,13 +1133,13 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// The error of a script, with <see cref="BeginAtomicHint"/> in the message and in <see cref="DbLiveSqlException.SqlError"/>: a failed
 	/// SQL test shows the message, the error of a deployment the SQL error.
 	/// </summary>
-	private static DbLiveSqlException ScriptError(Exception ex, string sqlStatement)
+	private static DbLiveSqlException ScriptError(Exception ex, string sqlStatement, SqlTestError? testError = null)
 	{
 		string hint = ex is PostgresException { SqlState: PostgresErrorCodes.SyntaxError } && BeginAtomicRegex().IsMatch(sqlStatement)
 			? Environment.NewLine + BeginAtomicHint
 			: "";
 
-		return new DbLiveSqlException(GetMessage(ex) + hint, GetSqlError(ex) + hint, ex);
+		return new DbLiveSqlException(GetMessage(ex) + hint, GetSqlError(ex) + hint, ex) { TestError = testError };
 	}
 
 	internal const string BeginAtomicHint =

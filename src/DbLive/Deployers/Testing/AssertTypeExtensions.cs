@@ -32,6 +32,11 @@ internal static class AssertTypeExtensions
 			throw new InvalidAssertException("Please use row-count=[Number] to assert row count. Example: row-count=10.");
 		}
 
+		if (assertDefinition.Trim().Equals(ExpectedError.Value, StringComparison.OrdinalIgnoreCase))
+		{
+			throw new InvalidAssertException($"'{assertDefinition}' is not an assert. A test states the error it expects before the act: {ExpectedError.Example}.");
+		}
+
 		throw new InvalidAssertException($"Unknown assert type {assertDefinition}. Supported values: {SupportedAssertTypes()}");
 	}
 

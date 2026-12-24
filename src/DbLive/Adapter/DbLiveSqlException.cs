@@ -23,6 +23,18 @@ public class DbLiveSqlException : Exception
 	/// </summary>
 	internal bool RolledBackWithTransactionLeftOpen { get; set; }
 
+	/// <summary>
+	/// The error of the server in the script of a SQL test, or null: another error, or not a test. A test can expect it.
+	/// </summary>
+	internal SqlTestError? TestError { get; init; }
+
+	/// <summary>
+	/// SQL Server: the script caught an error after which only a rollback of the whole transaction is allowed (any run-time error with
+	/// <c>XACT_ABORT ON</c>, a failed conversion), and the server rolled it back at the end of the batch (Msg 3998). When nobody caught
+	/// the error, that error comes instead.
+	/// </summary>
+	internal bool CaughtUncommittableError { get; init; }
+
 	internal DbLiveSqlException(string errorMessage, string sqlError, Exception? innerException)
 		: base(errorMessage, innerException)
 	{
