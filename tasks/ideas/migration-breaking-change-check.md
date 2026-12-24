@@ -65,6 +65,9 @@ Open questions:
 - [ ] Which tests of N run: all of them, or only the tests in `Code/` next to the interface objects, so that tests of tables give no false failures?
 - [ ] Together with the schema diff of this idea, or the tests of N alone first (no new comparison code)?
 
+## Notes
+- 2026-12-24, proposal of an agent that went through the testing features as a user (chat with the maintainer), not decided: the SQL tests of the previous release first, as a recipe in the docs, when the public API is enough for it (the open question above, still not verified). Not the schema diff: it needs many rules and a way to accept exceptions, and the tests of the previous release check behavior too.
+
 ## Depends on
 - `tasks/done/0096-32-undo-test-schema-compare.md` (the schema snapshot and its diff: missing, extra, changed)
 - `tasks/0096-46-remove-undo.md` (why: a rollback relies on expand/contract)

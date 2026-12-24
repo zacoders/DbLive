@@ -3,10 +3,10 @@ type: feature
 priority: medium
 created: 2026-11-29
 ---
-# SQL tests on xUnit v3, MSTest, NUnit and TUnit
+# SQL tests on xUnit v3 and MSTest
 
 ## Goal
-A user of another test framework gets what a user of xUnit v2 gets from `DbLive.xunit`. First a core without a test framework in `DbLive`, then adapters over it: xUnit v3 and MSTest, then NUnit and TUnit if they turn out to be simple.
+A user of another test framework gets what a user of xUnit v2 gets from `DbLive.xunit`. First a core without a test framework in `DbLive`, then adapters over it: xUnit v3 and MSTest. NUnit and TUnit are done if a user needs them (maintainer, 2026-12-24).
 
 Decision of the maintainer, 2026-11-29: build the core first, then support MSTest and xUnit v3 next to xUnit v2 (`DbLive.xunit`, xunit 2.9) if that is not hard. NUnit and TUnit are optional and are done only if they are simple. This decision takes up the idea `tasks/ideas/tests-without-xunit-v2.md` (2026-11-14), which moved here.
 
@@ -34,7 +34,7 @@ This is what `DbLive.xunit` gives on xUnit v2. Each adapter task checks its fram
 1. The core (0099-06-01): public types in `DbLive`, namespace `DbLive.Testing`, with no dependency on a test framework. `DbLive.xunit` becomes a thin adapter over the core. Its public API does not change, and its tests pass unchanged.
 2. xUnit v3 (0099-06-02). It is the closest framework to xUnit v2 and the current xUnit. A user of `DbLive.xunit` moves to it in the same way xUnit itself moves from v2 to v3.
 3. MSTest (0099-06-03).
-4. NUnit (0099-06-04) and TUnit (0099-06-05), both optional.
+4. NUnit (0099-06-04) and TUnit (0099-06-05): not now, only if a user needs them (maintainer, 2026-12-24).
 
 Each adapter task starts with a spike: a test project on that framework against `src/Demo/DemoMSSQL`, built on the core only and checked against the list above. The spike decides between two forms:
 
@@ -51,12 +51,12 @@ Open questions:
 - [x] `0099-06-01-testing-core.md`: the core without a test framework, and `DbLive.xunit` over it
 - [x] `0099-06-02-xunit-v3.md`: xUnit v3
 - [ ] `0099-06-03-mstest.md`: MSTest
-- [ ] `0099-06-04-nunit.md`: NUnit, optional
-- [ ] `0099-06-05-tunit.md`: TUnit, optional
+- [x] `rejected/0099-06-04-nunit.md`: NUnit, done if a user needs it
+- [x] `rejected/0099-06-05-tunit.md`: TUnit, done if a user needs it
 
 ## Done when
 - [ ] 0099-06-01, 0099-06-02 and 0099-06-03 closed
-- [ ] 0099-06-04 and 0099-06-05 closed, or the decision not to do them recorded in their Notes
+- [x] 0099-06-04 and 0099-06-05 closed, or the decision not to do them recorded in them (2026-12-24)
 - [ ] The template question decided and done
 
 ## Notes
@@ -67,3 +67,4 @@ Open questions:
 - 2026-11-29: 0099-06-01 closed. The core is `DbLiveTestDatabase`, `DbLiveSqlTests` / `SqlTestInfo`, `DbLiveDeploymentTest` and `LogTo(Action<string>)` in `DbLive`; `DbLive.xunit` is built on them and uses no internals of `DbLive`.
 - 2026-11-29: 0099-06-02 built the package `DbLive.xunit.v3` on the core, with no change to the core. For the template question: since 4.0, `xunit.v3` runs on Microsoft.Testing.Platform v2, and on the .NET 10 SDK `dotnet test` in its default VSTest mode fails for such a project (verified). A template on xUnit v3 needs a `global.json` with `{ "test": { "runner": "Microsoft.Testing.Platform" } }` next to the `.slnx`, or `xunit.v3.mtp-off` in place of `xunit.v3`.
 - Maintainer, 2026-11-29 (chat): 0099-06-02 closed without its step "Update the template as decided in 0099-06": the template is done here, under "The template question decided and done".
+- Maintainer, 2026-12-24 (chat): NUnit and TUnit are not done now. When a user needs one of them, its task moves back from `tasks/rejected/`.

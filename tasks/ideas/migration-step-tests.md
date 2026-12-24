@@ -58,6 +58,9 @@ Came up 2026-11-02, after 0096-32 and 0096-32-02.
 - [ ] Not checksummed and not stored in `dblive.migration`: a test may be edited after its migration was applied. Production deployments never read them; the check of 0096-33 must accept the new names.
 - [ ] Failure message names the test and the step: `Migration test: MigrationTests/005/migration.null-phone.sql failed after Migrations/005.migration.sql: Expected 3 row(s), but 0 received.` A failed test stops the run (the next versions need this one applied), or the version is still applied and the next versions are tested?
 
+## Notes
+- 2026-12-24, proposal of an agent that went through the testing features as a user (chat with the maintainer), not decided: start with the smallest form, a migration test only, with two files, the data before the migration and the check after it. Without breaking tests and without the setting for foreign keys: they answer most of the open questions above by leaving them out, and can come later. Of all the features not built yet, this is the one large one that the agent would build: a data move is checked nowhere today.
+
 ## Depends on
 - `tasks/done/0099-08-rerun-deadlocked-tests.md` (schema changes inside the rolled-back test transaction with tests in parallel: its Notes have the experiments)
 

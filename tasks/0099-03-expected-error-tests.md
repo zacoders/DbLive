@@ -2,6 +2,7 @@
 type: feature
 priority: medium
 created: 2026-10-31
+breaking: true
 ---
 # Testing that a procedure raises an error
 
@@ -25,6 +26,8 @@ Both: a pattern that does not check which error it caught passes when it should 
 
 ## Decision
 2026-12-24, maintainer: an `expect` result set before the act, with the expected error required: `message`, `code` or both. One task: the feature, its tests, the demo and the docs are all here.
+
+2026-12-24, maintainer: `message` is a part of the text of the error, not the exact text. On SQL Server the text of a `CHECK` violation (547) names the database, and a test database has a random name, so an exact text never matches it (Notes). A part of the text also gives the name of the constraint, so no column of its own is needed for it.
 
 ```sql
 -- Arrange
@@ -51,8 +54,12 @@ Why the error is required: a wrong name of the procedure raises an error after t
 
 ## Design
 - An error before the `expect` result set fails the test, as today: an error in the arrange does not pass it.
-- An error after it passes the test when it matches every given column. `message`: the exact text. `code`: the error number on SQL Server, the SQLSTATE on PostgreSQL. `code` suits a constraint violation, whose message is long and names objects.
-- Neither `message` nor `code`, or only `NULL` in them: the test fails with a message that shows an example.
+- An error after it passes the test when it matches every given column. `message`: the text of the error contains it, case-sensitive, character by character. `code`: the error number on SQL Server, the SQLSTATE on PostgreSQL. For a constraint violation give the name of the constraint as `message`: `select 'error' as expect, 'CK_Users_Name' as message;`. `code` alone is too coarse for it: a `CHECK` and a `FOREIGN KEY` violation are both 547 on SQL Server.
+- Neither `message` nor `code`, or only `NULL` or an empty text in them: the test fails. Every text contains an empty one, so an empty `message` would pass on any error.
+- The message of that failure has the line to paste, with the error that the act raised (maintainer, 2026-12-24), so the test needs no second run to learn it: `select 'error' as expect, 'Id must be positive.' as message;`, with quotes in the text doubled.
+  - A constraint violation: the line has the name of the constraint, not the whole text. The text of a `CHECK` violation on SQL Server names the database, which is another one on the next run, so the whole text would never match (Notes). PostgreSQL gives the name in `PostgresException.ConstraintName`, SQL Server only in the text.
+  - The call did not reach the body of the procedure (a wrong name, a wrong or missing parameter, a wrong type of a value): no line to paste, or the test would pass on a typo. The message gives the error and says to check the name and the parameters. How to tell: idea 2 in "Additional ideas".
+  - The act raised no error: the message says so and shows a general example.
 - Another error: the test fails, and the message shows the expected and the actual error.
 - No error: the test fails, `Expected an error, but the test ran without one.`
 - Result sets that the act returns before its error are ignored.
@@ -60,6 +67,9 @@ Why the error is required: a wrong name of the procedure raises an error after t
 - `expect` and `assert` in one test: the test fails with a message that says so. Seen only when both result sets arrive: an `assert` after an act that raised its error never runs, so the docs say it too.
 - A misspelled `expect` column, or none (`select 'error'`): the typo guard of `assert` covers it too, or a test whose act raises no error passes without a check. `'error' as assert` names `expect` in its message.
 - `expect` in `setup.test.sql` does nothing: its result sets are ignored.
+- SQL Server, a test that catches an error which dooms the transaction (any run-time error with `XACT_ABORT ON`, a failed conversion) fails with a message of DbLive instead of `Uncommittable transaction is detected ...` (maintainer, 2026-12-24). It names the cause and what to write, and keeps the errors of the server after it: `The test, its setup.test.sql or the code they call caught an error after which SQL Server allows only a rollback of the whole transaction: any run-time error with XACT_ABORT ON, or a failed conversion. Do not catch it in the test, state it before the act: select 'error' as expect, 'a part of its text' as message;`
+  - How to tell: 3998 is among `SqlException.Errors`. It is there whenever the error was caught, alone or after 3930 (a write after the `catch`), and it is not there when nobody caught the error (Notes).
+  - Only for tests. A migration or a code file with this error keeps the text of the server.
 
 Limits:
 - The act is the last statement. What runs after the error is not checked.
@@ -67,27 +77,29 @@ Limits:
 - "Raised the error and wrote nothing" cannot be checked with `expect`. Such a test keeps a `try`/`catch` pattern, with the limits of the table above.
 
 Open questions:
-- [ ] A test whose act returns a first column named `expect` fails after the upgrade, until the column gets another alias. Is it `breaking: true`, or too rare?
-- [ ] The error of a doomed transaction (`Uncommittable transaction is detected ...`) does not say what to do. Give it a message of DbLive, as `TransactionEndedMessage` is, or only a row in the docs (§17)?
+- [x] A test whose act returns a first column named `expect` fails after the upgrade, until the column gets another alias. Is it `breaking: true`, or too rare? `breaking: true` (maintainer, 2026-12-24): #99 goes into 3.0.0 ("Mandatory assert" in `0099-unit-testing-improvements.md`). The release note says to give the column another alias.
+- [x] The error of a doomed transaction (`Uncommittable transaction is detected ...`) does not say what to do. Give it a message of DbLive, as `TransactionEndedMessage` is, or only a row in the docs (§17)? A message of DbLive (maintainer, 2026-12-24), and the row in §17.
 
 ## Where
 - `src/DbLive.MSSQL/MsSqlDA.cs`, `src/DbLive.PostgreSQL/PostgreSqlDA.cs`: `QueryMultipleAsync` loses the result sets it read before an error. They have to reach the runner together with the error.
 - `src/DbLive/Deployers/Testing/UnitTestItemRunner.cs`: after the expected error it must not check `IsTransactionUsableAsync`: the transaction may be gone (SQL Server) or is aborted (PostgreSQL), and the scope rolls it back.
 - `src/DbLive/Deployers/Testing/UnitTestResultChecker.cs`: the `expect` result set, the typo guard.
+- `src/DbLive.MSSQL/MsSqlDA.cs` tells the runner about 3998 (`SqlException` is known only there), `UnitTestItemRunner.cs` has the message, next to `TransactionEndedMessage`.
 
 The text to compare: on PostgreSQL `PostgresException.MessageText`, because `Message` starts with the SQLSTATE (`P0001: id must be positive`); on SQL Server the first of `SqlException.Errors`, because `Message` joins all of them.
 
 ## Plan
 - [x] Verify the patterns on both engines (Problem)
 - [x] Verify when SqlClient and Npgsql raise the error (Notes, 2026-12-24)
-- [ ] Compare `message` and `code` with the parameters of tSQLt `ExpectException`, from its current docs. A pattern for the message (`like`) can come later.
+- [ ] Compare `message` and `code` with the parameters of tSQLt `ExpectException`, from its current docs. A pattern (`like`) is not needed: `message` is a part of the text.
 - [ ] Data access: the result sets read before the error
 - [ ] Runner and checker: the rules of Design
-- [ ] Unit tests; integration tests on both engines: every procedure of the table above, an error in the arrange, no error, another error, a typo in the name of the procedure, result sets before the error
+- [ ] SQL Server: the message of a doomed transaction, with integration tests of the five cases in Notes (2026-12-24)
+- [ ] Unit tests; integration tests on both engines: every procedure of the table above, an error in the arrange, no error, another error, a typo in the name of the procedure, result sets before the error, a constraint violation by the name of the constraint (`CHECK`, foreign key, primary key, unique constraint, unique index), an empty `message`; the line to paste: the pasted line makes the test pass, also for every constraint violation above and a text with a quote, and a wrong name or parameter gets no line
 - [ ] Demo tests on both engines (`src/Demo/DemoMSSQL`, `src/Demo/Demo.PostgreSQL.Chinook`), one of them of "raised the error and wrote nothing"
 - [ ] `src/Demo/DemoMSSQL/Scripts/Tests/Common/unique-user-name.test.sql` checks nothing when the insert succeeds: `@ErrorMessage` stays `NULL`, and `if NULL not like ...` does not run the `throw` (from the code, not run). Rewrite it with `expect`.
-- [ ] The template tests `user-name-is-required.sql` (SQL Server and PostgreSQL): `expect` with `code` instead of the `try`/`catch` and the `do` block
-- [ ] `0099-unit-testing-improvements.md`, "Mandatory assert": a test with `expect` needs no `assert`; its line about 0099-03 still names the `error` assert
+- [ ] The template tests `user-name-is-required.sql` (SQL Server and PostgreSQL): `expect` with the name of the constraint as `message` instead of the `try`/`catch` and the `do` block
+- [x] `0099-unit-testing-improvements.md`, "Mandatory assert": a test with `expect` needs no `assert` (2026-12-24)
 
 ## Docs to update
 - `docs/llms-full.txt` §0 rule 19 and §8.2 (a procedure that rolls back needs no savepoint for a test with `expect`), §8.3, §8.4, §17 (the new messages), §18.1 (template)
@@ -100,10 +112,16 @@ The text to compare: on PostgreSQL `PostgresException.MessageText`, because `Mes
 - [x] Decision on a built-in check of an error recorded
 - [ ] `expect` works on SQL Server and PostgreSQL, with unit and integration tests
 - [ ] Demo and template tests use it
+- [ ] A test that catches an error which dooms the transaction fails with the message of DbLive (SQL Server)
 - [ ] Docs updated, with the pattern for "raised the error and wrote nothing"
 
 ## Additional ideas
-Only additional ideas for this task (2026-12-24): not decided, not part of Design, Plan or Done when. The names of the columns are proposals. "Verified" here means with the drivers alone, on SQL Server 2025 and PostgreSQL 18; none of it is written in DbLive.
+Only additional ideas for this task (2026-12-24), not part of Design, Plan or Done when, except 2. The names of the columns are proposals. "Verified" here means with the drivers alone, on SQL Server 2025 and PostgreSQL 18; none of it is written in DbLive.
+
+2026-12-24, maintainer, after a review by an agent as a user of the tests (chat):
+- 1 is not needed: `message` is a part of the text and takes the name of the constraint (Decision).
+- 2 is done with this task: Design has it, the facts it needs are below.
+- 3 to 6 are not done. 3 and 4 put SQL into string literals and add a small language of our own for rare cases. 5: a C# test does it with the connection string of the test database (`0099-10-connection-string-of-test-database.md`). 6 is a report that nobody asked for.
 
 1. **The name of the violated constraint**, a third way to give the expected error, next to `message` and `code`:
    ```sql
@@ -161,4 +179,19 @@ Only additional ideas for this task (2026-12-24): not decided, not part of Desig
   - An error in the arrange comes before that result set is read, also on SQL Server for an error after which the batch goes on (547): from `ExecuteReader`, or from `NextResult` when the arrange returned a result set. When the act fails too, `ExecuteReader` gives both errors in one exception, and the result set is still not read.
   - A syntax error in the act fails the whole batch on SQL Server, before any result set. On PostgreSQL it comes after the result set, as an error of the act does.
   - Nothing stays in the database in any of these cases.
+- 2026-12-24, verified, the texts of constraint violations on SQL Server 2025 in a database `DbLive--1f0c` and on PostgreSQL 18. Each has the name of the constraint or the index:
+  - 547: `The INSERT statement conflicted with the CHECK constraint "CK_Users_Name". The conflict occurred in database "DbLive--1f0c", table "dbo.Users", column 'Name'.`
+  - 2627: `Violation of UNIQUE KEY constraint 'UQ_Users_Email'. Cannot insert duplicate key in object 'dbo.Users'. The duplicate key value is (e).`
+  - 2601: `Cannot insert duplicate key row in object 'dbo.Users' with unique index 'IX_Users_Name'. The duplicate key value is (a).`
+  - PostgreSQL: `new row for relation "users" violates check constraint "ck_users_name"`
+- 2026-12-24, verified through `RunTestAsync` on SQL Server 2025, the errors of the server in `SqlException.Errors`:
+
+  | Test | Errors |
+  |---|---|
+  | catches the `throw` of a procedure with `XACT_ABORT ON`, then selects the message | 3998 |
+  | the same, then writes to a table in the `catch` | 3930, 3998 |
+  | catches a failed conversion, then selects | 3998 |
+  | does not catch the `throw` of a procedure with `XACT_ABORT ON` | 50001 of the `throw` |
+  | the same, the procedure has a `catch` with `throw` | 50001 of the `throw` |
+
 - 2026-12-24: a helper procedure like `tSQLt.ExpectException` was not considered further: helpers were rejected in 0099-01.
