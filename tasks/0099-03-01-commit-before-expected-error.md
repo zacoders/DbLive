@@ -34,17 +34,19 @@ A test without `expect` has a smaller form of the problem: it fails with the err
 The transaction is not checked because an error may end it too: a handler with `rollback`, `XACT_ABORT ON`, a failed conversion. A test that expects such an error must pass (0099-03). So "the transaction ended" is not enough. DbLive has to know whether it was committed or rolled back.
 
 ## Fix
-Both servers can tell (Notes, verified with the drivers alone; nothing is written in DbLive yet).
+Both servers can tell a commit from a rollback (Notes, verified with the drivers alone; nothing is written in DbLive yet).
 
-- **PostgreSQL**: `pg_xact_status(<id>)` returns `committed`, `aborted` or `in progress`. DbLive already reads the ID of the transaction before the script. The query runs only after an error, on another connection: the session of the test may be in an aborted transaction block.
-- **SQL Server** has no such function. A marker tells: a temporary table created in the transaction of the test before its script, `create table #dblive_transaction ( Id int )`. A rollback removes it, a commit keeps it. After the error DbLive rolls back what is still open, which it does with every test anyway, and looks for the marker: still there means committed. The ID of the transaction is not needed for it. It needs no permission, and nothing in the `dblive` schema.
-
-The test then fails with the message that the transaction ended, and the error of the script after it.
+- [ ] **PostgreSQL**: after the error of a test, ask `pg_xact_status(<id>)`: `committed`, `aborted` or `in progress`. DbLive already reads the ID of the transaction before the script. On another connection, outside the transaction of the test: its session may be in an aborted transaction block.
+- [ ] **SQL Server** has no such function. A marker tells: `create table #dblive_transaction ( Id int )` in the transaction of the test, right before its script. After the error DbLive rolls back what is still open, which it does with every test anyway, and looks for the table: a rollback removed it, a commit kept it. The ID of the transaction is not needed for it.
+  - One name for all tests: a table with one `#` belongs to its session, and each test has a connection of its own. The reset of the session drops a table that a commit kept, when the pool gives the connection to the next test.
+  - It is in `tempdb`, needs no permission, and adds nothing to the database of the user.
+- [ ] The test fails with the message that its transaction ended before the test did, and the error of the script after it.
+- [ ] The comparison of the IDs after a script without an error stays as it is (`ExecuteGuardedAsync`).
 
 Open questions:
 - [ ] The marker costs about 0.7 ms per test on SQL Server. Create it for every test, or only when the text of the test has the word `expect`? The second is free for the other tests, but does not cover a test that fails with an error it does not expect.
 - [ ] A test without `expect` that committed and then failed: add to its error that the transaction was committed and rows stayed?
-- [ ] Do it before 3.0.0? `expect` is not released yet, so now the change breaks nobody. After the release a test that passed would fail (`breaking: true`).
+- [ ] Do it before 3.0.0? `expect` is not released yet, so now the change breaks nobody. After the release a test that passed would fail (`breaking: true`), and 3.0.0 is to take everything of #99 that does so ("Release" in `0099-unit-testing-improvements.md`).
 
 ## Docs to update
 - `docs/llms-full.txt` §0 rule 19, §8.2 (step 4), §8.3 ("Limits of `expect`": remove the limit), §17 (the message)
@@ -56,7 +58,7 @@ Open questions:
 - [ ] Integration tests on both providers, docs updated
 
 ## Notes
-- 2026-12-24: found while closing 0099-03, which describes it in the docs as a limit. The maintainer asked for this item, to see whether it can be solved.
+- 2026-12-24: found while closing 0099-03, which describes it in the docs as a limit. The maintainer asked for an item, to see whether it can be solved, and made it a task the same day.
 - 2026-12-24, verified on SQL Server 2025 (SqlClient 6.1.8, a `Serializable` `TransactionScope`, `IMPLICIT_TRANSACTIONS ON`, as DbLive runs a test). The marker gave the right answer in all cases, with the ID and without it:
 
   | Script, then an error | Transaction of the test |
