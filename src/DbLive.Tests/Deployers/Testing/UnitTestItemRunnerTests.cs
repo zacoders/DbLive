@@ -486,6 +486,32 @@ public class UnitTestItemRunnerTests
 		_ = mockSet.UnitTestResultChecker.DidNotReceive().ValidateTestResult(Arg.Any<List<SqlResult>>());
 	}
 
+	[Fact]
+	public async Task RunTest_CommittedBeforeTheError_Fails_WithoutLookingForAnExpectedError()
+	{
+		MockSet mockSet = CreateMockSet();
+		DbLiveSqlException error = TestError("boom");
+		mockSet.DbLiveDA.ExecuteQueryMultipleAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+			.Returns(Task.FromException<List<SqlResult>>(new DbLiveTransactionEndedException("for example ...", error)));
+		mockSet.UnitTestResultChecker.ValidateTestError(Arg.Any<DbLiveSqlException>(), Arg.Any<DbProvider>())
+			.Returns(new ValidationResult { IsValid = true });
+
+		UnitTestItemRunner runner = mockSet.CreateUsingMocks<UnitTestItemRunner>();
+
+		TestRunResult result = await runner.RunTestAsync(new TestItem
+		{
+			Name = "test1",
+			FileData = GetFileData("Tests/test1.sql"),
+			SetupFileData = null
+		});
+
+		Assert.False(result.IsSuccess);
+		Assert.Equal(UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "boom", result.ErrorMessage);
+		Assert.Equal(result.ErrorMessage, result.Output);
+		Assert.Same(error, result.Exception);
+		_ = mockSet.UnitTestResultChecker.DidNotReceive().ValidateTestError(Arg.Any<DbLiveSqlException>(), Arg.Any<DbProvider>());
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]

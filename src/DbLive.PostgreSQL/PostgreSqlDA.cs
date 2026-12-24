@@ -375,8 +375,19 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// up to it, and the error of the check rolls them back. What the script committed with its <c>COMMIT</c> stays, nothing else.
 	/// Reading the ID assigns one to the transaction, which <see cref="IsTransactionUsableAsync"/> relies on.
 	/// </summary>
+	/// <param name="cnn">The connection in the transaction.</param>
+	/// <param name="sqlStatement">The script.</param>
+	/// <param name="execute">Runs the script, with the check at its end, on the connection.</param>
+	/// <param name="findCommitBeforeError">For a SQL test, which can expect an error: fail it also when it committed the transaction and
+	/// then raised an error, after which the check at the end does not run. Without it the error of the script is thrown whatever happened
+	/// to the transaction.</param>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the transaction.</exception>
-	private static async Task<T> ExecuteGuardedAsync<T>(NpgsqlConnection cnn, string sqlStatement, Func<string, Task<T>> execute)
+	private static async Task<T> ExecuteGuardedAsync<T>(
+		NpgsqlConnection cnn,
+		string sqlStatement,
+		Func<string, Task<T>> execute,
+		bool findCommitBeforeError = false
+	)
 	{
 		string transactionId = (await cnn.ExecuteScalarAsync<string>("select pg_current_xact_id()::text").ConfigureAwait(false))!;
 
@@ -389,6 +400,31 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			// a script that began a transaction of its own after the end (rollback; begin; ...) leaves it aborted by the check.
 			await TryRollbackAsync(cnn).ConfigureAwait(false);
 			throw new DbLiveTransactionEndedException(TransactionEndedExample);
+		}
+		catch (DbLiveSqlException e) when (findCommitBeforeError)
+		{
+			if (await TryFindCommitAsync(cnn, transactionId).ConfigureAwait(false))
+			{
+				throw new DbLiveTransactionEndedException(TransactionEndedExample, e);
+			}
+
+			throw;
+		}
+	}
+
+	// the rollback first: after an error the transaction, or the one that the script began after its COMMIT, takes no other command.
+	// A transaction that the script did not commit is 'aborted' then. The connection may be broken by the error of the script, which is
+	// the error to throw: false then.
+	private static async Task<bool> TryFindCommitAsync(NpgsqlConnection cnn, string transactionId)
+	{
+		await TryRollbackAsync(cnn).ConfigureAwait(false);
+		try
+		{
+			return await cnn.ExecuteScalarAsync<bool>($"select pg_xact_status('{transactionId}'::xid8) = 'committed'").ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			return false;
 		}
 	}
 
@@ -444,11 +480,16 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			// a SQL test runs in a transaction of DbLive, which it must not end. The check adds a statement without a result set.
 			return System.Transactions.Transaction.Current is null
 				? await QueryMultipleAsync(cnn, sqlStatement, timeout, results).ConfigureAwait(false)
-				: await ExecuteGuardedAsync(cnn, sqlStatement, script => QueryMultipleAsync(cnn, script, timeout, results)).ConfigureAwait(false);
+				: await ExecuteGuardedAsync(
+					cnn,
+					sqlStatement,
+					script => QueryMultipleAsync(cnn, script, timeout, results),
+					findCommitBeforeError: true
+				).ConfigureAwait(false);
 		}
 		catch (Exception e) when (e is not DbLiveSqlException)
 		{
-			throw ScriptError(e, sqlStatement, e is PostgresException serverError ? GetTestError(serverError, results) : null);
+			throw ScriptError(e, sqlStatement);
 		}
 	}
 
@@ -526,6 +567,11 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		catch (OperationCanceledException e) when (cancellation.IsCancellationRequested && !IsTransactionAborted())
 		{
 			throw scriptTimeout.Expired(e);
+		}
+		// not the error of the check at the end of the script, which is for ExecuteGuardedAsync.
+		catch (PostgresException e) when (e.SqlState != TransactionEndedSqlState)
+		{
+			throw ScriptError(e, sqlStatement, GetTestError(e, results));
 		}
 	}
 

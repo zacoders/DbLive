@@ -117,7 +117,7 @@ select 'error' as expect, 'CK_Users_Name' as message;
 Check that it is the error you mean. The line has only the part of the text that is the same in every database: the whole text above names the test database, which has another name on the next run. When the error comes from the call itself, such as a misspelled procedure or a missing parameter, there is no line to paste, and the message says to check the call.
 
 - An error before the `expect` result set, in the Arrange part, fails the test.
-- Do not catch the error in the test. The code may do with its transaction what it does in production: a handler with `rollback`, `XACT_ABORT ON` and a failed conversion all work.
+- Do not catch the error in the test. The code may do with its transaction what it does in production: a handler with `rollback`, `XACT_ABORT ON` and a failed conversion all work. Only a [`COMMIT` of the test's transaction](#code-that-rolls-back-the-transaction) before the error fails the test.
 - Only an error of a statement counts. A timeout or a broken connection fails the test.
 - Result sets that the act returns before its error are ignored.
 - When the act raises several errors on SQL Server (`raiserror`, then `throw`), only the first one is compared.
@@ -354,6 +354,14 @@ The transaction of the test ended before the test did: the test, its setup.test.
 ```
 
 DbLive rolls back what ran after the end of the transaction, but what a `COMMIT` committed stays in the database: in the test database of `[SqlFact]` the other tests see it, and a database you test with `RunAllTestsAsync()` keeps it.
+
+A `COMMIT` before an error fails the test too, also when the test expects the error. On SQL Server it can be in a procedure that commits the transaction of its caller, for example with `if @@trancount > 0 commit`. The error follows the message:
+
+```text
+The transaction of the test ended before the test did: the test or the code it calls ran COMMIT, and then came the error below. ...
+```
+
+To find it on SQL Server, DbLive creates an empty temporary table, `#dblive_transaction`, in the transaction of every test: a rollback removes it, a commit keeps it.
 
 When a test does catch the error, the procedure must not end a transaction it did not open. Inside a transaction of its caller it rolls back to a savepoint of its own:
 

@@ -86,6 +86,25 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 		["NoText"] = "create or alter proc dbo.NoText as throw 50006, '', 1;",
 		["AddDate"] = "create or alter function dbo.AddDate ( @d date ) returns date as begin return dateadd(day, 1, @d); end",
 		["AddOne"] = "create or alter function dbo.AddOne ( @i int ) returns int as begin return @i + 1; end",
+		// a transaction of its own, committed before the error: the one of the test stays open.
+		["Balanced"] = "create or alter proc dbo.Balanced as begin transaction; insert into dbo.Customers ( Id ) values ( 2 ); commit; throw 50001, 'boom', 1;",
+		["RollbackThenCommit"] = """
+			create or alter proc dbo.RollbackThenCommit as
+			begin try throw 50001, 'boom', 1; end try
+			begin catch
+				if @@trancount > 0 rollback;
+				begin transaction;
+				insert into dbo.Customers ( Id ) values ( 2 );
+				commit;
+				throw;
+			end catch
+			""",
+		// these commit the transaction of their caller.
+		["CommitsCaller"] = "create or alter proc dbo.CommitsCaller as insert into dbo.Customers ( Id ) values ( 2 ); if @@trancount > 0 commit; throw 50001, 'boom', 1;",
+		["CommitsTwice"] = "create or alter proc dbo.CommitsTwice as begin transaction; insert into dbo.Customers ( Id ) values ( 2 ); commit; commit; throw 50001, 'boom', 1;",
+		["CommitsAll"] = "create or alter proc dbo.CommitsAll as begin transaction; while @@trancount > 0 commit; throw 50001, 'boom', 1;",
+		["CommitsAndBegins"] = "create or alter proc dbo.CommitsAndBegins as commit; begin transaction; insert into dbo.Customers ( Id ) values ( 2 ); throw 50001, 'boom', 1;",
+		["CommitsWithXactAbort"] = "create or alter proc dbo.CommitsWithXactAbort as set xact_abort on; commit; insert into dbo.Customers ( Id ) values ( 2 ); throw 50001, 'boom', 1;",
 	};
 
 	private const string ExpectId = "select 'error' as expect, 'Id must be positive.' as message;";
@@ -137,6 +156,9 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 			["xact-abort-handler"] = $"{arrange} {ExpectId} exec dbo.XactAbortHandler @Id = -1;",
 			["raiserror-handler"] = $"{arrange} {ExpectId} exec dbo.RaiserrorHandler @Id = -1;",
 			["leaves-transaction-open"] = $"{arrange} {ExpectId} exec dbo.LeavesTransactionOpen @Id = -1;",
+			["balanced-commit"] = $"{arrange} select 'error' as expect, 'boom' as message; exec dbo.Balanced;",
+			["rollback-then-commit"] = $"{arrange} select 'error' as expect, 'boom' as message; exec dbo.RollbackThenCommit;",
+			["rollback-to-savepoint"] = $"{arrange} {ExpectId} save transaction s; exec dbo.NoHandler @Id = 1; rollback transaction s; exec dbo.NoHandler @Id = -1;",
 			["conversion"] = $"{arrange} select 'error' as expect, 'Conversion failed' as message, 245 as code; insert into dbo.Customers ( Id ) values ( 'abc' );",
 			["code-as-number"] = $"{arrange} select 'error' as expect, 50001 as code; exec dbo.NoHandler @Id = -1;",
 			["code-as-text"] = $"{arrange} select expect = 'error', code = '50001', message = 'must be'; exec dbo.NoHandler @Id = -1;",
@@ -233,6 +255,79 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 			Assert.StartsWith(tests[r.Key].Message.ReplaceLineEndings(), r.Value.ErrorMessage?.ReplaceLineEndings());
 		});
 		_ = Assert.IsType<DbLiveSqlException>(results["another-error"].Exception);
+	}
+
+	/// <summary>
+	/// A COMMIT of the transaction of the test before the error (0099-03-01): the committed rows stay for the other tests, so the test
+	/// fails whether it expects the error or not. What ran after the COMMIT is rolled back.
+	/// </summary>
+	[Theory]
+	[InlineData("Serializable")]
+	[InlineData("Snapshot")]
+	public async Task Test_that_committed_its_transaction_before_the_error_fails(string isolationLevel)
+	{
+		const string arrange = "insert into dbo.Customers ( Id ) values ( 1 );";
+		const string expect = "select 'error' as expect, 'boom' as message;";
+
+		Dictionary<string, (string Sql, string[] RowsLeft, string Error)> tests = new()
+		{
+			["commit"] = ($"{arrange} {expect} commit; insert into dbo.Customers ( Id ) values ( 2 ); throw 50001, 'boom', 1;", ["1"], "Msg 50001,"),
+			["commit-in-arrange"] = ($"{arrange} commit; {expect} throw 50001, 'boom', 1;", ["1"], "Msg 50001,"),
+			["procedure"] = ($"{arrange} {expect} exec dbo.CommitsCaller;", ["1", "2"], "Procedure: dbo.CommitsCaller"),
+			["one-commit-too-many"] = ($"{arrange} {expect} exec dbo.CommitsTwice;", ["1", "2"], "Procedure: dbo.CommitsTwice"),
+			["commit-of-all"] = ($"{arrange} {expect} exec dbo.CommitsAll;", ["1"], "Procedure: dbo.CommitsAll"),
+			["commit-then-begin"] = ($"{arrange} {expect} exec dbo.CommitsAndBegins;", ["1"], "Procedure: dbo.CommitsAndBegins"),
+			["commit-then-xact-abort"] = ($"{arrange} {expect} exec dbo.CommitsWithXactAbort;", ["1"], "Procedure: dbo.CommitsWithXactAbort"),
+			["commit-then-conversion"] = (
+				$"{arrange} select 'error' as expect, 'Conversion failed' as message; commit; insert into dbo.Customers ( Id ) values ( 'abc' );",
+				["1"],
+				"Msg 245,"
+			),
+			["commit-then-rollback"] = ($"{arrange} {expect} commit; exec dbo.RollbackThenCommit;", ["1"], "Procedure: dbo.RollbackThenCommit"),
+			["user-without-rights"] = (
+				$"{arrange} create user NoRights without login; {expect} execute as user = 'NoRights'; commit; throw 50001, 'boom', 1;",
+				["1"],
+				"Msg 50001,"
+			),
+			["without-expect"] = ($"{arrange} exec dbo.CommitsCaller; select 'no-error' as assert;", ["1", "2"], "Procedure: dbo.CommitsCaller"),
+			["another-error-than-expected"] = ($"{arrange} {ExpectId} exec dbo.CommitsCaller;", ["1", "2"], "Procedure: dbo.CommitsCaller"),
+		};
+
+		using TempProject project = CreateProject(tests.ToDictionary(t => t.Key, t => t.Value.Sql))
+			.AddFile("settings.json", $$"""{ "TestsTransactionIsolationLevel": "{{isolationLevel}}" }""");
+		DbLiveBuilder builder = CreateBuilder(project);
+		IDbLiveDA da = builder.GetRequiredService<IDbLiveDA>();
+		await da.ExecuteSqlAsync($"alter database [{DbName}] set allow_snapshot_isolation on;");
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		foreach ((string name, (_, string[] rowsLeft, string error)) in tests)
+		{
+			TestRunResult result = await tester.RunTestAsync(Output.WriteLine, $"Tests/{name}.sql");
+
+			Assert.False(result.IsSuccess, name);
+			Assert.StartsWith(UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "SQL Server error:", result.ErrorMessage);
+			Assert.Contains(error, result.ErrorMessage);
+			_ = Assert.IsType<DbLiveSqlException>(result.Exception);
+			Assert.Equal(rowsLeft, await da.ListAsync("select Id from dbo.Customers"));
+
+			await da.ExecuteSqlAsync("delete dbo.Customers; drop user if exists NoRights;");
+		}
+	}
+
+	[Fact]
+	public async Task Test_that_committed_its_transaction_and_ran_out_of_time_fails_with_both()
+	{
+		using TempProject project = CreateProject(new() { ["timeout"] = "insert into dbo.Customers ( Id ) values ( 1 ); commit; waitfor delay '00:00:30';" })
+			.AddFile("settings.json", """{ "UnitTestItemTimeout": "00:00:01" }""");
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+
+		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/timeout.sql");
+
+		Assert.False(result.IsSuccess);
+		Assert.StartsWith(UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "Execution Timeout Expired.", result.ErrorMessage);
+		_ = Assert.IsType<ExecutionTimeoutException>(result.Exception);
 	}
 
 	[Fact]

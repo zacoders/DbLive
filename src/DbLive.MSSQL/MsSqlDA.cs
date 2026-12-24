@@ -393,6 +393,14 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// the same after the script. Neither statement opens a transaction when the one of DbLive is gone: a select without a table does not.
 	private const string EndTransactionGuardSql = "select current_transaction_id() as Id, @@trancount as TranCount; set implicit_transactions off;";
 
+	// a table that tells a commit from a rollback after an error of a test: SQL Server has no function for it, and the ID of the
+	// transaction differs after both. Created in the transaction of the test, so a rollback removes it and a commit keeps it. It is in
+	// tempdb, needs no permission and belongs to the session: each test has one of its own, and the reset of the session drops a table
+	// that a commit kept. In the same command as the read of the ID: about 0.6 ms for a test, 1.4 ms as a command of its own (measured).
+	private const string CreateCommitMarkerSql = "create table #dblive_transaction ( Id int );";
+
+	private const string CommitMarkerExistsSql = "select iif(object_id('tempdb..#dblive_transaction') is null, 0, 1);";
+
 	private sealed record TransactionGuardState(long Id, int TranCount);
 
 	private enum TransactionGuardResult
@@ -412,11 +420,17 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// It also fails when the script left a transaction of its own open (<c>BEGIN TRANSACTION</c> without <c>COMMIT</c>), by
 	/// <c>@@trancount</c>: SQL Server raises no Msg 266 for a procedure that does it while <c>IMPLICIT_TRANSACTIONS</c> is on.
 	/// </summary>
+	/// <param name="sqlConnection">The connection in the transaction.</param>
+	/// <param name="script">Runs the script on the connection.</param>
+	/// <param name="findCommitBeforeError">For a SQL test, which can expect an error: fail it also when it committed the transaction and
+	/// then raised an error. Without it the error of the script is thrown whatever happened to the transaction.</param>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the transaction.</exception>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open.</exception>
-	private static async Task<T> ExecuteGuardedAsync<T>(SqlConnection sqlConnection, Func<Task<T>> script)
+	private static async Task<T> ExecuteGuardedAsync<T>(SqlConnection sqlConnection, Func<Task<T>> script, bool findCommitBeforeError = false)
 	{
-		TransactionGuardState start = await sqlConnection.QuerySingleAsync<TransactionGuardState>(StartTransactionGuardSql).ConfigureAwait(false);
+		TransactionGuardState start = await sqlConnection.QuerySingleAsync<TransactionGuardState>(
+			findCommitBeforeError ? CreateCommitMarkerSql + StartTransactionGuardSql : StartTransactionGuardSql
+		).ConfigureAwait(false);
 
 		T result;
 		try
@@ -426,13 +440,25 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		catch (Exception e)
 		{
 			// the error of the script is the one to throw, also when the script ended the transaction before it: an error can end it too
-			// (XACT_ABORT ON, a failed conversion, a deadlock), and the two cannot be told apart. A transaction that the script left open
+			// (XACT_ABORT ON, a failed conversion, a deadlock), and the ID does not tell the two apart. Only a test looks further: a
+			// commit before the error it expects would pass and leave rows to the other tests. A transaction that the script left open
 			// is rolled back with the transaction of DbLive: a code file is not retried in it then. The error says so, or the caller
 			// finds no transaction and reads it as one that the error ended.
-			if (await TryEndTransactionGuardAsync(sqlConnection, start).ConfigureAwait(false) == TransactionGuardResult.LeftOpen
-				&& e is DbLiveSqlException sqlException)
+			TransactionGuardResult? guardResult = await TryEndTransactionGuardAsync(sqlConnection, start).ConfigureAwait(false);
+
+			if (e is DbLiveSqlException sqlException)
 			{
-				sqlException.RolledBackWithTransactionLeftOpen = true;
+				if (guardResult == TransactionGuardResult.LeftOpen)
+				{
+					sqlException.RolledBackWithTransactionLeftOpen = true;
+				}
+
+				if (findCommitBeforeError
+					&& guardResult == TransactionGuardResult.Ended
+					&& await TryFindCommitMarkerAsync(sqlConnection).ConfigureAwait(false))
+				{
+					throw new DbLiveTransactionEndedException(TransactionEndedExample, sqlException);
+				}
 			}
 
 			throw;
@@ -472,12 +498,16 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		return result;
 	}
 
-	private static Task<bool> ExecuteGuardedAsync(SqlConnection sqlConnection, Func<Task> script) =>
-		ExecuteGuardedAsync(sqlConnection, async () =>
-		{
-			await script().ConfigureAwait(false);
-			return true;
-		});
+	private static Task<bool> ExecuteGuardedAsync(SqlConnection sqlConnection, Func<Task> script, bool findCommitBeforeError = false) =>
+		ExecuteGuardedAsync(
+			sqlConnection,
+			async () =>
+			{
+				await script().ConfigureAwait(false);
+				return true;
+			},
+			findCommitBeforeError
+		);
 
 	// the connection may be broken by the error of the script, which is the error to throw: null then.
 	private static async Task<TransactionGuardResult?> TryEndTransactionGuardAsync(SqlConnection sqlConnection, TransactionGuardState start)
@@ -489,6 +519,20 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		catch (Exception)
 		{
 			return null;
+		}
+	}
+
+	// after EndTransactionGuardAsync rolled back what was still open: the table is there only when the transaction it was created in was
+	// committed. The connection may be broken by the error of the script, which is the error to throw: false then.
+	private static async Task<bool> TryFindCommitMarkerAsync(SqlConnection sqlConnection)
+	{
+		try
+		{
+			return await sqlConnection.ExecuteScalarAsync<bool>(CommitMarkerExistsSql).ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			return false;
 		}
 	}
 
@@ -530,12 +574,9 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		// filled while the script runs, so that the error of the script has the result sets before it.
 		List<SqlResult> results = [];
-		string database = "";
 		try
 		{
 			using SqlConnection cnn = GetConnection();
-			database = cnn.Database;
-
 			await cnn.OpenAsync().ConfigureAwait(false);
 			await SetScriptIsolationLevelAsync(cnn, isolationLevel).ConfigureAwait(false);
 
@@ -546,19 +587,20 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			}
 			else
 			{
-				_ = await ExecuteGuardedAsync(cnn, () => QueryMultipleAsync(cnn, sqlStatement, timeout, results)).ConfigureAwait(false);
+				_ = await ExecuteGuardedAsync(
+					cnn,
+					() => QueryMultipleAsync(cnn, sqlStatement, timeout, results),
+					findCommitBeforeError: true
+				).ConfigureAwait(false);
 			}
 
 			return results;
 		}
 		catch (Exception e) when (e is not DbLiveSqlException)
 		{
+			// not an error of the script (QueryMultipleAsync): the connection, the isolation level.
 			SqlException? sqlException = e.Get<SqlException>();
-			throw new DbLiveSqlException(sqlException?.Message ?? e.Message, GetSqlServerError(sqlException), e)
-			{
-				TestError = sqlException is null ? null : GetTestError(sqlException, database, results),
-				CaughtUncommittableError = sqlException is not null && IsCaughtUncommittableError(sqlException)
-			};
+			throw new DbLiveSqlException(sqlException?.Message ?? e.Message, GetSqlServerError(sqlException), e);
 		}
 	}
 
@@ -667,6 +709,8 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			return;
 		}
 
+		// before the script, which can change it with USE.
+		string database = cnn.Database;
 		ScriptTimeout scriptTimeout = ScriptTimeout.Start(timeout);
 
 		using SqlCommand cmd = cnn.CreateCommand();
@@ -691,6 +735,14 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		catch (SqlException e) when (IsCommandTimeout(e))
 		{
 			throw scriptTimeout.Expired(e);
+		}
+		catch (SqlException e)
+		{
+			throw new DbLiveSqlException(e.Message, GetSqlServerError(e), e)
+			{
+				TestError = GetTestError(e, database, results),
+				CaughtUncommittableError = IsCaughtUncommittableError(e)
+			};
 		}
 	}
 

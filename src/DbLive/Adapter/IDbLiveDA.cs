@@ -80,6 +80,9 @@ internal interface IDbLiveDA
 	/// <param name="timeout">The timeout of the script; <see cref="TimeSpan.Zero"/> is no limit.</param>
 	/// <exception cref="DbLiveSqlException">With <see cref="DbLiveSqlException.TestError"/> when it is an error of the server: it has the
 	/// result sets that the script returned before the error.</exception>
+	/// <exception cref="DbLiveTransactionEndedException">The script ended the ambient transaction. With
+	/// <see cref="DbLiveTransactionEndedException.ScriptError"/> when it committed the transaction and then failed: what it committed stays.
+	/// An error that ended the transaction itself, or a rollback before it, is a <see cref="DbLiveSqlException"/>.</exception>
 	/// <exception cref="ExecutionTimeoutException">The script ran longer than <paramref name="timeout"/>.</exception>
 	Task<List<SqlResult>> ExecuteQueryMultipleAsync(
 		string sqlStatement,

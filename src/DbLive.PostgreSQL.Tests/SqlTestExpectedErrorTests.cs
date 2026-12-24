@@ -1,4 +1,5 @@
 using DbLive.Adapter;
+using DbLive.Deployers.Testing;
 using DbLive.Testing;
 using System.Diagnostics.CodeAnalysis;
 
@@ -66,6 +67,7 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 				raise exception using message = concat('first line', chr(13), chr(10), 'second line');
 			end $$;
 			""",
+		["commits"] = "create or replace procedure commits() language plpgsql as $$ begin commit; end $$;",
 		["cyrillic"] = "create or replace procedure cyrillic() language plpgsql as $$ begin raise exception 'Имя обязательно'; end $$;",
 	};
 
@@ -114,6 +116,9 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 			["function"] = $"{arrange} select 'error' as expect, 'isn''t positive' as message, 'AB001' as code; select check_id(-1);",
 			["code"] = $"{arrange} select 'error' as expect, 'P0001' as code; call add_order(-1);",
 			["do-block"] = $"{arrange} {ExpectId} do $$ declare id int := -1; begin call add_order(id); end $$;",
+			["rollback-to-savepoint"] = $"{arrange} {ExpectId} savepoint s; call add_order(1); rollback to savepoint s; call add_order(-1);",
+			// a procedure cannot commit the transaction of its caller.
+			["commit-in-procedure"] = $"{arrange} select 'error' as expect, 'invalid transaction termination' as message, '2D000' as code; call commits();",
 			["rows-before-the-error"] = "select 1 as arranged; select 'error' as expect, 'after the rows' as message; select 2 as a; select * from rows_then_error();",
 			["check"] = "select 'error' as expect, 'ck_users_name' as message; insert into users (id, name) values (1, '');",
 			["foreign-key"] = "select 'error' as expect, 'fk_users_customers' as message; insert into users (id, name, customer_id) values (1, 'a', 5);",
@@ -134,6 +139,61 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 			Assert.Null(r.Value.ErrorMessage);
 			Assert.Null(r.Value.Exception);
 		});
+	}
+
+	/// <summary>
+	/// A COMMIT of the transaction of the test before the error (0099-03-01): the committed rows stay for the other tests, so the test
+	/// fails whether it expects the error or not. What ran after the COMMIT is rolled back.
+	/// </summary>
+	[Fact]
+	public async Task Test_that_committed_its_transaction_before_the_error_fails()
+	{
+		const string arrange = "insert into customers values (1);";
+
+		Dictionary<string, string> tests = new()
+		{
+			["commit"] = $"{arrange} {ExpectId} commit; insert into customers values (2); call add_order(-1);",
+			["commit-in-arrange"] = $"{arrange} commit; {ExpectId} call add_order(-1);",
+			["begin-commit"] = $"begin; {arrange} commit; {ExpectId} call add_order(-1);",
+			["commit-then-begin"] = $"{arrange} {ExpectId} commit; begin; insert into customers values (2); call add_order(-1);",
+			["commit-and-chain"] = $"{arrange} {ExpectId} commit and chain; insert into customers values (2); call add_order(-1);",
+			["without-expect"] = $"{arrange} commit; call add_order(-1); select 'no-error' as assert;",
+			["another-error-than-expected"] = $"{arrange} select 'error' as expect, 'boom' as message; commit; call add_order(-1);",
+		};
+
+		using TempProject project = CreateProject(tests);
+		DbLiveBuilder builder = CreateBuilder(project);
+		IDbLiveDA da = builder.GetRequiredService<IDbLiveDA>();
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		foreach (string name in tests.Keys)
+		{
+			TestRunResult result = await tester.RunTestAsync(Output.WriteLine, $"Tests/{name}.sql");
+
+			Assert.False(result.IsSuccess, name);
+			Assert.StartsWith(UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "PostgreSQL error:", result.ErrorMessage);
+			Assert.Contains("Message: P0001: id must be positive", result.ErrorMessage);
+			_ = Assert.IsType<DbLiveSqlException>(result.Exception);
+			Assert.Equal(["1"], await da.ListAsync("select id::text from customers"));
+
+			await da.ExecuteSqlAsync("delete from customers;");
+		}
+	}
+
+	[Fact]
+	public async Task Test_that_committed_its_transaction_and_ran_out_of_time_fails_with_both()
+	{
+		using TempProject project = CreateProject(new() { ["timeout"] = "insert into customers values (1); commit; select pg_sleep(30);" })
+			.AddFile("settings.json", """{ "UnitTestItemTimeout": "00:00:01" }""");
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+
+		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/timeout.sql");
+
+		Assert.False(result.IsSuccess);
+		Assert.StartsWith(UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "Execution Timeout Expired.", result.ErrorMessage);
+		_ = Assert.IsType<ExecutionTimeoutException>(result.Exception);
 	}
 
 	[Fact]
