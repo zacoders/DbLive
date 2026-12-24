@@ -102,6 +102,44 @@ The text to compare: on PostgreSQL `PostgresException.MessageText`, because `Mes
 - [ ] Demo and template tests use it
 - [ ] Docs updated, with the pattern for "raised the error and wrote nothing"
 
+## Additional ideas
+Only additional ideas for this task (2026-12-24): not decided, not part of Design, Plan or Done when. The names of the columns are proposals. "Verified" here means with the drivers alone, on SQL Server 2025 and PostgreSQL 18; none of it is written in DbLive.
+
+1. **The name of the violated constraint**, a third way to give the expected error, next to `message` and `code`:
+   ```sql
+   select 'error' as expect, 'CK_Users_Name' as violates;
+   ```
+   - Why: `code` is too coarse for a constraint. On SQL Server a `CHECK` and a `FOREIGN KEY` violation are both 547 (verified), so a test of `CK_Users_Name` with `code` passes on an error of a foreign key too. The template tests are to use `code` (Plan).
+   - PostgreSQL gives the name in `PostgresException.ConstraintName` (verified for a `CHECK`). SQL Server has it only in the text of the error (verified for 547; not checked for a unique index and a primary key).
+   - `constraint` is a reserved word in T-SQL, so `violates`.
+2. **The failed test suggests the expected error.** An `expect` without `message` and `code` fails, as in Design, but the example in its message is the line to paste, with the error that the act raised. When the call did not reach the body of the procedure, the message says to check its name and parameters instead.
+   - SQL Server (verified): `SqlError.Procedure` is empty for a wrong name (2812); `LineNumber` is 0 for a wrong or missing parameter (201) and a wrong type of a value (8114); an error raised in the body has both. An error of a statement of the test itself has an empty `Procedure` too.
+   - PostgreSQL (verified): `Where` is empty for a wrong name (42883), and also for an `insert` in the test itself, so the SQLSTATE is needed too.
+3. **"Raised the error and wrote nothing"**, today a limit in Design:
+   ```sql
+   select 'error' as expect, 'Id must be positive.' as message,
+          'select * from dbo.Orders where Id = -1' as no_rows;
+   ```
+   - After the expected error DbLive runs the query in the same transaction; the test passes when it returns no rows.
+   - Only a SQL Server procedure that does not roll back can leave a part of its writes (verified: the row written before the `throw` is there). After the usual handler, `XACT_ABORT ON` and a failed conversion the whole transaction is gone, with the arranged data (verified). PostgreSQL rolls back what the failed statement wrote (verified).
+4. **A table of cases: the act as data.** All the errors of a procedure in one file:
+   ```sql
+   insert into dbo.Customers (CustomerId) values (1);
+
+   select expect, act, message from (values
+       ('error',   'exec dbo.AddOrder @CustomerId = 1,  @Id = -1', 'Id must be positive.'),
+       ('error',   'exec dbo.AddOrder @CustomerId = 99, @Id = 1',  'Customer not found.'),
+       ('success', 'exec dbo.AddOrder @CustomerId = 1,  @Id = 1',  null)
+   ) t (expect, act, message);
+   ```
+   - DbLive runs every `act` as a command of its own. It gets the error of every procedure of the table in Problem that way (verified). The `success` row shows that the procedure does not reject everything.
+   - Cost: SQL in string literals, and the arrange runs again for every case, because the rollback of a procedure removes it.
+5. **A test without the surrounding transaction, on a copy of the database.** No new syntax for the check: a plain `try`/`catch` with `if @@trancount > 0 rollback` in the `catch`. The code runs as it does in production, and what it wrote before the error can be checked.
+   - SQL Server (verified): the `catch` gets the error of every procedure of the table in Problem, and the arranged data stays. Without that `rollback` the test of the `XACT_ABORT ON` procedure still fails.
+   - Time on a tiny database (verified): the return to a database snapshot on SQL Server about 0.4 s, `create database ... template` on PostgreSQL about 0.1 s.
+   - Cost: such tests run one at a time, and do not suit `RunAllTestsAsync` on a database that is already deployed.
+6. **Coverage of errors** (not verified). DbLive collects the errors that the code raises (`throw`, `raise exception`) and the constraints of the database, and reports those that no test expected: `dbo.AddOrder: no test expects the error 50002`.
+
 ## Notes
 - 2026-11-03: moved from #96 (0096-24) to #99.
 - 2026-11-15, from 0096-76: a test whose transaction ended before the test did fails ("The transaction of the test ended before the test did ..."). On SQL Server the usual handler of a procedure, `begin catch if @@trancount > 0 rollback; throw; end catch`, ends the transaction of the test when the test catches the error, so the patterns here must not roll back the test transaction: the procedure rolls back to a savepoint of its own inside a transaction of its caller (`docs/llms-full.txt` §8.2, "Code that rolls back the transaction" in `docs/unit-testing/index.md`). Verified on SQL Server 2025 with this test of such a procedure, a `rows` assertion on the error message and on the arrange data (`SqlTestTransactionTests` in `DbLive.MSSQL.Tests`):
