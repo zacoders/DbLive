@@ -44,7 +44,7 @@
          FactAttribute takes the source file and line of the test (the attributes of DbLive.xunit.v3 pass them on).
          The test project DbLive.xunit.v3.Tests runs on the latest xunit.v3. A project on xunit.v3 2.x still restores, with
          the warning NU1608: this dependency is nearer in its graph than the exact version that xunit.v3.core pins
-         (tasks/0099-06-02-xunit-v3.md). -->
+         (tasks/done/0099-06-02-xunit-v3.md). On the .NET 8 SDK the restore fails with NU1107. -->
     <PackageVersion Include="xunit.v3.extensibility.core" Version="3.0.0" />
   </ItemGroup>
 </Project>
