@@ -35,7 +35,11 @@ select 10 as UserId, 'TestUser10' as Name;
 
 The **assert result set** is a result set whose first column is named `assert` (in any case). Its value chooses the assertion. Result sets returned **before** it are the actual results; result sets **after** it are the expected results. Statements that return no result set (`insert`, `set`, `declare`) are ignored.
 
-A misspelled column (`select asstert = 'rows'`) or a missing alias of a literal (`select 'rows'`) does not silently turn the assertion off: the test fails with a message that names the column. On PostgreSQL a cast or a function call without an alias is not caught: PostgreSQL names the column after the type or the function (`select 'rows'::text` returns a column `text`), and the test has no assertion. Neither is an `assert` column that is not the first one: `select count(*) as n, 'row-count=3' as assert` is not an assert result set, and the test passes. Always write `as assert`, in the first column.
+Every test needs an assert result set: it says what the test checks. A test without one fails, also an empty file, so a mistake does not silently turn the assertion off. When the column is misspelled (`select asstert = 'rows'`), has no alias (`select 'rows'`) or is not the first one (`select count(*) as n, 'row-count=3' as assert`), the message names it:
+
+```text
+The test has no assert result set. Add one, for example: select 'rows' as assert; a test that checks with throw: select 'no-error' as assert. A result set with the value 'rows' looks like an assert result set, but its first column is named 'asstert'. If it is the assert, name the column 'assert': select 'rows' as assert.
+```
 
 !!! warning "No `GO` in SQL Server test files"
     A test file is executed as a single batch, so `GO` is a syntax error there. `setup.test.sql`, migrations and code files may use `GO`.
@@ -52,18 +56,22 @@ A misspelled column (`select asstert = 'rows'`) or a missing alias of a literal 
 | `row-count=N` | There is exactly one actual result set, with exactly N rows. N is digits only: `row-count=-1` and `row-count=+3` are errors. |
 | `empty` | Shortcut for `row-count=0`. |
 | `single-row` | Shortcut for `row-count=1`. |
-| _(none)_ | The test passes if the script runs without an error. |
+| `no-error` | The script ran without an error. Result sets before the assert are ignored. Use it for [custom checks](#custom-checks), and for a test that only checks that a script runs. |
 
 Only one assert result set is allowed per test. Assert values are case-insensitive.
 
+Only `rows` and its variants compare the result sets after the assert. After any other assert a result set fails the test, because nothing would compare it: `The assert 'has-rows' compares no rows, but a result set comes after it.` If the assert stands before the act, the message says to move it.
+
 ### Custom checks
 
-Without an assert result set, raise an error to fail the test:
+Raise an error to fail the test, and end it with the assert `no-error`:
 
 ```sql
 -- SQL Server
 declare @cnt int = (select count(*) from dbo.Users where Name = 'Admin');
 if @cnt != 1 throw 50000, 'Expected one admin user.', 0;
+
+select assert = 'no-error';
 ```
 
 ```sql
@@ -74,7 +82,11 @@ begin
         raise exception 'Expected one admin user.';
     end if;
 end $$;
+
+select 'no-error' as assert;
 ```
+
+`no-error` checks nothing by itself. A test that catches an expected error must raise one of its own when that error did not come.
 
 ### Rows in any order
 

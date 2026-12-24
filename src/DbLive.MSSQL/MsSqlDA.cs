@@ -547,7 +547,8 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// the reader is closed when it returns: the connection takes no other command while a reader is open.
 	private static async Task<List<SqlResult>> QueryMultipleAsync(SqlConnection cnn, string sqlStatement, TimeSpan timeout)
 	{
-		// SqlCommand fails on an empty text, as in ExecuteBatchesAsync: a test of white space returns no result sets, as on PostgreSQL.
+		// SqlCommand fails on an empty text, as in ExecuteBatchesAsync: a test of white space returns no result sets, as on PostgreSQL,
+		// and fails because it has no assert.
 		if (string.IsNullOrWhiteSpace(sqlStatement))
 		{
 			return [];

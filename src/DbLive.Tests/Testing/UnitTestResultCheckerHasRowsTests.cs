@@ -19,14 +19,8 @@ public class UnitTestResultCheckerHasRowsTests
 			resultRows: [new SqlRow("has-rows")]
 		);
 
-		SqlResult expectedResult = new(
-			sqlColumns: [new SqlColumn("SomeOtherColumn", "nvarchar(30)")],
-			resultRows: [new SqlRow("some different value")]
-		);
-
-
 		// Act
-		ValidationResult validationResult = checker.ValidateTestResult([mainResult, assertMark, expectedResult]);
+		ValidationResult validationResult = checker.ValidateTestResult([mainResult, assertMark]);
 
 		// Assert
 		Assert.True(validationResult.IsValid);
@@ -49,16 +43,12 @@ public class UnitTestResultCheckerHasRowsTests
 			resultRows: [new SqlRow("has-rows")]
 		);
 
-		SqlResult expectedResult = new(
-			sqlColumns: [new SqlColumn("SomeOtherColumn", "nvarchar(30)")],
-			resultRows: [new SqlRow("some string value")]
-		);
-
 		// Act
-		ValidationResult validationResult = checker.ValidateTestResult([actualResult, assertMark, expectedResult]);
+		ValidationResult validationResult = checker.ValidateTestResult([actualResult, assertMark]);
 
 		// Assert
 		Assert.False(validationResult.IsValid);
+		Assert.Equal("Expected any rows, but empty result set received.", validationResult.Output);
 	}
 
 
@@ -73,16 +63,12 @@ public class UnitTestResultCheckerHasRowsTests
 			resultRows: [new SqlRow("has-rows")]
 		);
 
-		SqlResult expectedResult = new(
-			sqlColumns: [new SqlColumn("SomeOtherColumn", "nvarchar(30)")],
-			resultRows: [new SqlRow("some string value")]
-		);
-
 		// Act
-		ValidationResult validationResult = checker.ValidateTestResult([assertMark, expectedResult]);
+		ValidationResult validationResult = checker.ValidateTestResult([assertMark]);
 
 		// Assert
 		Assert.False(validationResult.IsValid);
+		Assert.Equal("Expected any rows, but empty result set received.", validationResult.Output);
 	}
 
 }

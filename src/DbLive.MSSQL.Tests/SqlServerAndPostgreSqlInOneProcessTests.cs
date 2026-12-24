@@ -24,7 +24,7 @@ public class SqlServerAndPostgreSqlInOneProcessTests(SqlServerIntegrationFixture
 		using TempProject msSqlProject = new TempProject()
 			.AddFile("Migrations/001.migration.sql", "create table dbo.t1 ( id int not null );")
 			.AddFile("Code/dbo/v1.sql", "create or alter view dbo.v1 as select 1 as x;")
-			.AddFile("Tests/t1.sql", "select 1 as x;")
+			.AddFile("Tests/t1.sql", "select 1 as x; select 'no-error' as assert;")
 			.AddFile("AfterDeploy/a.sql", "select 1 as x;");
 
 		DbLiveBuilder msSql = CreateBuilder(msSqlProject);
@@ -38,7 +38,7 @@ public class SqlServerAndPostgreSqlInOneProcessTests(SqlServerIntegrationFixture
 		using TempProject pgProject = new TempProject()
 			.AddFile("Migrations/001.migration.sql", "create table t1 ( id int not null );")
 			.AddFile("Code/v1.sql", "create or replace view v1 as select 1 as x;")
-			.AddFile("Tests/t1.sql", "select 1 as x;")
+			.AddFile("Tests/t1.sql", "select 1 as x; select 'no-error' as assert;")
 			.AddFile("AfterDeploy/a.sql", "select 1 as x;");
 
 		DbLiveBuilder pg = new DbLiveBuilder()

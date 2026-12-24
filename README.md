@@ -215,7 +215,7 @@ select 10 as UserId, 'TestUser10' as Name
 
 ### Supported assertions
 
-Assertions are defined by returning a result set with a column named `assert`.
+Assertions are defined by returning a result set whose first column is named `assert`. Every test needs one: a test without it fails.
 
 | Assert | Description |
 |--------|-------------|
@@ -227,7 +227,7 @@ Assertions are defined by returning a result set with a column named `assert`.
 | `row-count=N` | Pass if exactly N rows are returned. |
 | `single-row` | Shortcut for `row-count=1`. |
 | `empty` | Shortcut for `row-count=0`. |
-| _(no assert)_ | Pass if script completes without error (you can use `THROW` for custom checks). |
+| `no-error` | Pass if the script completes without an error (you can use `THROW` for custom checks). |
 
 Examples:
 
@@ -260,6 +260,8 @@ declare @cnt int = (
 )
 
 if @cnt != 1 throw 50000, 'Expected one admin user.', 0
+
+select assert = 'no-error'
 ```
 
 ### Shared test data with `setup.test.sql`

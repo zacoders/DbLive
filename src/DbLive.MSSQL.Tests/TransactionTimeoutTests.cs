@@ -85,7 +85,7 @@ public class TransactionTimeoutTests(SqlServerIntegrationFixture fixture, ITestO
 		using TempProject project = new TempProject()
 			.AddFile("settings.json", """{ "UnitTestItemTimeout": "00:00:03" }""")
 			.AddFile("Tests/Slow/setup.test.sql", "waitfor delay '00:00:02';")
-			.AddFile("Tests/Slow/slow.sql", "waitfor delay '00:00:02';");
+			.AddFile("Tests/Slow/slow.sql", "waitfor delay '00:00:02'; select assert = 'no-error';");
 
 		DbLiveBuilder builder = CreateBuilder(project);
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);

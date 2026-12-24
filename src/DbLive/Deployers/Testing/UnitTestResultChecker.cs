@@ -9,11 +9,6 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 	{
 		TestRunSqlResults testRunResults = GetTestRunResults(multiResult);
 
-		if (testRunResults.AssertInfo.AssertType == AssertType.None)
-		{
-			return new ValidationResult { IsValid = true };
-		}
-
 		if (testRunResults.AssertInfo.AssertType
 			is AssertType.Rows or AssertType.RowsWithSchema or AssertType.RowsUnordered or AssertType.RowsWithSchemaUnordered)
 		{
@@ -23,6 +18,15 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 				columnTypesCheck: testRunResults.AssertInfo.AssertType is AssertType.RowsWithSchema or AssertType.RowsWithSchemaUnordered,
 				anyRowOrder: testRunResults.AssertInfo.AssertType is AssertType.RowsUnordered or AssertType.RowsWithSchemaUnordered
 			);
+		}
+
+		// the asserts below compare no rows.
+		ThrowIfResultSetAfterAssert(testRunResults);
+
+		if (testRunResults.AssertInfo.AssertType == AssertType.NoError)
+		{
+			// the script ran without an error, or its result sets would not be here.
+			return new ValidationResult { IsValid = true };
 		}
 
 
@@ -92,13 +96,7 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 
 		if (!assertResultIndex.HasValue)
 		{
-			ThrowIfLooksLikeMisnamedAssert(multiResult);
-
-			return new TestRunSqlResults
-			{
-				AssertInfo = new AssertInfo { AssertType = AssertType.None },
-				ActualResults = multiResult
-			};
+			throw new InvalidAssertException(NoAssertMessage(multiResult));
 		}
 
 		SqlResult expectedResult = multiResult[assertResultIndex.Value];
@@ -111,6 +109,7 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 		TestRunSqlResults testRunResults = new()
 		{
 			AssertInfo = assertTypeStr.ToAssertInfo(),
+			AssertValue = assertTypeStr,
 			ActualResults = multiResult.Take(assertResultIndex.Value).ToList(),
 			ExpectedResults = multiResult.Skip(assertResultIndex.Value + 1).ToList()
 		};
@@ -129,15 +128,54 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 		return index < 0 ? null : index;
 	}
 
-	private static bool IsAssertResult(SqlResult result) =>
-		result.Columns.Count > 0
-		&& result.Columns[0].ColumnName.Equals("assert", StringComparison.OrdinalIgnoreCase);
+	private static bool IsAssertResult(SqlResult result) => result.Columns.Count > 0 && IsAssertColumn(result.Columns[0]);
+
+	private static bool IsAssertColumn(SqlColumn column) => column.ColumnName.Equals("assert", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>
-	/// Catches a typo in the assert column name (`asstert`) or a missing alias (`select 'rows'`).
-	/// Without this check such a test has no assertion and passes silently.
+	/// A result set after an assert that compares no rows would be ignored: expected rows that nobody compares, or the act of a test whose
+	/// assert stands before it.
 	/// </summary>
-	private static void ThrowIfLooksLikeMisnamedAssert(List<SqlResult> multiResult)
+	private static void ThrowIfResultSetAfterAssert(TestRunSqlResults testRunResults)
+	{
+		if (testRunResults.ExpectedResults.Count == 0) return;
+
+		throw new InvalidAssertException(testRunResults.ActualResults.Count == 0
+			? $"No result set comes before the assert '{testRunResults.AssertValue}', but one comes after it. Put the assert after the act."
+			: $"The assert '{testRunResults.AssertValue}' compares no rows, but a result set comes after it. "
+				+ "To compare rows use select 'rows' as assert, or remove the result set."
+		);
+	}
+
+	private static string NoAssertMessage(List<SqlResult> multiResult)
+	{
+		const string message = "The test has no assert result set. Add one, for example: select 'rows' as assert; "
+			+ "a test that checks with throw: select 'no-error' as assert.";
+
+		string? hint = MisplacedAssertHint(multiResult) ?? MisnamedAssertHint(multiResult);
+		return hint is null ? message : $"{message} {hint}";
+	}
+
+	/// <summary>A column `assert` that is not the first one: `select 5 as n, 'row-count=3' as assert`.</summary>
+	private static string? MisplacedAssertHint(List<SqlResult> multiResult)
+	{
+		foreach (SqlResult result in multiResult)
+		{
+			int index = result.Columns.FindIndex(IsAssertColumn);
+			if (index < 0) continue;
+
+			return $"A result set has a column '{result.Columns[index].ColumnName}', but it is column {index + 1}. "
+				+ "It must be the first column of its result set.";
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// A first column with an assert value under another name: a typo (`asstert`), another alias, or none (`select 'rows'`). PostgreSQL
+	/// names a column without an alias after its type or function (`select 'rows'::text` returns `text`), so any name counts. The act can
+	/// return such a value too, a status `empty` for example, so the hint is not certain.
+	/// </summary>
+	private static string? MisnamedAssertHint(List<SqlResult> multiResult)
 	{
 		foreach (SqlResult result in multiResult)
 		{
@@ -146,36 +184,11 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 
 			string columnName = result.Columns[0].ColumnName;
 			bool unnamed = columnName is "" or "?column?"; // SQL Server and PostgreSQL names of an unnamed column
-			if (!unnamed && EditDistance(columnName.ToLowerInvariant(), "assert") > 2) continue;
-
 			string columnDescription = unnamed ? "has no name" : $"is named '{columnName}'";
-			throw new InvalidAssertException(
-				$"A result set with the value '{value}' looks like an assert result set, but its first column {columnDescription} "
-				+ $"instead of 'assert', so the test has no assertion. Rename the column, for example: select '{value}' as assert."
-			);
+			return $"A result set with the value '{value}' looks like an assert result set, but its first column {columnDescription}. "
+				+ $"If it is the assert, name the column 'assert': select '{value}' as assert.";
 		}
-	}
-
-	private static int EditDistance(string a, string b)
-	{
-		int[] previous = Enumerable.Range(0, b.Length + 1).ToArray();
-		int[] current = new int[b.Length + 1];
-
-		for (int i = 1; i <= a.Length; i++)
-		{
-			current[0] = i;
-			for (int j = 1; j <= b.Length; j++)
-			{
-				int substitutionCost = a[i - 1] == b[j - 1] ? 0 : 1;
-				current[j] = Math.Min(
-					Math.Min(previous[j] + 1, current[j - 1] + 1),
-					previous[j - 1] + substitutionCost
-				);
-			}
-			(previous, current) = (current, previous);
-		}
-
-		return previous[b.Length];
+		return null;
 	}
 
 	private ValidationResult CompareResultSets(List<SqlResult> expectedResults, List<SqlResult> actualResults, bool columnTypesCheck, bool anyRowOrder)

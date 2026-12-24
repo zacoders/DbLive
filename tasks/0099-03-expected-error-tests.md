@@ -65,7 +65,7 @@ Why the error is required: a wrong name of the procedure raises an error after t
 - Result sets that the act returns before its error are ignored.
 - Only an error of the server counts (`SqlException`, `PostgresException`). A timeout or a broken connection fails the test.
 - `expect` and `assert` in one test: the test fails with a message that says so. Seen only when both result sets arrive: an `assert` after an act that raised its error never runs, so the docs say it too.
-- A misspelled `expect` column, or none (`select 'error'`): the typo guard of `assert` covers it too, or a test whose act raises no error passes without a check. `'error' as assert` names `expect` in its message.
+- A misspelled `expect` column, or none (`select 'error'`): the test then has neither `expect` nor `assert`, so it fails when its act raises no error (0099-12). The hint in its message covers `expect` too. `'error' as assert` names `expect` in its message.
 - `expect` in `setup.test.sql` does nothing: its result sets are ignored.
 - SQL Server, a test that catches an error which dooms the transaction (any run-time error with `XACT_ABORT ON`, a failed conversion) fails with a message of DbLive instead of `Uncommittable transaction is detected ...` (maintainer, 2026-12-24). It names the cause and what to write, and keeps the errors of the server after it: `The test, its setup.test.sql or the code they call caught an error after which SQL Server allows only a rollback of the whole transaction: any run-time error with XACT_ABORT ON, or a failed conversion. Do not catch it in the test, state it before the act: select 'error' as expect, 'a part of its text' as message;`
   - How to tell: 3998 is among `SqlException.Errors`. It is there whenever the error was caught, alone or after 3930 (a write after the `catch`), and it is not there when nobody caught the error (Notes).
@@ -83,7 +83,7 @@ Open questions:
 ## Where
 - `src/DbLive.MSSQL/MsSqlDA.cs`, `src/DbLive.PostgreSQL/PostgreSqlDA.cs`: `QueryMultipleAsync` loses the result sets it read before an error. They have to reach the runner together with the error.
 - `src/DbLive/Deployers/Testing/UnitTestItemRunner.cs`: after the expected error it must not check `IsTransactionUsableAsync`: the transaction may be gone (SQL Server) or is aborted (PostgreSQL), and the scope rolls it back.
-- `src/DbLive/Deployers/Testing/UnitTestResultChecker.cs`: the `expect` result set, the typo guard.
+- `src/DbLive/Deployers/Testing/UnitTestResultChecker.cs`: the `expect` result set, the hint in the message of a test without an assert.
 - `src/DbLive.MSSQL/MsSqlDA.cs` tells the runner about 3998 (`SqlException` is known only there), `UnitTestItemRunner.cs` has the message, next to `TransactionEndedMessage`.
 
 The text to compare: on PostgreSQL `PostgresException.MessageText`, because `Message` starts with the SQLSTATE (`P0001: id must be positive`); on SQL Server the first of `SqlException.Errors`, because `Message` joins all of them.
@@ -97,8 +97,8 @@ The text to compare: on PostgreSQL `PostgresException.MessageText`, because `Mes
 - [ ] SQL Server: the message of a doomed transaction, with integration tests of the five cases in Notes (2026-12-24)
 - [ ] Unit tests; integration tests on both engines: every procedure of the table above, an error in the arrange, no error, another error, a typo in the name of the procedure, result sets before the error, a constraint violation by the name of the constraint (`CHECK`, foreign key, primary key, unique constraint, unique index), an empty `message`; the line to paste: the pasted line makes the test pass, also for every constraint violation above and a text with a quote, and a wrong name or parameter gets no line
 - [ ] Demo tests on both engines (`src/Demo/DemoMSSQL`, `src/Demo/Demo.PostgreSQL.Chinook`), one of them of "raised the error and wrote nothing"
-- [ ] `src/Demo/DemoMSSQL/Scripts/Tests/Common/unique-user-name.test.sql` checks nothing when the insert succeeds: `@ErrorMessage` stays `NULL`, and `if NULL not like ...` does not run the `throw` (from the code, not run). Rewrite it with `expect`.
-- [ ] The template tests `user-name-is-required.sql` (SQL Server and PostgreSQL): `expect` with the name of the constraint as `message` instead of the `try`/`catch` and the `do` block
+- [ ] `src/Demo/DemoMSSQL/Scripts/Tests/Common/unique-user-name.test.sql`: rewrite it with `expect`. It checked nothing when the insert succeeded; 0099-12 corrected its `try`/`catch` pattern.
+- [ ] The template tests `user-name-is-required.sql` (SQL Server and PostgreSQL): `expect` with the name of the constraint as `message` instead of the `try`/`catch`, the `do` block and `no-error`
 - [ ] A test with `expect` needs no `assert`: the check of `0099-12-mandatory-assert.md` accepts it, and the message of a test without an assert names `expect` too
 
 ## Docs to update

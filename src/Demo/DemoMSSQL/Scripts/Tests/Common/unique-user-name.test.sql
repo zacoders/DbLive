@@ -18,5 +18,7 @@ begin catch
 end catch
 
 -- Assert
-if @ErrorMessage not like '%IDX_Users_Name%'
+if @ErrorMessage is null or @ErrorMessage not like '%IDX_Users_Name%'
 	throw 50001, 'Unique index violation is expected.', 0;
+
+select assert = 'no-error'

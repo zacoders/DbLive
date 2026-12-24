@@ -12,3 +12,5 @@ declare @cnt int = (
 -- Assert
 -- using throw to indicate test failure
 if @cnt != 1 throw 50000, 'Expected one admin user.', 0
+
+select assert = 'no-error'

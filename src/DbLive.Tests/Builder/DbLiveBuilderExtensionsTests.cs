@@ -17,7 +17,7 @@ public class DbLiveBuilderExtensionsTests
 
 		TestItem test = Assert.Single(tests);
 		Assert.Equal("Tests/example.sql", test.FileData.RelativePath);
-		Assert.Equal("select 1 as x;", test.FileData.Content);
+		Assert.Equal("select 'no-error' as assert;", test.FileData.Content);
 	}
 
 	[Fact]

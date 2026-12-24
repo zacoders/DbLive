@@ -54,7 +54,7 @@ public class TransactionTimeoutTests(PostgreSqlFixture fixture, ITestOutputHelpe
 		using TempProject project = new TempProject()
 			.AddFile("settings.json", """{ "UnitTestItemTimeout": "00:00:03" }""")
 			.AddFile("Tests/Slow/setup.test.sql", "do $$ begin perform pg_sleep(2); end $$;")
-			.AddFile("Tests/Slow/slow.sql", "do $$ begin perform pg_sleep(2); end $$;");
+			.AddFile("Tests/Slow/slow.sql", "do $$ begin perform pg_sleep(2); end $$; select 'no-error' as assert;");
 
 		DbLiveBuilder builder = CreateBuilder(project);
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);

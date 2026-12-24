@@ -13,7 +13,8 @@ internal static class AssertTypeExtensions
 		{AssertType.HasRows, "has-rows" },
 		{AssertType.RowCount, "row-count" },
 		{AssertType.Empty, "empty" },
-		{AssertType.SingleRow, "single-row" }
+		{AssertType.SingleRow, "single-row" },
+		{AssertType.NoError, "no-error" }
 	};
 
 	static Dictionary<string, AssertType> reverseAssertTypesMap =

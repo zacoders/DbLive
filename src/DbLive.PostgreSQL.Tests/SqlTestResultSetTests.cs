@@ -233,13 +233,13 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 	}
 
 	/// <summary>
-	/// A test without an assert result set passes when it runs without an error, also an empty one, as on SQL Server (0096-171).
+	/// An empty test has no assert, so it fails with the message that says so (0099-12), as on SQL Server.
 	/// </summary>
 	[Theory]
 	[InlineData("")]
 	[InlineData("﻿")]
 	[InlineData("\r\n")]
-	public async Task Empty_test_passes(string content)
+	public async Task Empty_test_fails(string content)
 	{
 		using TempProject project = new TempProject()
 			.AddFile("Tests/empty.sql", content);
@@ -248,7 +248,68 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
 
 		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/empty.sql");
-		Assert.True(result.IsSuccess, result.ErrorMessage);
+		Assert.False(result.IsSuccess);
+		Assert.StartsWith("The test has no assert result set.", result.ErrorMessage);
+	}
+
+	/// <summary>
+	/// Every test states its check (0099-12): a test that lost its assert fails, also when the script ends before it, and
+	/// <c>no-error</c> is the assert of a test that checks with an error of its own.
+	/// </summary>
+	[Fact]
+	public async Task Test_without_an_assert_fails_and_no_error_checks_for_an_error()
+	{
+		Dictionary<string, string> tests = new()
+		{
+			["Tests/no-assert.sql"] = "select 1 as id;",
+			["Tests/not-first.sql"] = "select 1 as id; select 5 as n, 'row-count=3' as assert;",
+			["Tests/no-alias.sql"] = "select 1 as id; select 'rows'::text; select 2 as id;",
+			["Tests/no-error.sql"] = "select 1 as id; do $$ begin if false then raise exception 'boom'; end if; end $$; select 'no-error' as assert;",
+			["Tests/no-error-throw.sql"] = "do $$ begin raise exception 'boom'; end $$; select 'no-error' as assert;",
+			["Tests/has-rows-expected.sql"] = "select 1 as id; select 'has-rows' as assert; select 2 as id;",
+			["Tests/before-act.sql"] = "select 'has-rows' as assert; select 1 as id;",
+		};
+
+		using TempProject project = new();
+		foreach ((string path, string sql) in tests)
+		{
+			_ = project.AddFile(path, sql);
+		}
+
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		Dictionary<string, string?> errors = [];
+		foreach (string path in tests.Keys)
+		{
+			errors[path] = (await tester.RunTestAsync(Output.WriteLine, path)).ErrorMessage;
+		}
+
+		const string noAssert = "The test has no assert result set. Add one, for example: select 'rows' as assert; "
+			+ "a test that checks with throw: select 'no-error' as assert.";
+
+		Assert.Null(errors["Tests/no-error.sql"]);
+		Assert.Contains("boom", errors["Tests/no-error-throw.sql"]);
+		Assert.Equal(noAssert, errors["Tests/no-assert.sql"]);
+		Assert.Equal(
+			$"{noAssert} A result set has a column 'assert', but it is column 2. It must be the first column of its result set.",
+			errors["Tests/not-first.sql"]
+		);
+		Assert.Equal(
+			$"{noAssert} A result set with the value 'rows' looks like an assert result set, but its first column is named 'text'. "
+			+ "If it is the assert, name the column 'assert': select 'rows' as assert.",
+			errors["Tests/no-alias.sql"]
+		);
+		Assert.Equal(
+			"The assert 'has-rows' compares no rows, but a result set comes after it. "
+			+ "To compare rows use select 'rows' as assert, or remove the result set.",
+			errors["Tests/has-rows-expected.sql"]
+		);
+		Assert.Equal(
+			"No result set comes before the assert 'has-rows', but one comes after it. Put the assert after the act.",
+			errors["Tests/before-act.sql"]
+		);
 	}
 
 	/// <summary>

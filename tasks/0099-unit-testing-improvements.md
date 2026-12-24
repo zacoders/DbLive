@@ -23,7 +23,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [ ] `0099-09-actual-rows-in-failed-tests.md`: a failed test shows the actual rows when their number is wrong
 - [ ] `0099-10-connection-string-of-test-database.md`: C# tests connect to the test database
 - [ ] `0099-11-testing-recipes-missing-in-docs.md`: several result sets in one test, a test for every code object, running one test
-- [ ] `0099-12-mandatory-assert.md`: a test without an assert fails, the assert value `no-error`
+- [x] `0099-12-mandatory-assert.md`: a test without an assert fails, the assert value `no-error`
 
 Proposed order (2026-12-24): 0099-12, 0099-03, 0099-09. They are small, and every project needs them.
 

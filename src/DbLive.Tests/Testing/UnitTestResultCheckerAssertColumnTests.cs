@@ -3,6 +3,10 @@ namespace DbLive.Tests.Testing;
 
 public class UnitTestResultCheckerAssertColumnTests
 {
+	private const string NoAssertMessage =
+		"The test has no assert result set. Add one, for example: select 'rows' as assert; "
+		+ "a test that checks with throw: select 'no-error' as assert.";
+
 	private static readonly SqlResult ThreeRows = new(
 		sqlColumns: [new SqlColumn("Id", "int")],
 		resultRows: [new SqlRow(1), new SqlRow(2), new SqlRow(3)]
@@ -56,7 +60,10 @@ public class UnitTestResultCheckerAssertColumnTests
 	[InlineData("Assret", "has-rows", "is named 'Assret'")]
 	[InlineData("", "row-count=3", "has no name")]
 	[InlineData("?column?", "rows", "has no name")]
-	public void MisnamedAssertColumn_Throws(string columnName, string assertValue, string expectedColumnDescription)
+	// PostgreSQL names a cast without an alias after its type: select 'rows'::text
+	[InlineData("text", "rows", "is named 'text'")]
+	[InlineData("result", "no-error", "is named 'result'")]
+	public void MisnamedAssertColumn_Throws_With_A_Hint(string columnName, string assertValue, string expectedColumnDescription)
 	{
 		// Arrange
 		UnitTestResultChecker checker = new();
@@ -71,31 +78,135 @@ public class UnitTestResultCheckerAssertColumnTests
 
 		// Assert
 		Assert.Equal(
-			$"A result set with the value '{assertValue}' looks like an assert result set, but its first column {expectedColumnDescription} "
-			+ $"instead of 'assert', so the test has no assertion. Rename the column, for example: select '{assertValue}' as assert.",
+			$"{NoAssertMessage} "
+			+ $"A result set with the value '{assertValue}' looks like an assert result set, but its first column {expectedColumnDescription}. "
+			+ $"If it is the assert, name the column 'assert': select '{assertValue}' as assert.",
 			ex.Message
 		);
 	}
 
+	[Fact]
+	public void AssertColumn_NotTheFirst_Throws_With_A_Hint()
+	{
+		// Arrange
+		UnitTestResultChecker checker = new();
+
+		SqlResult misplacedAssertMark = new(
+			sqlColumns: [new SqlColumn("n", "int"), new SqlColumn("Assert", "...")],
+			resultRows: [new SqlRow(5, "row-count=3")]
+		);
+
+		// Act
+		InvalidAssertException ex = Assert.Throws<InvalidAssertException>(() => checker.ValidateTestResult([ThreeRows, misplacedAssertMark]));
+
+		// Assert
+		Assert.Equal(
+			$"{NoAssertMessage} A result set has a column 'Assert', but it is column 2. It must be the first column of its result set.",
+			ex.Message
+		);
+	}
+
+	[Fact]
+	public void NoResultSets_Throws()
+	{
+		// Arrange
+		UnitTestResultChecker checker = new();
+
+		// Act
+		InvalidAssertException ex = Assert.Throws<InvalidAssertException>(() => checker.ValidateTestResult([]));
+
+		// Assert
+		Assert.Equal(NoAssertMessage, ex.Message);
+	}
+
 	[Theory]
 	[InlineData("asstert", "some value")]
-	[InlineData("Status", "empty")]
-	[InlineData("Name", "rows")]
-	public void NoAssertColumn_NotLikeAssert_Valid(string columnName, string value)
+	[InlineData("Status", "Pending")]
+	[InlineData("Name", null)]
+	public void NoAssertColumn_NotLikeAssert_Throws(string columnName, string? value)
 	{
 		// Arrange
 		UnitTestResultChecker checker = new();
 
 		SqlResult result = new(
 			sqlColumns: [new SqlColumn(columnName, "nvarchar(20)")],
-			resultRows: [new SqlRow(value)]
+			resultRows: [new SqlRow([value!])]
 		);
 
 		// Act
-		ValidationResult validationResult = checker.ValidateTestResult([ThreeRows, result]);
+		InvalidAssertException ex = Assert.Throws<InvalidAssertException>(() => checker.ValidateTestResult([ThreeRows, result]));
 
 		// Assert
-		Assert.True(validationResult.IsValid);
+		Assert.Equal(NoAssertMessage, ex.Message);
+	}
+
+	[Theory]
+	[InlineData("no-error")]
+	[InlineData("has-rows")]
+	[InlineData("row-count=3")]
+	[InlineData("empty")]
+	[InlineData("Single-Row")]
+	public void ResultSetAfterAnAssertThatComparesNoRows_Throws(string assertValue)
+	{
+		// Arrange
+		UnitTestResultChecker checker = new();
+
+		SqlResult assertMark = new(
+			sqlColumns: [new SqlColumn("assert", "...")],
+			resultRows: [new SqlRow(assertValue)]
+		);
+
+		// Act
+		InvalidAssertException ex = Assert.Throws<InvalidAssertException>(() => checker.ValidateTestResult([ThreeRows, assertMark, ThreeRows]));
+
+		// Assert: the assert as the test wrote it, single-row not as a row count.
+		Assert.Equal(
+			$"The assert '{assertValue}' compares no rows, but a result set comes after it. "
+			+ "To compare rows use select 'rows' as assert, or remove the result set.",
+			ex.Message
+		);
+	}
+
+	[Theory]
+	[InlineData("no-error")]
+	[InlineData("has-rows")]
+	[InlineData("row-count=3")]
+	[InlineData("empty")]
+	[InlineData("single-row")]
+	public void AssertThatComparesNoRows_BeforeTheAct_Throws(string assertValue)
+	{
+		// Arrange
+		UnitTestResultChecker checker = new();
+
+		SqlResult assertMark = new(
+			sqlColumns: [new SqlColumn("assert", "...")],
+			resultRows: [new SqlRow(assertValue)]
+		);
+
+		// Act
+		InvalidAssertException ex = Assert.Throws<InvalidAssertException>(() => checker.ValidateTestResult([assertMark, ThreeRows]));
+
+		// Assert
+		Assert.Equal(
+			$"No result set comes before the assert '{assertValue}', but one comes after it. Put the assert after the act.",
+			ex.Message
+		);
+	}
+
+	[Fact]
+	public void NoError_Valid()
+	{
+		// Arrange
+		UnitTestResultChecker checker = new();
+
+		SqlResult assertMark = new(
+			sqlColumns: [new SqlColumn("assert", "...")],
+			resultRows: [new SqlRow("no-error")]
+		);
+
+		// Act, Assert: the result sets before it are ignored, also when there are none.
+		Assert.True(checker.ValidateTestResult([assertMark]).IsValid);
+		Assert.True(checker.ValidateTestResult([ThreeRows, ThreeRows, assertMark]).IsValid);
 	}
 
 	[Fact]
@@ -154,6 +265,6 @@ public class UnitTestResultCheckerAssertColumnTests
 		InvalidAssertException ex = Assert.Throws<InvalidAssertException>(() => checker.ValidateTestResult([ThreeRows, assertMark]));
 
 		// Assert: row-count only with its number.
-		Assert.Equal("Unknown assert type row-cnt. Supported values: rows, rows-with-schema, rows-unordered, rows-with-schema-unordered, has-rows, row-count=N, empty, single-row", ex.Message);
+		Assert.Equal("Unknown assert type row-cnt. Supported values: rows, rows-with-schema, rows-unordered, rows-with-schema-unordered, has-rows, row-count=N, empty, single-row, no-error", ex.Message);
 	}
 }
