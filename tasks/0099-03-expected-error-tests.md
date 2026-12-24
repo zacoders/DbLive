@@ -77,7 +77,7 @@ Limits:
 - "Raised the error and wrote nothing" cannot be checked with `expect`. Such a test keeps a `try`/`catch` pattern, with the limits of the table above.
 
 Open questions:
-- [x] A test whose act returns a first column named `expect` fails after the upgrade, until the column gets another alias. Is it `breaking: true`, or too rare? `breaking: true` (maintainer, 2026-12-24): #99 goes into 3.0.0 ("Mandatory assert" in `0099-unit-testing-improvements.md`). The release note says to give the column another alias.
+- [x] A test whose act returns a first column named `expect` fails after the upgrade, until the column gets another alias. Is it `breaking: true`, or too rare? `breaking: true` (maintainer, 2026-12-24): #99 goes into 3.0.0 ("Release" in `0099-unit-testing-improvements.md`). The release note says to give the column another alias.
 - [x] The error of a doomed transaction (`Uncommittable transaction is detected ...`) does not say what to do. Give it a message of DbLive, as `TransactionEndedMessage` is, or only a row in the docs (§17)? A message of DbLive (maintainer, 2026-12-24), and the row in §17.
 
 ## Where
@@ -99,7 +99,7 @@ The text to compare: on PostgreSQL `PostgresException.MessageText`, because `Mes
 - [ ] Demo tests on both engines (`src/Demo/DemoMSSQL`, `src/Demo/Demo.PostgreSQL.Chinook`), one of them of "raised the error and wrote nothing"
 - [ ] `src/Demo/DemoMSSQL/Scripts/Tests/Common/unique-user-name.test.sql` checks nothing when the insert succeeds: `@ErrorMessage` stays `NULL`, and `if NULL not like ...` does not run the `throw` (from the code, not run). Rewrite it with `expect`.
 - [ ] The template tests `user-name-is-required.sql` (SQL Server and PostgreSQL): `expect` with the name of the constraint as `message` instead of the `try`/`catch` and the `do` block
-- [x] `0099-unit-testing-improvements.md`, "Mandatory assert": a test with `expect` needs no `assert` (2026-12-24)
+- [ ] A test with `expect` needs no `assert`: the check of `0099-12-mandatory-assert.md` accepts it, and the message of a test without an assert names `expect` too
 
 ## Docs to update
 - `docs/llms-full.txt` §0 rule 19 and §8.2 (a procedure that rolls back needs no savepoint for a test with `expect`), §8.3, §8.4, §17 (the new messages), §18.1 (template)
@@ -172,7 +172,7 @@ Only additional ideas for this task (2026-12-24), not part of Design, Plan or Do
   end catch
   ```
 - 2026-11-24: an `error` assert proposed, placed before the act (`select 'error' as assert, '...' as message`). Replaced by `expect` on 2026-12-24 (Decision).
-- 2026-11-24, decision of the maintainer: the assert becomes mandatory after 2.0.0 ("Mandatory assert" in `0099-unit-testing-improvements.md`). Then a pattern that checks with `throw` ends with the new assert value, or checks the error message with `rows` as the pattern above does.
+- 2026-11-24, decision of the maintainer: the assert becomes mandatory after 2.0.0 (`0099-12-mandatory-assert.md`). Then a pattern that checks with `throw` ends with the new assert value, or checks the error message with `rows` as the pattern above does.
 - 2026-11-26: a review of the docs by an agent that played a new user (chat with the maintainer) is for building the check into DbLive: documented patterns alone leave every test with their pitfalls. It put this task first among the tasks of #99 (Notes of `0099-unit-testing-improvements.md`). Input for the maintainer, not a decision.
 - 2026-12-24, verified with the drivers alone, the way the data access reads (SQL Server 2025 with SqlClient, PostgreSQL 18 with Npgsql, in a `TransactionScope`, `IMPLICIT_TRANSACTIONS ON` on SQL Server):
   - The result set before the act is read first, then `NextResult` raises the error of the act. The same for the usual handler, `XACT_ABORT ON`, a failed conversion, a constraint violation, and an act that returns rows before its error.

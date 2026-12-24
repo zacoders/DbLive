@@ -25,6 +25,6 @@ People evaluating DbLive compare it with "Flyway / DbUp / grate for migrations +
 
 ## Notes
 - 2026-11-08: moved from #96 (0096-21) to #99, decision of the maintainer: the page is mostly about tests, and its tSQLt rows follow 0099-01 and 0099-03.
-- 2026-11-24: the assert becomes mandatory after 2.0.0 ("Mandatory assert" in `0099-unit-testing-improvements.md`). If the page is published after that, the assertions row says that every test states its check; check in the tSQLt docs what tSQLt does with a test without an assertion.
+- 2026-11-24: the assert becomes mandatory after 2.0.0 (`0099-12-mandatory-assert.md`). If the page is published after that, the assertions row says that every test states its check; check in the tSQLt docs what tSQLt does with a test without an assertion.
 - 2026-12-23: the helpers of 0099-01 were rejected; the plan above now names the plain SQL that replaces them. State it as a difference, with its cost: a replaced procedure repeats the signature by hand.
 - 2026-12-24: 0099-02 added `rows-unordered`. Check in the tSQLt docs whether `AssertEqualsTable` ignores the order of the rows; if it does, it maps to `rows-unordered`, not to `rows`.

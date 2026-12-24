@@ -2,7 +2,6 @@
 type: feature
 priority: medium
 created: 2026-11-03
-breaking: true
 ---
 # Unit testing improvements
 
@@ -24,8 +23,9 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [ ] `0099-09-actual-rows-in-failed-tests.md`: a failed test shows the actual rows when their number is wrong
 - [ ] `0099-10-connection-string-of-test-database.md`: C# tests connect to the test database
 - [ ] `0099-11-testing-recipes-missing-in-docs.md`: several result sets in one test, a test for every code object, running one test
+- [ ] `0099-12-mandatory-assert.md`: a test without an assert fails, the assert value `no-error`
 
-Proposed order (2026-12-24): the mandatory assert, 0099-03, 0099-09. They are small, and every project needs them.
+Proposed order (2026-12-24): 0099-12, 0099-03, 0099-09. They are small, and every project needs them.
 
 Ideas about tests, not decided yet:
 - `tasks/ideas/migration-step-tests.md`: tests of a migration step on prepared data
@@ -33,55 +33,16 @@ Ideas about tests, not decided yet:
 
 `tasks/rejected/undo-test-data-round-trip.md` (data checks through undo) was rejected on 2026-11-06 with undo scripts (0096-46).
 
-## Mandatory assert
-Every test states its check: a test without an assert result set fails. A test that checks with `throw`, or only that its script runs, says so with an assert value of its own, `select 'no-error' as assert`. A test written wrong then fails at once with a clear message, instead of passing without a check.
-
-Decision of the maintainer, 2026-11-24: do it, in a release after 2.0.0, which has many changes already. This withdraws the rejection in `tasks/done/0096-11-demo-asstert-typo.md` (Notes, 2026-10-26), which may have been taken by accident.
-
-Decision of the maintainer, 2026-12-24: the value is `no-error`, and the change goes into 3.0.0, without a release that only warns first. The PR title starts with `BREAKING CHANGE:`. 2.1.0 was considered the same day, because there are few users, and dropped: `docs/versioning.md` promises that a minor version breaks nothing, and an agent that updates to 2.1.0 would look for the cause of the failed tests in its own code.
-
-3.0.0 takes everything of #99 that makes a passing test fail, so that no other major version follows soon:
-- a test without an assert fails;
-- a result set after `no-error`, `has-rows`, `row-count=N`, `empty` or `single-row` fails the test;
+## Release
+3.0.0 (maintainer, 2026-12-24). It takes everything of #99 that makes a passing test fail, so that no other major version follows soon:
+- a test without an assert fails (0099-12);
+- a result set after `no-error`, `has-rows`, `row-count=N`, `empty` or `single-row` fails the test (0099-12);
 - a first column named `expect` has a meaning of its own (0099-03).
 
-Today a test without an assert result set passes if its script runs without an error (`docs/llms-full.txt` §8.3), so any mistake that loses the assert result set leaves a test that checks nothing:
-- An assert column that the typo guard does not catch: on PostgreSQL a cast, a function call, `case` or `coalesce` without an alias (`select 'rows'::text` returns a column `text`). 0096-172 narrowed the docs and left the gap.
-- An empty test file, a placeholder for a test to write later: passes on both providers (0096-171).
-- The guard is a heuristic with a false positive: a test without an assert whose act returns an unnamed string column with a value such as `rows` fails. With a mandatory assert the guard is only a hint in the message of a test without an assert, and the false positive goes away.
-- Tests are written mostly by LLMs (Goal): one rule with a clear error is easier to follow than "an assert is optional, but a column that looks like one is an error".
-
-0096-11 rejected it because tests that check with `throw` and smoke tests return no assert by design, so each would need a dummy assert, and existing tests would break on upgrade. Since then:
-- The guard that 0096-11 chose instead has known gaps on PostgreSQL (0096-172), and an empty test passes (0096-171).
-- The assert of a `throw` test is not a dummy: it says that the test checks with `throw`, which a reader and the runner now have to guess.
-- The upgrade stays a cost, but a small one: the message of a failed test says what to add.
-
-Sketch:
-- A new assert value: the test passes when its script runs without an error. Result sets before it are ignored (a smoke test `select * from dbo.Orders`).
-- A result set after `no-error`, `has-rows`, `row-count=N`, `empty` or `single-row` fails the test (maintainer, 2026-12-24): it is an expected result set, and the author meant another assert. The four that exist ignore it today, so a test with `has-rows` and expected rows after it passes whatever the rows are. The message names the assert: `The assert 'has-rows' compares no rows, but a result set comes after it. To compare rows use select 'rows' as assert, or remove the result set.`
-- No assert result set: the test fails with `The test has no assert result set. Add one, for example: select 'rows' as assert; a test that checks with throw: select 'no-error' as assert.` When a result set looks like a misnamed assert, the message names its column, as the guard does now.
-- An empty test file fails with the same message.
-- `setup.test.sql` is not a test and needs no assert.
-- Every test without an assert fails after the upgrade, and the message says what to add: `select 'no-error' as assert` keeps such a test as it was. The release note describes the change from 2.0.0: a test without an assert and an empty test file fail instead of passing, and the typo guard is only a hint in that message.
-
-Open questions:
-- [x] Make the assert mandatory? Yes, after 2.0.0 (maintainer, 2026-11-24).
-- [x] The name of the value: `none`, `nothing`, `no-error`? `no-error` (maintainer, 2026-12-24): it says what the test checks and needs no docs to be understood.
-- [x] A result set after this value: fail the test (it looks like an expected result set written by mistake)? Yes (maintainer, 2026-12-24).
-- [x] The same for `has-rows`, `row-count=N`, `empty` and `single-row`? They ignore a result set after the assert today (from the code, `UnitTestResultChecker.ValidateTestResult`). Yes, in the same release (maintainer, 2026-12-24). No SQL test in the repository has one (checked with a search).
-- [x] It is breaking, so by the PR title rule (`BREAKING CHANGE:`, "Releases" in `Development.md`) the release that brings it is 3.0.0. Straight there, or first a 2.x release that only logs a warning for a test without an assert? Straight there (maintainer, 2026-12-24, the decision above).
-
-What it changes:
-- 0099-03 (expected errors): the `throw` patterns end with the new value, or check the message with `rows` as the verified pattern in its Notes does. A test with the `expect` result set of 0099-03 states its check with it and needs no `assert`.
-- 0099-05 (comparison page): the assertions row says that every test states its check; check what tSQLt does with a test without an assertion in its docs.
-- Tests without an assert in the repository: the template `Tests/user-name-is-required.sql` (SQL Server and PostgreSQL, its comment says "Without an assert, the test passes ..."), `src/Demo/DemoMSSQL` (`Code/root.test.sql`, `Tests/root.test.sql`, `Tests/Common/admin-must-exists.test.sql`, `Tests/Common/t.select-from-new-tables.sql`, `Tests/Common/unique-user-name.test.sql`), `src/DbLive.Tests/Scripts/Tests/example.sql`, integration tests such as `SqlTestResultSetTests.Empty_test_passes`.
-- Docs: `docs/llms-full.txt` §0 rule 8, §8.3 (no assert, typo guard), the template description; `docs/unit-testing/index.md` (Anatomy, "Without an assert result set, raise an error"); `README.md` (assertions table, the "_(no assert)_" row). A result set after an assert that compares no rows: `docs/llms-full.txt` §8.3 (the table of assert values), §17; `docs/unit-testing/index.md` ("Assertions").
+Every merge to `main` is a release, so 0099-12 and 0099-03 are merged with one PR, whose title starts with `BREAKING CHANGE:`.
 
 ## Done when
 - [ ] Every task above closed, or its decision not to do it recorded in its Notes
-- [x] Mandatory assert decided (maintainer, 2026-11-24: yes, after 2.0.0; 2026-12-24: `no-error`, in 3.0.0)
-- [ ] Mandatory assert implemented with unit tests, the tests and docs listed under "Mandatory assert" updated
-- [ ] A result set after `no-error`, `has-rows`, `row-count=N`, `empty` and `single-row` fails the test, with unit tests
 
 ## Notes
 - 2026-11-03: the testing tasks found during #96 (outside review of 2026-10-31) moved here: 0096-29 → 0099-01, 0096-23 → 0099-02, 0096-24 → 0099-03, 0096-28 → 0099-04.
