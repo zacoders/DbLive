@@ -75,6 +75,25 @@ internal interface IDbLiveDA
 		TimeSpan timeout
 	);
 
+	/// <summary>
+	/// Executes <c>setup.test.sql</c> in the transaction of its test, as <see cref="ExecuteNonQueryAsync"/> does. It also finds a COMMIT
+	/// of that transaction before an error of the script, as <see cref="ExecuteQueryMultipleAsync"/> does for the test: the error alone
+	/// would not say that the committed rows stay in the database, where other tests see them.
+	/// </summary>
+	/// <param name="sqlStatement">The content of the file; on SQL Server with <c>GO</c> batches.</param>
+	/// <param name="isolationLevel">The isolation level of the session when no ambient transaction runs; in one, the level of that transaction applies.</param>
+	/// <param name="timeout">The timeout of the whole file; <see cref="TimeSpan.Zero"/> is no limit.</param>
+	/// <exception cref="DbLiveSqlException"/>
+	/// <exception cref="DbLiveTransactionEndedException">The script ended the ambient transaction. With
+	/// <see cref="DbLiveTransactionEndedException.ScriptError"/> when it committed the transaction and then failed.</exception>
+	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open (SQL Server).</exception>
+	/// <exception cref="ExecutionTimeoutException">The script ran longer than <paramref name="timeout"/>.</exception>
+	Task ExecuteTestSetupAsync(
+		string sqlStatement,
+		TranIsolationLevel isolationLevel,
+		TimeSpan timeout
+	);
+
 	/// <param name="sqlStatement">The script; every result set it returns is an item of the result.</param>
 	/// <param name="isolationLevel">The isolation level of the session when no ambient transaction runs; in one, the level of that transaction applies.</param>
 	/// <param name="timeout">The timeout of the script; <see cref="TimeSpan.Zero"/> is no limit.</param>

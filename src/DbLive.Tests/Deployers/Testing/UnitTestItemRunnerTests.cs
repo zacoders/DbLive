@@ -84,7 +84,7 @@ public class UnitTestItemRunnerTests
 
 		Received.InOrder(() =>
 		{
-			mockSet.DbLiveDA.Received().ExecuteNonQueryAsync(
+			mockSet.DbLiveDA.Received().ExecuteTestSetupAsync(
 				Arg.Is(testItem.SetupFileData.Content),
 				TranIsolationLevel.Serializable,
 				TimeSpan.FromMinutes(1)
@@ -207,7 +207,7 @@ public class UnitTestItemRunnerTests
 		// one check after the test, for a transaction that ended without failing the setup file or the test.
 		Received.InOrder(() =>
 		{
-			mockSet.DbLiveDA.ExecuteNonQueryAsync(testItem.SetupFileData.Content, Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>());
+			mockSet.DbLiveDA.ExecuteTestSetupAsync(testItem.SetupFileData.Content, Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>());
 			mockSet.DbLiveDA.ExecuteQueryMultipleAsync(testItem.FileData.Content, Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>());
 			mockSet.DbLiveDA.IsTransactionUsableAsync();
 		});
@@ -230,7 +230,7 @@ public class UnitTestItemRunnerTests
 		DbLiveTransactionEndedException scriptError = new("for example ...");
 		if (inSetup)
 		{
-			mockSet.DbLiveDA.ExecuteNonQueryAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+			mockSet.DbLiveDA.ExecuteTestSetupAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
 				.Returns(Task.FromException(scriptError));
 		}
 		else
@@ -265,7 +265,7 @@ public class UnitTestItemRunnerTests
 		DbLiveTransactionLeftOpenException scriptError = new("it ran BEGIN without COMMIT", "DbLive rolled back ...");
 		if (inSetup)
 		{
-			mockSet.DbLiveDA.ExecuteNonQueryAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+			mockSet.DbLiveDA.ExecuteTestSetupAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
 				.Returns(Task.FromException(scriptError));
 		}
 		else
@@ -405,7 +405,7 @@ public class UnitTestItemRunnerTests
 	{
 		MockSet mockSet = CreateMockSet();
 		InvalidOperationException setupError = new("setup error");
-		mockSet.DbLiveDA.ExecuteNonQueryAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+		mockSet.DbLiveDA.ExecuteTestSetupAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
 			.Returns(Task.FromException(setupError));
 
 		UnitTestItemRunner runner = mockSet.CreateUsingMocks<UnitTestItemRunner>();
@@ -486,13 +486,24 @@ public class UnitTestItemRunnerTests
 		_ = mockSet.UnitTestResultChecker.DidNotReceive().ValidateTestResult(Arg.Any<List<SqlResult>>());
 	}
 
-	[Fact]
-	public async Task RunTest_CommittedBeforeTheError_Fails_WithoutLookingForAnExpectedError()
+	[Theory]
+	[InlineData(true, "Setup file error (Tests/setup.test.sql): ")]
+	[InlineData(false, "")]
+	public async Task RunTest_CommittedBeforeTheError_Fails_WithoutLookingForAnExpectedError(bool inSetup, string prefix)
 	{
 		MockSet mockSet = CreateMockSet();
 		DbLiveSqlException error = TestError("boom");
-		mockSet.DbLiveDA.ExecuteQueryMultipleAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
-			.Returns(Task.FromException<List<SqlResult>>(new DbLiveTransactionEndedException("for example ...", error)));
+		DbLiveTransactionEndedException committed = new("for example ...", error);
+		if (inSetup)
+		{
+			mockSet.DbLiveDA.ExecuteTestSetupAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+				.Returns(Task.FromException(committed));
+		}
+		else
+		{
+			mockSet.DbLiveDA.ExecuteQueryMultipleAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+				.Returns(Task.FromException<List<SqlResult>>(committed));
+		}
 		mockSet.UnitTestResultChecker.ValidateTestError(Arg.Any<DbLiveSqlException>(), Arg.Any<DbProvider>())
 			.Returns(new ValidationResult { IsValid = true });
 
@@ -502,11 +513,11 @@ public class UnitTestItemRunnerTests
 		{
 			Name = "test1",
 			FileData = GetFileData("Tests/test1.sql"),
-			SetupFileData = null
+			SetupFileData = GetFileData("Tests/setup.test.sql")
 		});
 
 		Assert.False(result.IsSuccess);
-		Assert.Equal(UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "boom", result.ErrorMessage);
+		Assert.Equal(prefix + UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "boom", result.ErrorMessage);
 		Assert.Equal(result.ErrorMessage, result.Output);
 		Assert.Same(error, result.Exception);
 		_ = mockSet.UnitTestResultChecker.DidNotReceive().ValidateTestError(Arg.Any<DbLiveSqlException>(), Arg.Any<DbProvider>());
@@ -547,7 +558,7 @@ public class UnitTestItemRunnerTests
 		DbLiveSqlException error = new("Uncommittable transaction", "Msg 3998, Uncommittable transaction", null) { CaughtUncommittableError = true };
 		if (inSetup)
 		{
-			mockSet.DbLiveDA.ExecuteNonQueryAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+			mockSet.DbLiveDA.ExecuteTestSetupAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
 				.Returns(Task.FromException(error));
 		}
 		else

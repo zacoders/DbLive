@@ -14,7 +14,8 @@ internal class UnitTestItemRunner(
 		+ "Code called inside a transaction must not end it: on an error it rolls back to a savepoint of its own (save transaction).";
 
 	internal const string TransactionCommittedMessage =
-		"The transaction of the test ended before the test did: the test or the code it calls ran COMMIT, and then came the error below. "
+		"The transaction of the test ended before the test did: the test, its setup.test.sql or the code they call ran COMMIT, "
+		+ "and then came the error below. "
 		+ "For example a procedure with 'if @@trancount > 0 commit' on SQL Server, or COMMIT in the test. "
 		+ "What was committed stays in the database, where other tests see it; DbLive rolled back what ran after it. "
 		+ "Code called inside a transaction commits only a transaction that it began itself.";
@@ -58,7 +59,7 @@ internal class UnitTestItemRunner(
 			{
 				if (test.SetupFileData is not null)
 				{
-					await _da.ExecuteNonQueryAsync(
+					await _da.ExecuteTestSetupAsync(
 						test.SetupFileData.Content,
 						testsIsolationLevel,
 						projectSettings.UnitTestItemTimeout
@@ -106,7 +107,9 @@ internal class UnitTestItemRunner(
 		{
 			// the message of the data access speaks of a script; this one of the test, its setup.test.sql and the code they call,
 			// as the check above.
-			string errorMessage = ex.ScriptError?.WithSqlErrorOrMessage(TransactionCommittedMessage) ?? TransactionEndedMessage;
+			string errorMessage = ex.ScriptError is null
+				? TransactionEndedMessage
+				: WithSetupFile(ex.ScriptError.WithSqlErrorOrMessage(TransactionCommittedMessage));
 			result.Output = errorMessage;
 			result.ErrorMessage = errorMessage;
 			result.Exception = ex.ScriptError;
@@ -118,16 +121,9 @@ internal class UnitTestItemRunner(
 		}
 		catch (Exception ex)
 		{
-			// ErrorMessage is what [SqlFact] fails with and RunAllTestsAsync logs: it names setup.test.sql when that failed,
-			// also when it ran out of time, otherwise the error reads as one of the test file.
-			string errorMessage = ex is DbLiveSqlException { CaughtUncommittableError: true }
+			string errorMessage = WithSetupFile(ex is DbLiveSqlException { CaughtUncommittableError: true }
 				? ex.WithSqlErrorOrMessage(CaughtUncommittableErrorMessage)
-				: ex.Message;
-
-			if (test.SetupFileData is not null && !setupFileDeployed)
-			{
-				errorMessage = $"Setup file error ({test.SetupFileData.RelativePath}): {errorMessage}";
-			}
+				: ex.Message);
 
 			result.IsSuccess = false;
 			result.ErrorMessage = errorMessage;
@@ -142,6 +138,12 @@ internal class UnitTestItemRunner(
 		}
 
 		return result;
+
+		// ErrorMessage is what [SqlFact] fails with and RunAllTestsAsync logs: it names setup.test.sql when that failed,
+		// also when it ran out of time, otherwise the error reads as one of the test file.
+		string WithSetupFile(string errorMessage) => test.SetupFileData is not null && !setupFileDeployed
+			? $"Setup file error ({test.SetupFileData.RelativePath}): {errorMessage}"
+			: errorMessage;
 	}
 
 	private static void SetResult(TestRunResult result, ValidationResult validationResult)

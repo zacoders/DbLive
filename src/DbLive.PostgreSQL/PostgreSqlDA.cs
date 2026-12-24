@@ -235,11 +235,18 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		TimeSpan timeout
 	) => ExecuteScriptAsync(sqlStatement, isolationLevel, timeout, ownTransaction: false);
 
+	public Task ExecuteTestSetupAsync(
+		string sqlStatement,
+		TranIsolationLevel isolationLevel,
+		TimeSpan timeout
+	) => ExecuteScriptAsync(sqlStatement, isolationLevel, timeout, ownTransaction: false, findCommitBeforeError: true);
+
 	private async Task ExecuteScriptAsync(
 		string sqlStatement,
 		TranIsolationLevel isolationLevel,
 		TimeSpan timeout,
-		bool ownTransaction
+		bool ownTransaction,
+		bool findCommitBeforeError = false
 	)
 	{
 		try
@@ -258,7 +265,12 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			}
 			else if (System.Transactions.Transaction.Current is not null)
 			{
-				_ = await ExecuteGuardedAsync(cnn, sqlStatement, script => ExecuteCommandAsync(cnn, script, timeout)).ConfigureAwait(false);
+				_ = await ExecuteGuardedAsync(
+					cnn,
+					sqlStatement,
+					script => ExecuteCommandAsync(cnn, script, timeout),
+					findCommitBeforeError
+				).ConfigureAwait(false);
 			}
 			else
 			{
@@ -324,6 +336,11 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		{
 			throw scriptTimeout.Expired(e);
 		}
+		// not the error of the check at the end of the script, which is for ExecuteGuardedAsync.
+		catch (PostgresException e) when (e.SqlState != TransactionEndedSqlState)
+		{
+			throw ScriptError(e, sqlStatement);
+		}
 	}
 
 	// the timeout of a script is the cancellation of ScriptTimeout, not CommandTimeout: Npgsql starts its command timeout again on every
@@ -378,8 +395,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// <param name="cnn">The connection in the transaction.</param>
 	/// <param name="sqlStatement">The script.</param>
 	/// <param name="execute">Runs the script, with the check at its end, on the connection.</param>
-	/// <param name="findCommitBeforeError">For a SQL test, which can expect an error: fail it also when it committed the transaction and
-	/// then raised an error, after which the check at the end does not run. Without it the error of the script is thrown whatever happened
+	/// <param name="findCommitBeforeError">For a SQL test, which can expect an error, and its setup file: fail it also when it committed
+	/// the transaction and then raised an error, after which the check at the end does not run. Without it the error of the script is thrown whatever happened
 	/// to the transaction.</param>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the transaction.</exception>
 	private static async Task<T> ExecuteGuardedAsync<T>(

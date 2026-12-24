@@ -355,10 +355,10 @@ The transaction of the test ended before the test did: the test, its setup.test.
 
 DbLive rolls back what ran after the end of the transaction, but what a `COMMIT` committed stays in the database: in the test database of `[SqlFact]` the other tests see it, and a database you test with `RunAllTestsAsync()` keeps it.
 
-A `COMMIT` before an error fails the test too, also when the test expects the error. On SQL Server it can be in a procedure that commits the transaction of its caller, for example with `if @@trancount > 0 commit`. The error follows the message:
+A `COMMIT` before an error, in the test or in `setup.test.sql`, fails the test too, also when the test expects the error. On SQL Server it can be in a procedure that commits the transaction of its caller, for example with `if @@trancount > 0 commit`. The error follows the message:
 
 ```text
-The transaction of the test ended before the test did: the test or the code it calls ran COMMIT, and then came the error below. ...
+The transaction of the test ended before the test did: the test, its setup.test.sql or the code they call ran COMMIT, and then came the error below. ...
 ```
 
 To find it on SQL Server, DbLive creates an empty temporary table, `#dblive_transaction`, in the transaction of every test: a rollback removes it, a commit keeps it.

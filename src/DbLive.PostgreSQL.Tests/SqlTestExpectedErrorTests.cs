@@ -181,6 +181,34 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 		}
 	}
 
+	/// <summary>The same for setup.test.sql. An error without a COMMIT stays the error of the setup file.</summary>
+	[Theory]
+	[InlineData("insert into customers values (1); commit; insert into customers values (2); call add_order(-1);", new[] { "1" }, true)]
+	[InlineData("insert into customers values (1); call add_order(-1);", new string[0], false)]
+	public async Task Setup_file_that_committed_the_transaction_before_its_error_says_so(string setup, string[] rowsLeft, bool committed)
+	{
+		using TempProject project = CreateProject(new() { ["test"] = "select 'no-error' as assert;" })
+			.AddFile("Tests/setup.test.sql", setup);
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+
+		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/test.sql");
+
+		const string prefix = "Setup file error (Tests/setup.test.sql): ";
+		Assert.False(result.IsSuccess);
+		if (committed)
+		{
+			Assert.StartsWith(prefix + UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "PostgreSQL error:", result.ErrorMessage);
+			Assert.Contains("Message: P0001: id must be positive", result.ErrorMessage);
+		}
+		else
+		{
+			Assert.Equal(prefix + "P0001: id must be positive", result.ErrorMessage!.ReplaceLineEndings("\n").Split('\n')[0]);
+			Assert.DoesNotContain("COMMIT", result.ErrorMessage);
+		}
+		Assert.Equal(rowsLeft, await builder.GetRequiredService<IDbLiveDA>().ListAsync("select id::text from customers"));
+	}
+
 	[Fact]
 	public async Task Test_that_committed_its_transaction_and_ran_out_of_time_fails_with_both()
 	{

@@ -201,11 +201,18 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		TimeSpan timeout
 	) => ExecuteScriptAsync(sqlStatement, isolationLevel, timeout, ownTransaction: false);
 
+	public Task ExecuteTestSetupAsync(
+		string sqlStatement,
+		TranIsolationLevel isolationLevel,
+		TimeSpan timeout
+	) => ExecuteScriptAsync(sqlStatement, isolationLevel, timeout, ownTransaction: false, findCommitBeforeError: true);
+
 	private async Task ExecuteScriptAsync(
 		string sqlStatement,
 		TranIsolationLevel isolationLevel,
 		TimeSpan timeout,
-		bool ownTransaction
+		bool ownTransaction,
+		bool findCommitBeforeError = false
 	)
 	{
 		try
@@ -222,7 +229,11 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			}
 			else if (Transaction.Current is not null)
 			{
-				_ = await ExecuteGuardedAsync(sqlConnection, () => ExecuteBatchesAsync(sqlConnection, batches, timeout)).ConfigureAwait(false);
+				_ = await ExecuteGuardedAsync(
+					sqlConnection,
+					() => ExecuteBatchesAsync(sqlConnection, batches, timeout),
+					findCommitBeforeError
+				).ConfigureAwait(false);
 			}
 			else
 			{
@@ -395,8 +406,9 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	// a table that tells a commit from a rollback after an error of a test: SQL Server has no function for it, and the ID of the
 	// transaction differs after both. Created in the transaction of the test, so a rollback removes it and a commit keeps it. It is in
-	// tempdb, needs no permission and belongs to the session: each test has one of its own, and the reset of the session drops a table
-	// that a commit kept. In the same command as the read of the ID: about 0.6 ms for a test, 1.4 ms as a command of its own (measured).
+	// tempdb, needs no permission and belongs to the session: each test has one of its own, and the reset of the session drops the one
+	// of setup.test.sql before the test, and a table that a commit kept. In the same command as the read of the ID: about 0.6 ms for a
+	// script, 1.4 ms as a command of its own (measured).
 	private const string CreateCommitMarkerSql = "create table #dblive_transaction ( Id int );";
 
 	private const string CommitMarkerExistsSql = "select iif(object_id('tempdb..#dblive_transaction') is null, 0, 1);";
@@ -422,8 +434,8 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// </summary>
 	/// <param name="sqlConnection">The connection in the transaction.</param>
 	/// <param name="script">Runs the script on the connection.</param>
-	/// <param name="findCommitBeforeError">For a SQL test, which can expect an error: fail it also when it committed the transaction and
-	/// then raised an error. Without it the error of the script is thrown whatever happened to the transaction.</param>
+	/// <param name="findCommitBeforeError">For a SQL test, which can expect an error, and its setup file: fail it also when it committed
+	/// the transaction and then raised an error. Without it the error of the script is thrown whatever happened to the transaction.</param>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the transaction.</exception>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open.</exception>
 	private static async Task<T> ExecuteGuardedAsync<T>(SqlConnection sqlConnection, Func<Task<T>> script, bool findCommitBeforeError = false)
@@ -440,10 +452,10 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		catch (Exception e)
 		{
 			// the error of the script is the one to throw, also when the script ended the transaction before it: an error can end it too
-			// (XACT_ABORT ON, a failed conversion, a deadlock), and the ID does not tell the two apart. Only a test looks further: a
-			// commit before the error it expects would pass and leave rows to the other tests. A transaction that the script left open
-			// is rolled back with the transaction of DbLive: a code file is not retried in it then. The error says so, or the caller
-			// finds no transaction and reads it as one that the error ended.
+			// (XACT_ABORT ON, a failed conversion, a deadlock), and the ID does not tell the two apart. Only a test and its setup
+			// file look further: a commit before the error leaves rows to the other tests, and a test that expects the error would pass.
+			// A transaction that the script left open is rolled back with the transaction of DbLive: a code file is not retried in it then.
+			// The error says so, or the caller finds no transaction and reads it as one that the error ended.
 			TransactionGuardResult? guardResult = await TryEndTransactionGuardAsync(sqlConnection, start).ConfigureAwait(false);
 
 			if (e is DbLiveSqlException sqlException)

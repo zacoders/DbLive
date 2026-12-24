@@ -315,6 +315,39 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 		}
 	}
 
+	/// <summary>
+	/// The same for setup.test.sql, here in a <c>GO</c> batch of its own. An error without a COMMIT stays the error of the setup file, also
+	/// when a handler rolled back the transaction.
+	/// </summary>
+	[Theory]
+	[InlineData("insert into dbo.Customers ( Id ) values ( 1 );\ngo\nexec dbo.CommitsCaller;", new[] { "1", "2" }, "Procedure: dbo.CommitsCaller")]
+	[InlineData("insert into dbo.Customers ( Id ) values ( 1 ); commit;\ngo\nthrow 50001, 'boom', 1;", new[] { "1" }, "The batch starts at line 3 of the file.")]
+	[InlineData("insert into dbo.Customers ( Id ) values ( 1 ); exec dbo.RollbackHandler @Id = -1;", new string[0], null)]
+	[InlineData("insert into dbo.Customers ( Id ) values ( 1 ); exec dbo.Balanced;", new string[0], null)]
+	public async Task Setup_file_that_committed_the_transaction_before_its_error_says_so(string setup, string[] rowsLeft, string? errorAfterCommit)
+	{
+		using TempProject project = CreateProject(new() { ["test"] = "select 'no-error' as assert;" })
+			.AddFile("Tests/setup.test.sql", setup);
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+
+		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/test.sql");
+
+		const string prefix = "Setup file error (Tests/setup.test.sql): ";
+		Assert.False(result.IsSuccess);
+		if (errorAfterCommit is null)
+		{
+			Assert.StartsWith(prefix, result.ErrorMessage);
+			Assert.DoesNotContain("COMMIT", result.ErrorMessage);
+		}
+		else
+		{
+			Assert.StartsWith(prefix + UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "SQL Server error:", result.ErrorMessage);
+			Assert.Contains(errorAfterCommit, result.ErrorMessage);
+		}
+		Assert.Equal(rowsLeft, await builder.GetRequiredService<IDbLiveDA>().ListAsync("select Id from dbo.Customers"));
+	}
+
 	[Fact]
 	public async Task Test_that_committed_its_transaction_and_ran_out_of_time_fails_with_both()
 	{
