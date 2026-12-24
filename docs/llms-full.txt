@@ -642,7 +642,7 @@ Actual rows not expected: 1
 
 `rows-unordered` and `rows-with-schema-unordered`, other values: `Data for one or more rows does not match, in any order:`, then the same lists.
 
-`rows` and its variants, another number of rows: the same lists; one without rows is left out. The columns are the expected ones. For `rows` and `rows-with-schema` the lists do not say whether the other rows are in the expected order.
+`rows` and its variants, another number of rows: the same lists; one without rows is left out. The columns are the expected ones.
 
 ```
 Expected 2 row(s), but 3 received.
@@ -653,6 +653,8 @@ Actual rows not expected: 2
 [Row 2]> 2, "Cancelled"
 [Row 3]> 3, "New"
 ```
+
+With `rows` and `rows-with-schema`, when the rows outside these lists are not in the expected order either, both messages with the lists (another number of rows, `... by position, ... in any order`) end with `The other rows are the same, in another order. If the tested code does not promise an order, use the assert 'rows-unordered'.` Without that line their order is right, as far as it can be told: rows that one side has more often than the other are not checked, because any of the equal rows can be the missing one (expected `A, B, A`, received `B, A`).
 
 `rows` and its variants, other columns: the values are not compared, the actual rows are shown (`Actual rows: none` when there are none).
 
@@ -1453,7 +1455,7 @@ select relative_path, item_type, status, applied_utc, verified_utc from dblive.c
 | Test: `The test has no assert result set. ...` | The test has no result set whose first column is named `assert` or `expect`: it was never written, the file is empty, the script ended before it (`return`), or the column is misspelled, has no alias or is not the first one (the message then names it) | Add an assert after the act: `select 'rows' as assert` with the expected rows after it. A test that checks with `throw` or `raise exception`, or only that its script runs: `select 'no-error' as assert`. A test of an error: `select 'error' as expect, 'a part of its text' as message` before the act (Section 8.3) |
 | Test: `The assert '...' compares no rows, but a result set comes after it. ...` | Expected rows after `no-error`, `has-rows`, `row-count=N`, `empty` or `single-row`, which compare no rows | Use `rows` or one of its variants, or remove the result set |
 | Test: `No result set comes before the assert '...', but one comes after it. ...` | The assert stands before the act | Move it after the act: the result sets before it are the actual ones |
-| Test: `... The rows are the same, in another order. ...` | A `rows` / `rows-with-schema` test, and the act returns the rows in another order | The tested code promises an order: fix the code. It does not: use `rows-unordered` / `rows-with-schema-unordered` (Section 8.3) |
+| Test: `... The rows are the same, in another order. ...`, `... The other rows are the same, in another order. ...` | A `rows` / `rows-with-schema` test, and the act returns the rows in another order; `The other rows`: some rows are missing or extra too | The tested code promises an order: fix the code. It does not: use `rows-unordered` / `rows-with-schema-unordered` (Section 8.3) |
 | Test: `Data for one or more rows does not match: ...` | The act returns other values than the test expects. `N of M rows by position, K in any order`: K rows are missing or extra, and they shifted the others | The message names each row and column that differs. Decide which side is wrong: the tested code, or what the test expects. `150 (int)` against `150.00 (decimal(10, 2))` is a difference of types: cast the expected value (Section 8.3) |
 | Test: `Expected N row(s), but M received.` | The act returns more or fewer rows. `rows` and its variants list the rows without an equal row on the other side, `row-count=N`, `empty` and `single-row` the actual rows | An extra row often comes from data that a migration or `setup.test.sql` inserts, or from a missing filter of the code; the rows of the message tell which |
 | Test: `Expected N result set(s), but M received.`, `Only one result set is expected, but multiple received.` | The test returns more or fewer result sets than it expects, often extra output in Arrange. The message lists the ones that came, with their columns | Remove the extra output, or add the missing expected result set (Section 8.3) |

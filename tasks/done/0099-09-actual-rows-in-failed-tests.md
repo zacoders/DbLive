@@ -16,7 +16,7 @@ Data for one or more rows does not match: 2 of 3 rows.
 ```
 
 - `rows` and `rows-with-schema` name every column that differs, in the first 10 rows that differ, with the SQL types when they are the difference. When a missing row has shifted the others, they list the missing and the extra rows instead.
-- A wrong number of rows: `rows` and its variants list the missing and the extra rows; `row-count=N`, `empty` and `single-row` the rows that came.
+- A wrong number of rows: `rows` and its variants list the missing and the extra rows; `row-count=N`, `empty` and `single-row` the rows that came. `rows` and `rows-with-schema` also say when the other rows are in another order.
 - A wrong number of result sets lists the ones that came, with their columns.
 - Other columns than expected: the actual rows too.
 - Several expected result sets: all that fail, not only the first one.
@@ -148,7 +148,7 @@ Actual result sets:
 - `RunAllTestsAsync` can run on a database that is already deployed, such as QA. Its log then gets up to 10 rows of a failed `empty` test. `rows` already prints values of rows there, so it is not a new kind of output.
 - 2026-12-24, found while implementing: two .NET types can have one SQL type name (PostgreSQL reads `integer[]` as `int[]`, and as `int?[]` when an element is NULL; `sql_variant`). `expected [1,2] (integer[]), actual [1,null] (integer[])` says nothing, so the types are printed only when their names differ too.
 - 2026-12-24, details the formats above left open: a long value in a row with other differences gets lines of its own, after the line of the short ones, with the same `[Row N]`; the position and the length of a string are those of the string, as `substring` counts them, not of its JSON with quotes and escapes; 40 characters are printed on each side of the difference; a long value against NULL is cut, as in `Actual rows:`; the list of result sets stops after 10 too; `row-count=N` with 0 rows received prints only its first line.
-- Not done, not in the agreed formats: with another number of rows, `rows` does not say when the other rows are also in a wrong order. The next run shows it. The docs name this limit.
+- 2026-12-24, decision of the maintainer: when `rows` or `rows-with-schema` lists the rows without a pair and the other rows are in another order too, the message ends with `The other rows are the same, in another order. ...`, with the hint that names the unordered assert. Otherwise only the next run would show it, and `4 of 4 rows by position, 1 in any order` would not tell a shift from a wrong order. Rows that one side has more often than the other are left out of this check: of the expected `A, B, A` and the actual `B, A` any `A` can be the missing one, and without the first one the order is right. So the line is never wrong; another order of such rows alone stays unnoticed.
 
 ## Result
 - `ResultSetText` (new, `src/DbLive/Deployers/Testing`) writes the lines of rows, values and result sets; `UnitTestResultChecker` compares and chooses what to show. What passes and what fails did not change.

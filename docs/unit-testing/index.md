@@ -189,7 +189,7 @@ Actual rows not expected: 2
 [Row 3]> 3, "New"
 ```
 
-`rows` shows the same lists when a missing row has shifted the rows after it: `4 of 4 rows by position, 1 in any order`.
+`rows` shows the same lists when a missing row has shifted the rows after it: `4 of 4 rows by position, 1 in any order`. When the rows outside the lists are in a wrong order too, the message ends with `The other rows are the same, in another order.`
 
 `empty`, `single-row` and `row-count=N` show the rows that came:
 

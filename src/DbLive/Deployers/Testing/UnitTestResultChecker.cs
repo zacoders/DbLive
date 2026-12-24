@@ -350,7 +350,11 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 
 		if (otherRowCount.Length > 0)
 		{
-			return Failed([.. otherRowCount, .. RowsWithoutPairLines(expected, expectedRows, actualRows)]);
+			return Failed([
+				.. otherRowCount,
+				.. RowsWithoutPairLines(expected, expectedRows, actualRows),
+				.. anyRowOrder ? [] : OrderOfOtherRowsLines(expectedRows, actualRows, columnTypesCheck)
+			]);
 		}
 
 		return anyRowOrder
@@ -380,12 +384,10 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 		int withoutPair = RowsWithoutPair(expectedRows, actualRows).Count;
 		if (withoutPair == 0)
 		{
-			string unorderedAssert = columnTypesCheck ? "rows-with-schema-unordered" : "rows-unordered";
 			return Failed([
 				$"{message}.",
 				.. ResultSetText.DifferentRow(expected, actual, different[0]),
-				"The rows are the same, in another order. If the tested code does not promise an order, "
-					+ $"use the assert '{unorderedAssert}'."
+				AnotherOrderLine("The rows", columnTypesCheck)
 			]);
 		}
 
@@ -394,7 +396,8 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 		{
 			return Failed([
 				$"{message} by position, {withoutPair} in any order.",
-				.. RowsWithoutPairLines(expected, expectedRows, actualRows)
+				.. RowsWithoutPairLines(expected, expectedRows, actualRows),
+				.. OrderOfOtherRowsLines(expectedRows, actualRows, columnTypesCheck)
 			]);
 		}
 
@@ -418,12 +421,36 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 		];
 
 	/// <summary>
+	/// One line when the rows that have a pair come in another order, or the next run would be the first to say so. Only the rows that both
+	/// sides have the same number of times are compared: of the expected rows A, B, A and the actual rows B, A nobody knows which A is
+	/// missing, and the order can be right. So the line is never wrong, but another order of such rows alone stays unnoticed.
+	/// </summary>
+	private static string[] OrderOfOtherRowsLines(List<string> expectedRows, List<string> actualRows, bool columnTypesCheck)
+	{
+		Dictionary<string, int> expectedCounts = CountRows(expectedRows);
+		Dictionary<string, int> actualCounts = CountRows(actualRows);
+
+		return expectedRows.Where(IsOnBothSides).SequenceEqual(actualRows.Where(IsOnBothSides))
+			? []
+			: [AnotherOrderLine("The other rows", columnTypesCheck)];
+
+		bool IsOnBothSides(string row) => expectedCounts.GetValueOrDefault(row) == actualCounts.GetValueOrDefault(row);
+	}
+
+	private static string AnotherOrderLine(string rows, bool columnTypesCheck) =>
+		$"{rows} are the same, in another order. If the tested code does not promise an order, "
+			+ $"use the assert '{(columnTypesCheck ? "rows-with-schema-unordered" : "rows-unordered")}'.";
+
+	private static Dictionary<string, int> CountRows(List<string> rows) =>
+		rows.GroupBy(row => row).ToDictionary(group => group.Key, group => group.Count());
+
+	/// <summary>
 	/// The indexes of the rows that are not among the other rows. Each of the other rows is the pair of one row only, so of two equal
 	/// rows the second one has no pair when the other rows have such a row once.
 	/// </summary>
 	private static List<int> RowsWithoutPair(List<string> rows, List<string> otherRows)
 	{
-		Dictionary<string, int> freeRows = otherRows.GroupBy(row => row).ToDictionary(group => group.Key, group => group.Count());
+		Dictionary<string, int> freeRows = CountRows(otherRows);
 
 		List<int> result = [];
 		for (int i = 0; i < rows.Count; i++)

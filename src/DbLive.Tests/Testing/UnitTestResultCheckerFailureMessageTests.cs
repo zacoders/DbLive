@@ -83,6 +83,71 @@ public class UnitTestResultCheckerFailureMessageTests
 		);
 	}
 
+	/// <summary>Without the last line only the run after the fix of the number of rows would show that the order is wrong too.</summary>
+	[Theory]
+	[InlineData("rows", "rows-unordered")]
+	[InlineData("rows-with-schema", "rows-with-schema-unordered")]
+	public void Another_number_of_rows_says_that_the_other_rows_are_in_another_order(string assertValue, string unorderedAssertValue)
+	{
+		AssertFails(
+			$"""
+			Expected 3 row(s), but 4 received.
+			Columns: Id: int
+			Expected rows not found: 1
+			[Row 3]> 3
+			Actual rows not expected: 2
+			[Row 2]> 4
+			[Row 4]> 5
+			The other rows are the same, in another order. If the tested code does not promise an order, use the assert '{unorderedAssertValue}'.
+			""",
+			Check([Ids(2, 4, 1, 5)], assertValue, [Ids(1, 2, 3)])
+		);
+	}
+
+	[Theory]
+	[InlineData("rows-unordered")]
+	[InlineData("rows-with-schema-unordered")]
+	public void Unordered_assert_says_nothing_about_the_order(string assertValue)
+	{
+		Assert.DoesNotContain("another order", Check([Ids(2, 1, 3)], assertValue, [Ids(1, 2)]).Output);
+	}
+
+	/// <summary>The first line is that of shifted rows (<see cref="Shifted_rows_are_shown_as_the_rows_without_a_pair"/>), whose order is right.</summary>
+	[Fact]
+	public void Same_number_of_rows_says_that_the_other_rows_are_in_another_order()
+	{
+		AssertFails(
+			"""
+			Data for one or more rows does not match: 4 of 4 rows by position, 1 in any order.
+			Columns: Code: varchar(10)
+			Expected rows not found: 1
+			[Row 1]> "A"
+			Actual rows not expected: 1
+			[Row 4]> "E"
+			The other rows are the same, in another order. If the tested code does not promise an order, use the assert 'rows-unordered'.
+			""",
+			Check([Codes("C", "D", "B", "E")], "rows", [Codes("A", "B", "C", "D")])
+		);
+	}
+
+	/// <summary>
+	/// Any of the equal rows can be the missing one: without the first A the order is right, so the message must not call it wrong. The
+	/// rows that are not in question are still compared.
+	/// </summary>
+	[Theory]
+	[InlineData("A,B,A", "B,A", false)]
+	[InlineData("B,A", "A,B,A", false)]
+	[InlineData("A,B,A,C", "C,B,A", true)]
+	[InlineData("A,A,B,C", "A,A,C,B,D", true)]
+	[InlineData("A,B,A,C", "A,B,A,C,D", false)]
+	public void Another_order_is_named_only_when_it_is_certain(string expected, string actual, bool isAnotherOrder)
+	{
+		ValidationResult validationResult = Check([Codes(actual.Split(','))], "rows", [Codes(expected.Split(','))]);
+
+		Assert.False(validationResult.IsValid);
+		Assert.Equal(isAnotherOrder, validationResult.Output.Contains("The other rows are the same, in another order."));
+	}
+
 	[Fact]
 	public void The_extra_row_of_many_is_shown()
 	{
