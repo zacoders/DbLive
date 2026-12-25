@@ -106,15 +106,48 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		if (!new NpgsqlConnectionStringBuilder(_cnn.ConnectionString).Enlist) throw ConnectionStringNotSupported.Enlist();
 	}
 
-	private NpgsqlConnection CreateConnection() => new(_cnn.ConnectionString);
+	private string? _connectionString;
+
+	// built at the first use, not in the constructor: a wrong connection string fails the deployment, not CreateDeployer().
+	private string ConnectionString => _connectionString ??= WithErrorDetail(_cnn.ConnectionString);
+
+	/// <summary>
+	/// The connection string with <c>Include Error Detail=true</c>, unless it sets the option itself. Without it Npgsql redacts the
+	/// <c>DETAIL</c> of an error, often the part that says what to fix: the objects that depend on a dropped table, the key of a duplicate
+	/// row, on PostgreSQL 19 why a function was not found.
+	/// </summary>
+	internal static string WithErrorDetail(string connectionString)
+	{
+		NpgsqlConnectionStringBuilder builder = new(connectionString);
+
+		// not ContainsKey: it is true for every keyword that Npgsql knows, also one that is not in the string (verified with Npgsql 10.0.1).
+		if (builder.ShouldSerialize("Include Error Detail")) return connectionString;
+
+		builder.IncludeErrorDetail = true;
+		return builder.ConnectionString;
+	}
+
+	private NpgsqlConnection CreateConnection() => new(ConnectionString);
 
 	// Npgsql loads the types of the database when the first connection of the connection string opens, in a deployment before the
 	// migrations, and keeps them for the process, also with Pooling=false. A value of an enum or an array of them that the deployment
 	// created then failed to read with InvalidCastException (a domain comes as its base type). The reload on one connection reaches every
 	// later connection of the connection string, also a pooled one opened before it (all verified with Npgsql 10.0.1).
+	// Reloaded for the connection string of the user too: DbLive connects with one of its own (WithErrorDetail), and the C# tests on the
+	// test database and an application in the same process connect with that of the user.
 	public async Task OnDeployedAsync()
 	{
-		using NpgsqlConnection cnn = CreateConnection();
+		await ReloadTypesAsync(ConnectionString).ConfigureAwait(false);
+
+		if (ConnectionString != _cnn.ConnectionString)
+		{
+			await ReloadTypesAsync(_cnn.ConnectionString).ConfigureAwait(false);
+		}
+	}
+
+	private static async Task ReloadTypesAsync(string connectionString)
+	{
+		using NpgsqlConnection cnn = new(connectionString);
 		await cnn.OpenAsync().ConfigureAwait(false);
 		await cnn.ReloadTypesAsync().ConfigureAwait(false);
 	}
@@ -782,7 +815,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task CreateDBAsync(bool skipIfExists = true)
 	{
-		var builder = new NpgsqlConnectionStringBuilder(_cnn.ConnectionString);
+		var builder = new NpgsqlConnectionStringBuilder(ConnectionString);
 		string? dbName = builder.Database;
 		builder.Database = "postgres"; // Connect to maintenance DB
 
@@ -834,7 +867,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		// a login without access to the database gets 42501 (insufficient_privilege) instead.
 		catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InvalidCatalogName)
 		{
-			NpgsqlConnectionStringBuilder builder = new(_cnn.ConnectionString);
+			NpgsqlConnectionStringBuilder builder = new(ConnectionString);
 			throw new DatabaseNotFoundException(builder.Database ?? "", builder.Host ?? "", e);
 		}
 	}
@@ -854,7 +887,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task<IAsyncDisposable> AcquireDeploymentLockAsync()
 	{
-		NpgsqlConnectionStringBuilder builder = new(_cnn.ConnectionString) { Pooling = false, Enlist = false };
+		NpgsqlConnectionStringBuilder builder = new(ConnectionString) { Pooling = false, Enlist = false };
 
 		// the connection sends nothing between the lock and its release, for the whole deployment. A device on the way that drops an idle
 		// connection would leave the lock held on the server after the deployment, and idle_session_timeout would end the session in the
@@ -905,7 +938,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task DropDbAsync(bool skipIfNotExists = true)
 	{
-		NpgsqlConnectionStringBuilder builder = new(_cnn.ConnectionString);
+		NpgsqlConnectionStringBuilder builder = new(ConnectionString);
 		string? dbName = builder.Database;
 		builder.Database = "postgres";
 
@@ -1168,16 +1201,17 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	}
 
 	/// <summary>
-	/// The message of an error of the server, or the distinct messages of the exception chain, one per line.
+	/// The message of an error of the server with its hint, which Npgsql leaves out of the message: a failed SQL test shows this text. For
+	/// another error the distinct messages of the exception chain, one per line.
 	/// Npgsql reports a lost connection as <see cref="NpgsqlException"/> "Exception while reading from stream", and the cause is in its
 	/// inner exception. The cancel of a command when its transaction timed out stays this error; the cancel at the timeout of the script
 	/// becomes <see cref="ExecutionTimeoutException"/>.
 	/// </summary>
 	internal static string GetMessage(Exception ex)
 	{
-		if (ex is PostgresException)
+		if (ex is PostgresException pgex)
 		{
-			return ex.Message;
+			return string.IsNullOrEmpty(pgex.Hint) ? pgex.Message : $"{pgex.Message}{Environment.NewLine}HINT: {pgex.Hint}";
 		}
 
 		List<string> messages = [];
@@ -1218,7 +1252,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	/// <summary>
 	/// The details of an error of the server. Npgsql writes <c>POSITION</c> and <c>DETAIL</c> into the message of the exception
-	/// (<c>DETAIL</c> redacted unless the connection string has <c>Include Error Detail=true</c>), so they are not repeated;
+	/// (<c>DETAIL</c> redacted when the connection string has <c>Include Error Detail=false</c>), so they are not repeated;
 	/// <see cref="PostgresException.Hint"/> is not in the message.
 	/// </summary>
 	internal static string GetSqlError(Exception ex)

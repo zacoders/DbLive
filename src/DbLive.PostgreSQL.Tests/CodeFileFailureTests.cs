@@ -57,7 +57,8 @@ public class CodeFileFailureTests(PostgreSqlFixture fixture, ITestOutputHelper o
 
 		string[] lines = Assert.IsType<CodeDeploymentException>(Assert.Single(ex.InnerExceptions)).Message.ReplaceLineEndings("\n").Split('\n');
 		Assert.Contains("SqlState: 42883", lines);
-		Assert.Contains("Hint: No function matches the given name and argument types. You might need to add explicit type casts.", lines);
+		// up to PostgreSQL 18 the hint starts with "No function matches the given name and argument types."; 19 has the reason in DETAIL.
+		Assert.Contains(lines, line => line.StartsWith("Hint: ") && line.EndsWith("You might need to add explicit type casts."));
 	}
 
 	// the row is applying, with the hash and the time of the last success: the failed content runs again, and so does the content of the

@@ -30,7 +30,7 @@ public class SqlServerAndPostgreSqlInOneProcessTests(SqlServerIntegrationFixture
 		await msSql.CreateDeployer().DeployAsync(CreateAndDeploy);
 		await msSql.CreateTester().RunAllTestsAsync();
 
-		await using PostgreSqlContainer container = new PostgreSqlBuilder("postgres:18").Build();
+		await using PostgreSqlContainer container = new PostgreSqlBuilder("postgres:19").Build();
 		await container.StartAsync();
 
 		using TempProject pgProject = new TempProject()

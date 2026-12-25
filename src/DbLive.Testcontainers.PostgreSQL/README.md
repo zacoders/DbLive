@@ -11,7 +11,7 @@ public class MyDbTestFixture()
     : DbLiveTestFixture(new PostgreSqlContainerFixtureBuilder(Assembly.Load("MyDb")), dropDatabaseOnComplete: true);
 ```
 
-- The image is `postgres:18` unless you pass another one: `new PostgreSqlContainerFixtureBuilder(project, "postgres:17")`.
+- The image is `postgres:19` unless you pass another one: `new PostgreSqlContainerFixtureBuilder(project, "postgres:17")`.
 - The fixtures of a test process share its container; the ones that start at the same time wait for its start. `dotnet test` runs each test project in a process of its own, with a container of its own. Testcontainers removes the container when the process ends, unless its resource reaper is turned off (`TESTCONTAINERS_RYUK_DISABLED=true`).
 - Without Docker, use `PostgreSqlFixtureBuilder` from `DbLive.PostgreSQL` with a connection string to your server.
 

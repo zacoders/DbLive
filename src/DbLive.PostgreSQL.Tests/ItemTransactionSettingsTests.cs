@@ -147,8 +147,9 @@ public class ItemTransactionSettingsTests(PostgreSqlFixture fixture, ITestOutput
 	[Fact]
 	public async Task Isolation_level_does_not_stay_on_the_pooled_connection()
 	{
-		// one connection in the pool: the next open gets the same session.
-		string cnnString = new NpgsqlConnectionStringBuilder(DbCnnString) { MaxPoolSize = 1 }.ConnectionString;
+		// one connection in the pool: the next open gets the same session. With IncludeErrorDetail in the string DbLive uses it as it is,
+		// without it DbLive has a pool of its own.
+		string cnnString = new NpgsqlConnectionStringBuilder(DbCnnString) { MaxPoolSize = 1, IncludeErrorDetail = true }.ConnectionString;
 		IDbLiveDA da = new DbLiveBuilder().PostgreSQL().SetDbConnection(cnnString).GetRequiredService<IDbLiveDA>();
 
 		List<SqlResult> results = await da.ExecuteQueryMultipleAsync("select pg_backend_pid(), current_setting('transaction_isolation')", TranIsolationLevel.Serializable, TimeSpan.FromSeconds(30));

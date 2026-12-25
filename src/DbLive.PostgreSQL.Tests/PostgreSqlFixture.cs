@@ -7,7 +7,7 @@ namespace DbLive.PostgreSQL.Tests;
 public class PostgreSqlFixture : IAsyncLifetime
 {
 	private static readonly PostgreSqlContainer _dockerContainer
-		= new PostgreSqlBuilder("postgres:18")
+		= new PostgreSqlBuilder("postgres:19")
 			.WithName("DbLive.PostgreSQL.Tests")
 			//.WithReuse(true)
 			.Build();

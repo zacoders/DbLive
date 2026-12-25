@@ -255,6 +255,15 @@ Actual result sets:
 - Each list shows its first 10 rows, then `... and N more`.
 - Of a value longer than 200 characters `rows` shows the place of the first difference, `Body: differs from character 1532`, and the text around it on both sides.
 
+An error of the server fails the test with its message. On PostgreSQL the detail and the hint of the server follow:
+
+```text
+2BP01: cannot drop table t1 because other objects depend on it
+
+DETAIL: view v1 depends on table t1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+```
+
 The message does not say which side is wrong. Before you change the expected rows, check that the code is right.
 
 ### How values are compared
@@ -540,7 +549,7 @@ new MsSqlFixtureBuilder(Assembly.Load("MyDb"), "Server=localhost;Database=master
 - `Assembly.Load("MyDb")` loads the SQL project by its assembly name, so the test project must reference it. A type from it works too: `typeof(MyDbMarker).Assembly`.
 - The container builders start one container per test process with [Testcontainers](https://dotnet.testcontainers.org/): `dotnet test` runs each test project in a process of its own, with a container of its own. The first fixture starts it; fixtures that start at the same time wait for that start and share the container. Testcontainers removes it when the process ends, unless its resource reaper is turned off (`TESTCONTAINERS_RYUK_DISABLED=true`, set on some CI runners). Docker must be running.
 - With `MsSqlFixtureBuilder` and `PostgreSqlFixtureBuilder` the fixture drops its database at the end of the tests. A test run that stops before that, in the debugger, by Ctrl+C or by a crash, leaves the database on the server, and nothing removes it later. Find such databases when no tests run, and drop them: `select name from sys.databases where name like 'DbLive--%';` (PostgreSQL: `select datname from pg_database where datname like 'dblive--%';`).
-- The default images are `mcr.microsoft.com/mssql/server:2025-latest` and `postgres:18`. A new major version of the database engine in them comes only in a major DbLive release (see [Versioning](../versioning.md)). Pass another image as the second argument: `new PostgreSqlContainerFixtureBuilder(project, "postgres:17")`. Each image gets its own container.
+- The default images are `mcr.microsoft.com/mssql/server:2025-latest` and `postgres:19`. A new major version of the database engine in them comes only in a major DbLive release (see [Versioning](../versioning.md)). Pass another image as the second argument: `new PostgreSqlContainerFixtureBuilder(project, "postgres:17")`. Each image gets its own container.
 - For a database set up in another way (a server from the configuration, a container with other options), implement `IDbLiveFixtureBuilder` (namespace `DbLive`). `GetBuilderAsync()` is called once per fixture and returns a new `DbLiveBuilder` with the provider, the connection string of a new database and the project; the fixture or the deployment test disposes it at the end, so never return a shared one. `GetProjectAssembly()` returns the SQL project assembly; test discovery reads the tests from it. The ready-made builders are a few lines each, for example [MsSqlFixtureBuilder](https://github.com/zacoders/DbLive/blob/main/src/DbLive.MSSQL/MsSqlFixtureBuilder.cs).
 
 ### 2. SQL tests: `[SqlFact]`
