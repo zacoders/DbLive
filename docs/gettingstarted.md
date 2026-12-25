@@ -30,6 +30,8 @@ dotnet test
 
 The fixtures start SQL Server or PostgreSQL in Docker (Testcontainers), so Docker must be running; every test class gets a new database, which is dropped after the tests. Without Docker, point the fixtures at a server you run ([A fixture builder](unit-testing/index.md#1-a-fixture-builder)).
 
+To run one SQL test, give a part of its path: `dotnet test --filter "DisplayName~GetUser"` ([Run one test](unit-testing/index.md#run-one-test)).
+
 To deploy to a local database, check the connection string in `MyDb/Program.cs` and run:
 
 ```bash

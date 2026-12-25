@@ -32,6 +32,7 @@ Follow these when you create or change files in a DbLive project. Each rule name
 20. **Run one deployment of a database at a time.** A pipeline job that deploys a database is limited to one run at a time (`concurrency` in GitHub Actions, Section 18.10), and an application that runs in several instances does not call `DeployAsync` at startup: deploy with a deployer step before the application starts. Breaking this → every deployment but the first fails at once with `DeploymentInProgressException` (Section 12.1).
 21. **A script that runs in a transaction of DbLive does not end it**: no `COMMIT` or `ROLLBACK` in a migration or breaking script (unless it has `TransactionWrapLevel: None`), a code file, or any script under `TransactionWrapLevel: Deployment`. Not `BEGIN; ... COMMIT;` around a script on PostgreSQL (`BEGIN` inside a transaction is only a warning, and `COMMIT` commits the transaction of DbLive), not a `CATCH` block on SQL Server that runs `if @@trancount > 0 rollback` and does not rethrow the error. A migration that must commit by itself gets `"TransactionWrapLevel": "None"`. No server lets DbLive keep a script from ending its transaction; DbLive finds it afterwards (Section 10). Breaking this → the deployment fails with "The script ended the transaction that DbLive runs it in: ...", the script is not recorded as applied, and what it ran after the end is rolled back; what its `COMMIT` committed stays, and the next deployment runs the script again on top of it. The deployment test (Section 13.3) finds such a script before the release.
 22. **A script commits every transaction it begins, and on SQL Server so does every procedure it calls**: no `BEGIN TRANSACTION` without a `COMMIT` on every path, in any script (also with `TransactionWrapLevel: None`, in BeforeDeploy and AfterDeploy, in a test and in `setup.test.sql`), and no `SET IMPLICIT_TRANSACTIONS ON` in a script. The transaction would be rolled back after the deployment succeeded: by SQL Server when the session is reused, by Npgsql when the connection goes back to the pool. Breaking this → the script fails with "The script left a transaction open: ..." (a SQL Server test with "The test left a transaction open: ..."; a SQL Server script without a transaction of DbLive whose procedure left it open with Msg 266 of SQL Server, `Transaction count after EXECUTE indicates a mismatching number of BEGIN and COMMIT statements.`), and DbLive rolls the transaction back: nothing of a script that runs in a transaction of DbLive stays; a script without one keeps on SQL Server what it ran before `BEGIN TRANSACTION`, on PostgreSQL only what it committed before `BEGIN` (Section 10). On PostgreSQL `BEGIN` inside a transaction of DbLive is only a warning.
+23. **Every code object has a SQL test that calls it.** Write or extend one for each object you create or change (a view: select from it; a trigger: a statement that fires it), and run it (Section 18.11). A successful deployment does not show that the code works: SQL Server creates a procedure that reads a missing table without a message and one that calls a missing procedure with only a warning, and PostgreSQL creates a `plpgsql` function that reads a missing table or column (all verified; the body of a function in `language sql` is checked when it is created). Breaking this → the deployment and the deployment test (Section 13.3) pass, and the first call fails in production.
 
 ---
 
@@ -424,7 +425,7 @@ Code/dbo/GetUser.breaking.sql    drop proc if exists dbo.GetUser_v1;
 ### 8.1 Discovery
 
 - `Tests/` and all of its subfolders: every `*.sql` except `setup.test.sql` is a test. Names do not matter.
-- `Code/` and all of its subfolders: only files matching `TestFilePatterns`, except `setup.test.sql`. Convention: put `GetUser.test.sql` next to `GetUser.sql`. A test file must not also be named like a breaking script (`test.breaking.sql`, `t.b.sql`): `BreakingScriptMatchesTestPatternException` (Section 4).
+- `Code/` and all of its subfolders: only files matching `TestFilePatterns`, except `setup.test.sql`. Convention: put `GetUser.test.sql` next to `GetUser.sql`, at least one test per code object: a deployment does not show that the code works (rule 23). A test file must not also be named like a breaking script (`test.breaking.sql`, `t.b.sql`): `BreakingScriptMatchesTestPatternException` (Section 4).
 - `setup.test.sql` in a folder (in `Tests/` or `Code/`) runs before **each** test in that same folder, in the same transaction. It is not inherited by subfolders.
 - A test is identified by its relative path, ignoring case (for example `Tests/Orders/select-order.test.sql`).
 
@@ -808,6 +809,22 @@ select 'error' as expect, 'uq_users_email' as message;
 
 insert into users (email, name) values ('a@example.com', 'B');
 ```
+
+SQL Server, several result sets in one test: what the procedure returns and what it wrote to the tables. `rows` and its variants compare as many result sets as you expect, by position:
+
+```sql
+exec dbo.CreateOrder @CustomerId = 7;
+select CustomerId, Status from dbo.Orders;
+select Event from dbo.OrderLog;
+
+select assert = 'rows';
+
+select 7 as CustomerId, 'New' as Status;   -- what the procedure returned
+select 7 as CustomerId, 'New' as Status;   -- dbo.Orders
+select 'Created' as Event;                 -- dbo.OrderLog
+```
+
+To expect no rows in one of them, select its columns with a condition that is never true: `select 0 as CustomerId where 1 = 0;` (both engines). The assertion is the same for all result sets of a test: `rows-unordered` for one and `rows` for another take two tests, with the arrange in a shared `setup.test.sql`.
 
 Folder setup shared by several tests (`Tests/Orders/setup.test.sql` inserts three orders):
 
@@ -1270,6 +1287,9 @@ public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
 - `[SqlFact]` takes no fixture type. Discovery takes the fixture of the test class: the `T` of its `IClassFixture<T>` (also one declared on a base class) that derives from `DbLiveTestFixture`. It creates the fixture with its public parameterless constructor and reads the SQL tests from the assembly of its fixture builder (`GetProjectAssembly()`). A fixture that the class gets from a collection fixture (`ICollectionFixture<T>`) or an assembly fixture is not found.
 - Discovery creates one test case per SQL test file; the display name is the relative path and "go to source" opens the `.sql` file at `<ProjectDir>/<DbLiveScriptsFolder>/<relative path>`, from the assembly metadata (Section 3.1) of the fixture builder's `GetProjectAssembly()`; `Scripts` when `DbLiveScriptsFolder` is missing. Without the `ProjectDir` metadata the tests are still discovered and run, only "go to source" opens the test method instead of the `.sql` file. The traits, `Skip` and `Explicit` of `[SqlFact]` apply to every case.
 - Discovery reads tests from the SQL project's dll (`SetProject`), so a new test file appears after a build; Test Explorer and `dotnet test` build before running.
+- Run one test: `dotnet test --filter "DisplayName~get_user"` runs the SQL tests with this text in their relative path, ignoring case; `DisplayName~Code/get_user.test.sql` is one file. The fixture still deploys the whole project. The filter works in VSTest mode and on Microsoft.Testing.Platform (verified on `xunit.v3` 4.0.3). MSTest needs another property (Section 18.12).
+  - A filter that matches no test is not an error in VSTest mode: `No test matches the given testcase filter`, exit code 0. Check that the output counts the test (`Passed: 1`), or add `-- RunConfiguration.TreatNoTestsAsError=true` at the end of the command, then the exit code is 1. On Microsoft.Testing.Platform it is 8.
+  - Not with `--no-build` after a change of a script: the scripts are in the dll of the SQL project, so the test would run the old ones.
 - The fixture deploys once per test class (migrations, code and breaking; no tests) into a fresh database, then drops it if `dropDatabaseOnComplete`.
 - `DbLiveTestFixture.ConnectionString` is the connection string of that database, for C# tests (Section 8.2, "C# tests on the test database"): put them in a test class of their own with the same `IClassFixture<T>`, so a database of their own. Before `InitializeAsync` it throws `InvalidOperationException`, as `Tester` does.
 - The drop of the fixtures (`DbLiveTestFixture`, `DeploymentTest`) ends the sessions still open in the database, also the idle connections of the pool. On SQL Server it kills them first when the login may (`VIEW SERVER STATE` and `ALTER ANY CONNECTION`, as `sa` of a container); otherwise `single_user with rollback immediate` ends them, and the drop takes about 3 seconds longer. On Azure SQL Database it runs `drop database` alone: Azure SQL Database has no `single_user`, and its drop ends the sessions itself.
@@ -1718,6 +1738,8 @@ Production settings (the defaults are the safe values, except `ProjectId`):
 ### 18.11 Local development loop
 Run the xUnit tests: each `[SqlFact]` test can be run and debugged from Test Explorer, against a new database the fixture deploys. To work with a local database, run the deployer against it (`CreateDbIfNotExists = true`); it does not run the tests. The scripts are read from the SQL project's dll; Test Explorer, `dotnet test` and `dotnet run` build first, so edits are picked up on the next run.
 
+While you change one object, run only its tests: `dotnet test --filter "DisplayName~get_user"` (MSTest: `Name~get_user`), without `--no-build`, and check that the output counts them (Section 13.2). Run all tests at the end.
+
 ### 18.12 SQL tests on MSTest
 There is no DbLive package for MSTest. The test project has these classes over the types of Section 11.6; copy them as they are. They give what Section 13 gives on xUnit: one test case per SQL test file named by its relative path, a new database per test class, the deployment test with the schema check (13.3), the log in the output of the test. Not "go to source" of the `.sql` file: MSTest has one source location per test method. The template (Section 18.1) creates xUnit v3 only.
 
@@ -1799,6 +1821,7 @@ public class DeploymentTests
 - MSTest 3: `[ClassCleanup(ClassCleanupBehavior.EndOfClass)]`; without it the databases are dropped at the end of the test assembly. MSTest 4 cleans up at the end of the class and has no `ClassCleanupBehavior`: the argument does not compile there.
 - A SQL project without a SQL test fails the test `Sql`: `Property or method GetData on SqlTestFilesAttribute returns empty IEnumerable<object[]>.`
 - `dotnet test` works in its default VSTest mode, without a `global.json`.
+- Run one test: `dotnet test --filter "Name~get_user"` (verified on MSTest 4.5.3). Not `DisplayName`, the property of xUnit: with it MSTest finds no test, and `dotnet test` still exits with 0. The rest is in Section 13.2.
 - The project `src/Demo/DemoMSSQL.MSTest.Tests` of the DbLive repository is this recipe and runs in its CI.
 
 ---

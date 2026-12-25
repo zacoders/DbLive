@@ -20,7 +20,8 @@ The database is managed with DbLive (https://github.com/zacoders/DbLive).
 SQL lives in `src/MyDb/Scripts` (Migrations, Code, Tests).
 Before changing anything there, read https://zacoders.github.io/DbLive/llms-full.txt
 and follow its hard rules. Deploy locally with the `MyDb.Deploy` console app;
-run SQL tests with `dotnet test src/MyDb.Tests`.
+run SQL tests with `dotnet test src/MyDb.Tests`, one of them with
+`--filter "DisplayName~<part of its path>"`. Every procedure, function and view has a test that calls it.
 ```
 
 For offline use, or to pin the documentation to the DbLive version you use, copy `llms-full.txt` into the repository (for example `docs/dblive.md`) and reference that path instead.

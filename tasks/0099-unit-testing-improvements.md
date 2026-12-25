@@ -25,7 +25,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [x] `0099-10-connection-string-of-test-database.md`: C# tests connect to the test database
 - [x] `0099-10-01-demo-change-quantity-loses-update.md`: a race in a procedure of the PostgreSQL demo
 - [x] `rejected/0099-10-02-demo-add-order-exceeds-limit.md`: a race in a procedure of the SQL Server demo; rejected on 2026-12-25, the logic of a demo procedure is not that important
-- [ ] `0099-11-testing-recipes-missing-in-docs.md`: several result sets in one test, a test for every code object, running one test
+- [x] `0099-11-testing-recipes-missing-in-docs.md`: several result sets in one test, a test for every code object, running one test
 - [x] `0099-12-mandatory-assert.md`: a test without an assert fails, the assert value `no-error`
 - [x] `0099-13-demo-tests-on-xunit-v3.md`: the demo tests on xUnit v3, out of `DbLive.xunit.v3.Tests`
 - [x] `0099-14-test-projects-on-xunit-v3.md`: DbLive's own test projects on xUnit v3
@@ -36,6 +36,7 @@ Proposed order (2026-12-24): 0099-12, 0099-03, 0099-09. They are small, and ever
 Ideas about tests, not decided yet:
 - `tasks/ideas/migration-step-tests.md`: tests of a migration step on prepared data
 - `tasks/ideas/migration-breaking-change-check.md`: a heuristic check that a release does not break the previous application (schema compare)
+- `tasks/ideas/query-plan-tests.md`: a test fails when a procedure stops using an index
 
 `tasks/rejected/undo-test-data-round-trip.md` (data checks through undo) was rejected on 2026-11-06 with undo scripts (0096-46).
 

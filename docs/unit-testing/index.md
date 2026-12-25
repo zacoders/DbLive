@@ -17,6 +17,8 @@ Tutorial: [Add a Stored Procedure and a Unit Test](stored-proc-and-unit-test.md)
 
 Keep a test next to the object it tests (`Code/dbo/GetUser.sql` and `Code/dbo/GetUser.test.sql`). Use `Tests` for checks that span several objects or verify data rules.
 
+Write a test for every code object, at least one that calls it. A successful deployment does not show that the code works: SQL Server creates a procedure that reads a table that does not exist, and PostgreSQL creates a `plpgsql` function that reads a missing table or column. Both fail only when they are called, in a test or in production.
+
 ## Anatomy of a test
 
 ```sql
@@ -166,6 +168,44 @@ select OrderId, CustomerId from (values (3, 103), (1, 101)) as t (OrderId, Custo
 When the procedure promises an order, keep `rows`: it checks the order too. If `rows` fails only because of the order, its message says so: `The rows are the same, in another order.`
 
 A failed `rows-unordered` lists the expected rows that were not found and the actual rows that were not expected, the first 10 of each (see [What a failed test shows](#what-a-failed-test-shows)). Several result sets are still compared by position.
+
+### Several result sets in one test
+
+`rows` and its variants compare as many result sets as you expect, by position. So one test can check what a procedure returns and what it wrote to several tables:
+
+=== "SQL Server"
+
+    ```sql
+    -- Act
+    exec dbo.CreateOrder @CustomerId = 7;
+    select CustomerId, Status from dbo.Orders;
+    select Event from dbo.OrderLog;
+
+    -- Assert
+    select assert = 'rows';
+    select 7 as CustomerId, 'New' as Status;   -- what the procedure returned
+    select 7 as CustomerId, 'New' as Status;   -- dbo.Orders
+    select 'Created' as Event;                 -- dbo.OrderLog
+    ```
+
+=== "PostgreSQL"
+
+    ```sql
+    -- Act
+    select * from create_order(7);
+    select customer_id, status from orders;
+    select event from order_log;
+
+    -- Assert
+    select 'rows' as assert;
+    select 7 as customer_id, 'New' as status;   -- what the function returned
+    select 7 as customer_id, 'New' as status;   -- orders
+    select 'Created' as event;                  -- order_log
+    ```
+
+- To expect no rows in one of the result sets, select its columns with a condition that is never true: `select 0 as CustomerId where 1 = 0;`.
+- The message of a failed test names the result set: `Result set 2:`.
+- The assertion is the same for all result sets of a test. To compare one with `rows-unordered` and another with `rows`, write two tests and put the arrange into a shared [`setup.test.sql`](#shared-setup-with-setuptestsql).
 
 ### What a failed test shows
 
@@ -536,6 +576,19 @@ public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
 
 ![Visual Studio Tests](../visual-studio-tests.png)
 
+### Run one test
+
+While you work on one procedure, run only its tests. The filter takes a part of the path of the test file, in any case:
+
+```bash
+dotnet test --filter "DisplayName~GetUser"
+```
+
+- The fixture still deploys the whole project into a new database, so the test runs against the scripts as they are now.
+- Do not add `--no-build` after you changed a script: the scripts are embedded in the dll of the SQL project, and the test would run the old ones.
+- When no test matches the filter, `dotnet test` prints `No test matches the given testcase filter` and exits with 0, as after a successful run. In a script or for an AI agent, make it an error: `dotnet test --filter "DisplayName~GetUser" -- RunConfiguration.TreatNoTestsAsError=true`. On Microsoft.Testing.Platform the filter is the same, and the exit code is 8 without that option.
+- On [MSTest](#mstest) the property is `Name`: `dotnet test --filter "Name~GetUser"`. `DisplayName` finds no test there.
+
 ### Deployment tests
 
 `[SqlDeployFact]` deploys the project to an empty database the way production does (the release, the breaking phase, the breaking phase again) and checks that the second breaking deployment does not change the schema. It takes the same fixture builders: [Deployment Tests](deployment-tests.md).
@@ -683,6 +736,7 @@ public class DeploymentTests
 - Use an attribute of your own, as above, and not `[DynamicData]`. When the project has an error, such as a file outside the [project folders](../project/structure.md#folders), the test fails with the message of DbLive; with `[DynamicData]` it says only "Exception has been thrown by the target of an invocation".
 - On MSTest 3 write `[ClassCleanup(ClassCleanupBehavior.EndOfClass)]`: without it, the databases of all test classes stay until the end of the test run. MSTest 4 always cleans up at the end of the class and has no `ClassCleanupBehavior`.
 - A SQL project without any SQL test fails this test on MSTest: "Property or method GetData on SqlTestFilesAttribute returns empty IEnumerable<object[]>".
+- To [run one test](#run-one-test), filter by `Name`: `dotnet test --filter "Name~GetUser"`.
 - For PostgreSQL or a server you run, change the [fixture builder](#1-a-fixture-builder).
 
 The project [DemoMSSQL.MSTest.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.MSTest.Tests) has these classes.
