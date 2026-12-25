@@ -17,13 +17,15 @@ internal class MigrationsDeployer(
 
 		_logger.Information("Deploying migrations.");
 
-		IOrderedEnumerable<Migration> migrationsToApply = await GetMigrationsToApplyAsync(project).ConfigureAwait(false);
+		IReadOnlyList<Migration> migrationsToApply = await GetMigrationsToApplyAsync(project).ConfigureAwait(false);
 
-		if (!migrationsToApply.Any())
+		if (migrationsToApply.Count == 0)
 		{
 			_logger.Information("No migrations to apply.");
 			return;
 		}
+
+		_logger.Information("Migrations to apply: {ToApplyCount}.", migrationsToApply.Count);
 
 		foreach (Migration migration in migrationsToApply)
 		{
@@ -31,14 +33,28 @@ internal class MigrationsDeployer(
 		}
 	}
 
-	internal protected async Task<IOrderedEnumerable<Migration>> GetMigrationsToApplyAsync(ProjectSnapshot project)
+	internal protected async Task<IReadOnlyList<Migration>> GetMigrationsToApplyAsync(ProjectSnapshot project)
 	{
 		HashSet<long> appliedVersions = (await _da.GetAppliedMigrationVersionsAsync().ConfigureAwait(false)).ToHashSet();
 
-		_logger.Information("Applied migration versions in target database: {AppliedVersions}.", appliedVersions.Count == 0 ? "none" : string.Join(", ", appliedVersions.OrderBy(v => v)));
+		LogAppliedMigrations(appliedVersions);
 
-		IEnumerable<Migration> migrationsToApply = project.Migrations.Where(m => !appliedVersions.Contains(m.Version));
+		return [.. project.Migrations.Where(m => !appliedVersions.Contains(m.Version)).OrderBy(m => m.Version)];
+	}
 
-		return migrationsToApply.OrderBy(m => m.Version);
+	// a summary, not the list of versions: the list grows with the project, and dblive.migration has it.
+	private void LogAppliedMigrations(HashSet<long> appliedVersions)
+	{
+		if (appliedVersions.Count == 0)
+		{
+			_logger.Information("Applied migrations in target database: none.");
+			return;
+		}
+
+		_logger.Information(
+			"Applied migrations in target database: {AppliedCount}, the latest {LatestAppliedVersion}.",
+			appliedVersions.Count,
+			appliedVersions.Max()
+		);
 	}
 }
