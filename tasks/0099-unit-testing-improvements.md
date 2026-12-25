@@ -25,6 +25,9 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [ ] `0099-10-connection-string-of-test-database.md`: C# tests connect to the test database
 - [ ] `0099-11-testing-recipes-missing-in-docs.md`: several result sets in one test, a test for every code object, running one test
 - [x] `0099-12-mandatory-assert.md`: a test without an assert fails, the assert value `no-error`
+- [ ] `0099-13-demo-tests-on-xunit-v3.md`: the demo tests on xUnit v3, out of `DbLive.xunit.v3.Tests`
+- [ ] `0099-14-test-projects-on-xunit-v3.md`: DbLive's own test projects on xUnit v3
+- [ ] `0099-15-remove-dblive-xunit.md`: the package `DbLive.xunit` (xUnit v2) is removed; after 0099-13 and 0099-14
 
 Proposed order (2026-12-24): 0099-12, 0099-03, 0099-09. They are small, and every project needs them.
 
@@ -38,7 +41,8 @@ Ideas about tests, not decided yet:
 3.0.0 (maintainer, 2026-12-24). It takes everything of #99 that makes a passing test fail, so that no other major version follows soon:
 - a test without an assert fails (0099-12);
 - a result set after `no-error`, `has-rows`, `row-count=N`, `empty` or `single-row` fails the test (0099-12);
-- a first column named `expect` has a meaning of its own (0099-03).
+- a first column named `expect` has a meaning of its own (0099-03);
+- the package `DbLive.xunit` (xUnit v2) is removed (0099-15, maintainer, 2026-12-25).
 
 Every merge to `main` is a release, so 0099-12 and 0099-03 are merged with one PR, whose title starts with `BREAKING CHANGE:`.
 
@@ -52,3 +56,4 @@ Every merge to `main` is a release, so 0099-12 and 0099-03 are merged with one P
 - 2026-11-29: the idea `tasks/ideas/tests-without-xunit-v2.md` became 0099-06 (decision of the maintainer: a core without a test framework, then MSTest and xUnit v3 next to xUnit v2; NUnit and TUnit optional).
 - 2026-12-23: the maintainer rejected the helpers (0099-01) in favor of plain SQL in `setup.test.sql`, described in the docs, and took the rerun of deadlocked tests into work (0099-08).
 - 2026-12-24: an agent went through the testing features as a user, with test runs on SQL Server 2025 and PostgreSQL 18 (chat with the maintainer). The maintainer agreed to: 0099-09, 0099-10 and 0099-11 added, `message` of 0099-03 as a part of the text, 0099-04 rejected, NUnit and TUnit only if needed. The agent's view of the rest, not a decision: no new kinds of assert and no more work on parallel tests; the next large feature is a test of a migration on prepared data (`tasks/ideas/migration-step-tests.md`, Notes).
+- 2026-12-25: the maintainer decided to remove `DbLive.xunit` and to move everything to xUnit v3 (0099-13 to 0099-15). Before, 0099-06 kept the package for xUnit v2.

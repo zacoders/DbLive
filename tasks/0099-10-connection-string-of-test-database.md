@@ -15,7 +15,7 @@ Two kinds of tests need it, and a SQL test cannot replace either:
 Today the user writes an `IDbLiveFixtureBuilder` that starts the container and keeps the connection string.
 
 ## Fix
-A read-only `ConnectionString` on `DbLiveTestDatabase`, and on `DbLiveTestFixture` of `DbLive.xunit` and `DbLive.xunit.v3`, which takes it from there. It is the string that the fixture builder gave to `SetDbConnection`, with the name of the new database.
+A read-only `ConnectionString` on `DbLiveTestDatabase`, and on `DbLiveTestFixture` of `DbLive.xunit.v3`, which takes it from there. It is the string that the fixture builder gave to `SetDbConnection`, with the name of the new database.
 
 `DbLiveTestFixture.ConnectionString` before `InitializeAsync` throws, as `Tester` does.
 
@@ -25,17 +25,18 @@ The docs say what differs from a SQL test:
 
 ## Where
 - `src/DbLive/Testing/DbLiveTestDatabase.cs`, `src/DbLive/Common/IDbLiveDbConnection.cs` (internal, has the string)
-- `src/DbLive.xunit/SqlTest/DbLiveTestFixture.cs`, `src/DbLive.xunit.v3/SqlTest/DbLiveTestFixture.cs`
-- `PublicAPI.Unshipped.txt` of the three packages
+- `src/DbLive.xunit.v3/SqlTest/DbLiveTestFixture.cs`
+- `PublicAPI.Shipped.txt` of the two packages
 
 ## Docs to update
-- `docs/llms-full.txt` §8.2, §11.6, §13.2, §13.4
+- `docs/llms-full.txt` §8.2, §11.6, §13.2
 - `docs/unit-testing/index.md` (a section about C# tests against the test database)
 
 ## Done when
-- [ ] `ConnectionString` on the three types, with tests
+- [ ] `ConnectionString` on the two types, with tests
 - [ ] A demo test on each engine that calls a procedure from C# through it
 - [ ] Docs updated, with an example of a test with two sessions
 
 ## Notes
 - 2026-12-24: found while an agent went through the testing features as a user (chat with the maintainer). The maintainer agreed to add the task.
+- 2026-12-25: `DbLive.xunit` is out of this task, 0099-15 removes it.
