@@ -1,12 +1,12 @@
 # Deployment Tests
 
-`[SqlDeployFact]` (package `DbLive.xunit` for xUnit v2, `DbLive.xunit.v3` for xUnit v3) checks that the whole project deploys to an empty database the way production does, and that the scripts that run on every breaking deployment can run again without changing the schema. It goes into the test project of the [SQL tests](index.md#running-tests-in-visual-studio-and-ci-xunit) and takes the same [fixture builders](index.md#1-a-fixture-builder):
+`[SqlDeployFact]` (package `DbLive.xunit.v3` for xUnit v3, `DbLive.xunit` for xUnit v2) checks that the whole project deploys to an empty database the way production does, and that the scripts that run on every breaking deployment can run again without changing the schema. It goes into the test project of the [SQL tests](index.md#running-tests-in-visual-studio-and-ci-xunit) and takes the same [fixture builders](index.md#1-a-fixture-builder):
 
 ```csharp
 using DbLive.MSSQL;
 using DbLive.xunit;
 using System.Reflection;
-using Xunit.Abstractions;
+using Xunit;
 
 public class DeploymentTests(ITestOutputHelper output)
 {
@@ -24,7 +24,7 @@ public class DeploymentTests(ITestOutputHelper output)
 }
 ```
 
-On xUnit v3 the code is the same without `using Xunit.Abstractions;`: `ITestOutputHelper` is in the namespace `Xunit`.
+On xUnit v2 the code is the same with `using Xunit.Abstractions;` instead of `using Xunit;`: `ITestOutputHelper` is in that namespace.
 
 `DeploymentTest` is not an xUnit fixture, so the test class needs no `IAsyncLifetime`: `DeployAsync` gets a new database from the fixture builder, deploys it, drops it when `dropDatabaseOnComplete` is true, also after a failed deployment, and disposes the builder. When the drop fails after a failed deployment, the test fails with the error of the deployment, and the error of the drop goes to the test output.
 

@@ -33,7 +33,7 @@ This is what `DbLive.xunit` gives on xUnit v2. Each adapter task checks its fram
 ## Plan
 1. The core (0099-06-01): public types in `DbLive`, namespace `DbLive.Testing`, with no dependency on a test framework. `DbLive.xunit` becomes a thin adapter over the core. Its public API does not change, and its tests pass unchanged.
 2. xUnit v3 (0099-06-02). It is the closest framework to xUnit v2 and the current xUnit. A user of `DbLive.xunit` moves to it in the same way xUnit itself moves from v2 to v3.
-3. MSTest (0099-06-03).
+3. MSTest (0099-06-03): a recipe in the docs, no package (maintainer, 2026-12-25).
 4. NUnit (0099-06-04) and TUnit (0099-06-05): not now, only if a user needs them (maintainer, 2026-12-24).
 
 Each adapter task starts with a spike: a test project on that framework against `src/Demo/DemoMSSQL`, built on the core only and checked against the list above. The spike decides between two forms:
@@ -44,20 +44,22 @@ Each adapter task starts with a spike: a test project on that framework against 
 A package costs more than a recipe: PublicAPI files, a README, a test project in CI, a pack step in `.github/workflows/cicd.yml`, and a range of framework versions to follow. A recipe also needs a test: a test project in the repository that follows the recipe as written, as `TestsWithoutXunitRecipeTests` does for the recipe without xUnit. A framework with frequent major releases (TUnit) is better served by a recipe.
 
 Open questions:
-- [ ] The template (`dotnet new dblive`) creates an xUnit v2 test project. When 0099-06-02 is done, should it switch to xUnit v3, or offer a choice `--test-framework` (xunit2, xunit3, mstest)? Proposed: switch to xUnit v3, and add a choice only when a second framework gets a package.
-- [ ] Once xUnit v3 is done, should the docs keep xUnit v2 (`DbLive.xunit`) as an equal option or call it the old way? Proposed: keep the package as it is, and lead the docs with xUnit v3.
+- [x] Should the template (`dotnet new dblive`) offer a choice `--test-framework` (xunit2, xunit3, mstest)? Maintainer, 2026-12-25 (chat): no, MSTest is only a recipe.
+- [x] The template creates an xUnit v2 test project. Should it switch to xUnit v3? Maintainer, 2026-12-25 (chat): yes. Done with `xunit.v3.mtp-off`, so `dotnet test` works on the .NET 10 SDK without a `global.json` (Notes).
+- [x] Once xUnit v3 is done, should the docs keep xUnit v2 (`DbLive.xunit`) as an equal option or call it the old way? Maintainer, 2026-12-25 (chat): the docs show xUnit v3 first. The package `DbLive.xunit` stays as it is, and the docs say what differs on xUnit v2.
 
 ## Tasks
 - [x] `0099-06-01-testing-core.md`: the core without a test framework, and `DbLive.xunit` over it
 - [x] `0099-06-02-xunit-v3.md`: xUnit v3
-- [ ] `0099-06-03-mstest.md`: MSTest
+- [ ] `0099-06-03-mstest.md`: MSTest, a recipe in the docs
 - [x] `rejected/0099-06-04-nunit.md`: NUnit, done if a user needs it
 - [x] `rejected/0099-06-05-tunit.md`: TUnit, done if a user needs it
 
 ## Done when
 - [ ] 0099-06-01, 0099-06-02 and 0099-06-03 closed
 - [x] 0099-06-04 and 0099-06-05 closed, or the decision not to do them recorded in them (2026-12-24)
-- [ ] The template question decided and done
+- [x] The template question decided and done (2026-12-25)
+- [x] The docs lead with xUnit v3 (2026-12-25)
 
 ## Notes
 - 2026-11-14 (idea): came up in 0096-81, which made `DropDbAsync` internal. Without xUnit, nothing drops a test database with a random name. A fixture without xUnit for that alone would add a public type in place of `IDbLiveDA` and would cover only part of what such a user does not get.
@@ -68,3 +70,8 @@ Open questions:
 - 2026-11-29: 0099-06-02 built the package `DbLive.xunit.v3` on the core, with no change to the core. For the template question: since 4.0, `xunit.v3` runs on Microsoft.Testing.Platform v2, and on the .NET 10 SDK `dotnet test` in its default VSTest mode fails for such a project (verified). A template on xUnit v3 needs a `global.json` with `{ "test": { "runner": "Microsoft.Testing.Platform" } }` next to the `.slnx`, or `xunit.v3.mtp-off` in place of `xunit.v3`.
 - Maintainer, 2026-11-29 (chat): 0099-06-02 closed without its step "Update the template as decided in 0099-06": the template is done here, under "The template question decided and done".
 - Maintainer, 2026-12-24 (chat): NUnit and TUnit are not done now. When a user needs one of them, its task moves back from `tasks/rejected/`.
+- Maintainer, 2026-12-25 (chat): MSTest stays a recipe in the docs. A package would not give "Go to source" of the `.sql` file either (0099-06-03, Notes), so it adds too little. For the same reason the template gets no `--test-framework`.
+- 2026-12-25: the template creates an xUnit v3 test project: `DbLive.xunit.v3`, `xunit.v3.mtp-off` 4.0.3, `<OutputType>Exe</OutputType>`, `[SqlFact]` without a fixture type. `package-tests/Template.cs` expects `DbLive.xunit.v3`. Verified with the packages of this branch: `package-tests.cs` passes for both providers on the .NET 11 SDK, and the solution of the template (SQL Server) passes its 3 tests on the .NET 10 SDK (10.0.303) without a `global.json`.
+- 2026-12-25: `dotnet new xunit` creates an xUnit v2 project on the .NET 10 and 11 SDK (verified). For a test project made by hand the docs replace `xunit` with `xunit.v3.mtp-off`: the commands and the code of `docs/unit-testing/index.md` give 3 passing tests on the .NET 10 SDK (verified). Not used: `dotnet new xunit3` needs `dotnet new install xunit.v3.templates` first, references `xunit.v3.mtp-v2` and writes a `global.json`.
+- 2026-12-25: docs that now lead with xUnit v3: `docs/llms-full.txt` (§13.1-13.3 on xUnit v3, §13.4 is xUnit v2; §2, §3.2, §8.2, §11.1, §18.1, §19), `docs/llms.txt`, `docs/unit-testing/index.md` (the section "xUnit v3" is now "xUnit v2"), `docs/unit-testing/deployment-tests.md`, `docs/index.md`, `docs/project/index.md`, `docs/deployment/index.md`, `docs/gettingstarted.md`, `README.md`, the READMEs of the packages. The demo test projects stay on xUnit v2: they are the end-to-end tests of `DbLive.xunit`.
+- For the release note of this task: `dotnet new dblive` creates an xUnit v3 test project; existing projects do not change.

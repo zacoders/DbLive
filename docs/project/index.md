@@ -26,7 +26,7 @@ MyDb/
 |---------|------|----------|
 | `MyDb` | class library | `Scripts/`, an empty marker class; names it in `DbLiveScriptsFolder` and references the `DbLive` package, which embeds the scripts |
 | `MyDb.Deploy` | console app | the deployer; references `MyDb` and `DbLive.MSSQL` (or `DbLive.PostgreSQL`) |
-| `MyDb.Tests` | xUnit test project | SQL tests and deployment tests; references `MyDb`, `DbLive.xunit` and `DbLive.Testcontainers.MSSQL` (a test database in Docker; brings the provider), or the provider alone to test on a server you run |
+| `MyDb.Tests` | xUnit test project | SQL tests and deployment tests; references `MyDb`, `DbLive.xunit.v3` and `DbLive.Testcontainers.MSSQL` (a test database in Docker; brings the provider), or the provider alone to test on a server you run |
 
 The deployer and the tests find the SQL project through its assembly, for example `typeof(MyDbMarker).Assembly` where `public sealed class MyDbMarker { }` is declared in `MyDb`.
 
@@ -40,7 +40,7 @@ The `DbLive` package embeds the scripts when the project builds. The `.csproj` o
 </PropertyGroup>
 ```
 
-The provider packages and `DbLive.xunit` bring `DbLive`, so a project that references one of them gets it. A project with only scripts (`MyDb` in the separate-projects layout) references it directly:
+The provider packages, `DbLive.xunit.v3` and `DbLive.xunit` bring `DbLive`, so a project that references one of them gets it. A project with only scripts (`MyDb` in the separate-projects layout) references it directly:
 
 ```bash
 dotnet add package DbLive

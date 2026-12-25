@@ -106,7 +106,7 @@ builder.LogToConsole();                                   // console
 builder.LogTo(loggerFactory);                             // the logging of the application (Microsoft.Extensions.Logging)
 builder.LogTo(mySerilogLogger);                           // any Serilog logger
 builder.LogTo(TestContext.WriteLine);                     // a delegate, one line per event: the output of a test
-builder.LogToXUnitOutput(testOutputHelper);               // xUnit test output (DbLive.xunit, DbLive.xunit.v3)
+builder.LogToXUnitOutput(testOutputHelper);               // xUnit test output (DbLive.xunit.v3, DbLive.xunit)
 ```
 
 The console and the delegate log Information and above. Another minimum level is a `LogLevel` of `Microsoft.Extensions.Logging`:

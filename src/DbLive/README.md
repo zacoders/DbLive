@@ -6,7 +6,7 @@ This is the core package. Install it through a database provider:
 
 - `DbLive.MSSQL`: SQL Server and Azure SQL
 - `DbLive.PostgreSQL`: PostgreSQL
-- `DbLive.xunit`, `DbLive.xunit.v3`: run SQL tests as xUnit v2 or v3 tests
+- `DbLive.xunit.v3`, `DbLive.xunit`: run SQL tests as xUnit v3 or v2 tests
 - `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`: a test database in Docker for the SQL tests
 
 It embeds the scripts folder that the `.csproj` names, `<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>`, in the project's assembly, also when the project references it through these packages. A project with only SQL scripts references `DbLive` itself.

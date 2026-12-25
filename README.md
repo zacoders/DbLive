@@ -60,7 +60,7 @@ dotnet run --project MyDb               # deploys to the local database named in
 The template creates a solution with two projects:
 
 - `MyDb`: the SQL in `Scripts/` (a migration, a procedure with its test, a data rule test, `settings.json` with the `ProjectId`) and the deployer `Program.cs`.
-- `MyDb.Tests`: every SQL test file as an xUnit test case, and the deployment test, which deploys the project as production does: the release, then the breaking phase twice. The database runs in Docker (Testcontainers), so Docker must be running.
+- `MyDb.Tests`: every SQL test file as an xUnit v3 test case, and the deployment test, which deploys the project as production does: the release, then the breaking phase twice. The database runs in Docker (Testcontainers), so Docker must be running.
 
 The projects reference the DbLive packages of the template's version; `dotnet new install DbLive.Templates` updates it.
 
@@ -81,7 +81,7 @@ dotnet add package DbLive.MSSQL      # or DbLive.PostgreSQL; brings the DbLive p
 In the test project, for SQL unit tests:
 
 ```bash
-dotnet add package DbLive.xunit                  # xUnit v2; DbLive.xunit.v3 for xUnit v3
+dotnet add package DbLive.xunit.v3               # xUnit v3; DbLive.xunit for xUnit v2
 dotnet add package DbLive.Testcontainers.MSSQL   # or DbLive.Testcontainers.PostgreSQL: the test database runs in Docker
 ```
 
@@ -186,7 +186,7 @@ Use SQL tests to:
 - Check data rules and constraints
 - Validate migration outcomes
 
-Tests are plain SQL. DbLive.xunit (xUnit v2) and DbLive.xunit.v3 (xUnit v3) provide the `[SqlFact]` attribute and fixture so each SQL test file becomes a test case. The fixture is one line; `DbLive.Testcontainers.MSSQL` starts SQL Server in Docker for it ([Unit Testing](docs/unit-testing/index.md#running-tests-in-visual-studio-and-ci-xunit)):
+Tests are plain SQL. DbLive.xunit.v3 (xUnit v3) and DbLive.xunit (xUnit v2) provide the `[SqlFact]` attribute and fixture so each SQL test file becomes a test case. The fixture is one line; `DbLive.Testcontainers.MSSQL` starts SQL Server in Docker for it ([Unit Testing](docs/unit-testing/index.md#running-tests-in-visual-studio-and-ci-xunit)):
 
 ```csharp
 public class MyDbTestFixture()
@@ -379,7 +379,7 @@ DbLive design follows [zero-downtime, backward-compatible delivery](docs/databas
 This repository includes working demos under **`src/Demo`**:
 
 - **DemoMSSQL** — MSSQL with migrations, code, tests, BeforeDeploy/AfterDeploy, and breaking changes
-- **DemoMSSQL.Tests** — xUnit + `[SqlFact]` + Testcontainers
+- **DemoMSSQL.Tests** — xUnit v2 + `[SqlFact]` + Testcontainers
 - **Demo.PostgreSQL.Chinook** — PostgreSQL sample (Chinook demo database)
 - **Demo.PostgreSQL.Chinook.Tests** — PostgreSQL tests with Docker
 - **AdventureWorks.Database** / **AdventureWorks.Tests** — AdventureWorks demo
@@ -392,5 +392,5 @@ Use them as templates for structure, `settings.json`, and test setup.
 
 - **License:** [MIT](LICENSE)
 - **Repository:** [github.com/zacoders/DbLive](https://github.com/zacoders/DbLive)
-- **NuGet:** DbLive, DbLive.MSSQL, DbLive.PostgreSQL, DbLive.xunit, DbLive.xunit.v3, DbLive.Testcontainers.MSSQL, DbLive.Testcontainers.PostgreSQL, DbLive.Templates
+- **NuGet:** DbLive, DbLive.MSSQL, DbLive.PostgreSQL, DbLive.xunit.v3, DbLive.xunit, DbLive.Testcontainers.MSSQL, DbLive.Testcontainers.PostgreSQL, DbLive.Templates
 - **Releases:** [release notes](https://github.com/zacoders/DbLive/releases) with the upgrade steps for breaking changes; [versioning policy](docs/versioning.md)

@@ -5,7 +5,6 @@ using DbLive.PostgreSQL;
 #endif
 using DbLive.xunit;
 using System.Reflection;
-using Xunit.Abstractions;
 
 namespace MyDbNamespace.Tests;
 
