@@ -17,7 +17,7 @@ DbLive logs to `Microsoft.Extensions.Logging`, and the console takes a minimum l
 ## Goal
 An application that uses `Microsoft.Extensions.Logging` passes its `ILoggerFactory` to DbLive, and the log of DbLive goes where the application logs, under the log level filters of the application. `LogToConsole` and `LogTo(Action<string>)` take a minimum level.
 
-Decision of the maintainer, 2026-12-23: a bridge from the Serilog logger inside DbLive to `ILoggerFactory`; the minimum level is part of the same task. Replacing Serilog inside DbLive is a separate idea: `tasks/ideas/microsoft-extensions-logging-instead-of-serilog.md`.
+Decision of the maintainer, 2026-12-23: a bridge from the Serilog logger inside DbLive to `ILoggerFactory`; the minimum level is part of the same task. Replacing Serilog inside DbLive was a separate task, rejected on 2026-12-25: `tasks/rejected/0099-20-microsoft-extensions-logging-instead-of-serilog.md`.
 
 **Do it before the branch `more-test-frameworks` is merged.** `LogTo(Action<string>)` (0099-06-01) is not released yet, so its signature can still change. After the release the same change is a changed line in `PublicAPI.Shipped.txt`, a breaking change.
 
