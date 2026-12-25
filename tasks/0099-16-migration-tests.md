@@ -25,6 +25,9 @@ All tests pass. In production the phones of the inactive persons are not moved, 
 
 It is also the one large hole in the main promise of DbLive, that every change of the database can be verified (0099-05).
 
+## Two variants
+Not decided (2026-12-25, maintainer: still thinking). There are two designs: **variant A**, a test per data case that is rolled back, and **variant B**, a line of test data that runs between the migrations of a test deployment. The scope, the open questions (but the first one), the plan, the docs and "Done when" are written for variant A; "Variant B" says what it changes.
+
 ## Scope
 Decided 2026-12-25 (chat with the maintainer): start with the smallest form, the migration test only, of two files:
 
@@ -54,7 +57,7 @@ Not in this task, each can come later:
 
 What such a test does not show, for the docs: data that nobody thought of (a run on a copy of production is still worth it for a complex move), the time a migration takes and the locks it holds on a large table.
 
-## Design
+## Variant A: a test per data case, rolled back
 Versions are deployed one by one, because the tests of version 5 need the database at version 4:
 
 ```
@@ -71,8 +74,46 @@ Decided:
 - 2026-11-02: a test is two files, the data and the check, as `setup.test.sql` and a SQL test are.
 - 2026-12-25: the data is prepared before the migration, in the old schema. After it, the test would be a SQL test with `setup.test.sql`.
 
+## Variant B: a line of test data
+Proposed by the maintainer 2026-12-25: the data is a line of scripts of its own, not connected with the production deployment. A test deployment runs them, a production deployment does not.
+
+```
+Migrations/004.migration.sql
+TestData/004.persons.sql           the data, in the schema of version 4
+Migrations/005.migration.sql       the move runs on rows
+TestData/person-phones.test.sql    the check: a SQL test, with the usual assertions
+```
+
+How it works (proposal):
+- **The version in the name** says which schema the data is written for. A file of version V runs after every migration with a version up to V and before the next one, in a transaction of its own. A migration V need not exist, so it works with timestamp versions too.
+- **A folder of its own**, `TestData/` (a setting, like the other folders), not `Migrations/`: there `5.testing.data.sql` without a migration 5 is a migration, and a production deployment runs it (verified).
+- **Never in production**: no public flag. An internal one, like `DeployParameters.RecreateDatabase`, is set only by the test deployments of `DbLive.Testing`.
+- **The checks** are the files of `TestData/` that match `TestFilePatterns`, as in `Code/`. They run after the release and again after the breaking phase, so they also show what the breaking scripts do to the data.
+- **A pass of its own**: `[SqlDeployFact]` does what it does today, and when the project has `TestData/`, it deploys once more to a second new database, with the data, and runs only the checks of `TestData/` there. `[SqlFact]` does not change. Reason: rows that every SQL test sees break tests that exist (Notes).
+- The data files have no checksum and no row in the `dblive` tables: every test database is new, so they can be edited at any time.
+
+For it:
+- Every later migration runs on the rows too, without a new test: a `not null` column without a default, a unique index on duplicates, a constraint that existing rows violate. On empty tables all of them pass.
+- One mechanism: the migrations commit as in production, `TransactionWrapLevel: None` included.
+- No new kind of check, no new test attribute, nothing new for MSTest.
+
+Against it:
+- One set of data: no test that a migration must fail on bad data, and a failed migration hides what comes after it.
+- The checks see the end of the line, not the state after each version. A later migration that changes the table changes the check.
+- It takes back two decisions of 2026-11-02 (variant A): the data does reach the next version, and the versions are one chain. The reason was that a later step runs on what the earlier steps left, not on data prepared for it. Here the data for migration 9 goes to `008.<name>.sql`, but the older rows are there too.
+
+In both variants the code objects do not exist yet when the migrations run, so a trigger of `Code/` does not fire during the move, and in production the one of the previous release does. Reference data that `AfterDeploy/` fills is not there either. For the docs, with the limits under "Scope".
+
+What it does to the questions below: `None`, the place of the files and how they run are answered by the design. The breaking scripts of the earlier versions have not run when a migration runs, as in the test deployments of today, so a migration that reads a column dropped by an earlier release is still not found.
+
+Open in variant B:
+- [ ] The pass with the data: a part of `[SqlDeployFact]` (nobody forgets to add it), or a test that the project adds itself?
+- [ ] One failed check fails the one case of `[SqlDeployFact]`, and the message names the files. Enough, or a test case per check?
+- [ ] `IDbLiveFixtureBuilder.GetBuilderAsync` is documented as "called once per fixture"; the second pass calls it twice.
+
 ## Open questions
 To answer before the work starts:
+- [ ] **Variant A or variant B?**
 - [ ] **Migrations without a transaction** (`TransactionWrapLevel: None`). They cannot run inside the transaction of a test (`create index concurrently`, `alter database`, a `do` block with `commit`), and large data moves are often written this way: the docs recommend it (§18.7). Skipping them would leave out much of what this task is for.
   - (a) Such a test gets a temporary database of its own: deployed up to the previous version, dropped after the test. Two mechanisms.
   - (b) Every migration test gets a database of its own. One mechanism, and the transactions commit as in production; but every test deploys all earlier versions, which is slow with hundreds of them. PostgreSQL `create database ... template` or a SQL Server backup may make it cheap (not verified).
@@ -117,6 +158,12 @@ Can be answered while working:
 - 2026-11-06: no undo test, undo scripts are removed (0096-46). The data compare through undo is rejected with them (`rejected/undo-test-data-round-trip.md`).
 - 2026-12-24: an agent that went through the testing features as a user proposed the smallest form, and named this the one large feature it would build.
 - 2026-12-25: the maintainer took the idea into work in that form, with the questions above. The one about earlier breaking scripts is new.
+- 2026-12-25: a prototype of variant B in a copy of the repository, on SQL Server 2025 and PostgreSQL 18, with the three deployments of `DbLiveDeploymentTest`. In it the data was visible to every SQL test; the pass of its own is not tried. Verified on both engines, except the demo (SQL Server only):
+  - the example: today it passes. With the data the null phone fails migration 005, and with that fixed the check reports the row of Eve (`Expected rows not found: 1`, `3, "333"`). The corrected migration passes, also with `TransactionWrapLevel: None` and with the project in one transaction (`Deployment`); on PostgreSQL also a `do` block with `commit` and `create index concurrently`;
+  - a later migration 006 with a `not null` column without a default passes today and fails on the data of version 4; a unique index on duplicates fails on it too;
+  - a deployment with the public `DeployParameters` did not run the data;
+  - data that every SQL test sees breaks tests: with two rows in `dbo.Orders`, 3 of the 14 tests of `DemoMSSQL` fail on the primary key, which their arrange sets itself, or on the row count. With ids from 1000001 one still fails, `Tests/Orders/select-order.test.sql`, which counts the rows of the whole table.
+- 2026-12-25: for (b) of the question about `TransactionWrapLevel: None`, a database per test: such a test is needed only until its migration is applied to every database, because an applied migration does not change. So a project has a few of them at a time, and the time of a deployment per test matters less (not measured).
 - Prior art: Sqitch has a `verify` script per change, run after the deployment. It has no test data.
 - For the later parts, from the idea (not verified):
   - Foreign keys off for the whole test, migration included: switching them back on before the migration checks the fake rows and fails. Then cascade actions do not run, and a migration that adds a foreign key fails on fake rows, so such a test needs the keys on.
