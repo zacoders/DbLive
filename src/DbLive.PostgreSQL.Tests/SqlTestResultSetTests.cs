@@ -715,7 +715,7 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Assert.True(result.IsSuccess, $"{test}: {result.ErrorMessage}");
 		}
 
-		// the fraction of a second in a range: lost on .NET 9 and later, not on .NET 8 (0099-17-01)
+		// the fraction of a second in a range was lost (0099-17-01)
 		foreach (string test in new[] { "Tests/other-null-position.sql", "Tests/other-numeric-scale.sql", "Tests/other-date.sql", "Tests/other-range.sql",
 			"Tests/other-fraction-in-tsrange.sql", "Tests/other-fraction-in-tstzrange.sql" })
 		{

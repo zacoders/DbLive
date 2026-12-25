@@ -62,7 +62,7 @@ Source code and issues: [github.com/zacoders/DbLive](https://github.com/zacoders
 
 ## Requirements
 
-- .NET 8, 9 or 10.
+- .NET 10 or later for the SQL project, its deployer and the test project. An application that only calls the database can run on any .NET version.
 - SQL Server 2016 SP1 or later, Azure SQL Database or Azure SQL Managed Instance.
 - PostgreSQL 13 or later.
 

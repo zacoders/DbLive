@@ -8,7 +8,7 @@ breaking: true
 # PostgreSQL: on .NET 9 and later `rows` misses a difference in an array of ranges with a NULL element
 
 ## Release note
-**PostgreSQL: `rows` sees the fraction of a second in an array of `tsrange` or `tstzrange` with a NULL element, also on .NET 9 and later.** Before, on .NET 9 and later, two such arrays that differed only in the fraction of a second were equal, so a test could pass by mistake. On .NET 8 they were compared correctly.
+**PostgreSQL: `rows` sees the fraction of a second in an array of `tsrange` or `tstzrange` with a NULL element.** Before, on .NET 9 and later, two such arrays that differed only in the fraction of a second were equal, so a test could pass by mistake. On .NET 8 they were compared correctly.
 
 To upgrade, run the tests. A test that fails now compared different values before: correct the expected value or the code. The message of a failed test also prints an array of ranges, points or `cidr` with a NULL element as it prints one without: `[{"X":1,"Y":2},null]`, not `["(1,2)",null]`.
 

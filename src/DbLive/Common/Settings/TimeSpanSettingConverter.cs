@@ -4,9 +4,8 @@ namespace DbLive.Common.Settings;
 
 /// <summary>
 /// A time span of <c>settings.json</c> and of the item settings files: <c>"hh:mm:ss"</c> or <c>"d.hh:mm:ss"</c>, with an
-/// optional fraction of a second (<c>"00:00:00.5"</c>), not negative. The same on every target framework: the converter of
-/// System.Text.Json is the one of the runtime, and .NET 9 and later also read the short forms of the format <c>c</c>
-/// (<c>"60"</c> as 60 days, <c>"02:00"</c> as 2 hours), which .NET 8 rejects. Here they are errors on every runtime:
+/// optional fraction of a second (<c>"00:00:00.5"</c>), not negative. The converter of System.Text.Json also reads the
+/// short forms of the format <c>c</c> (<c>"60"</c> as 60 days, <c>"02:00"</c> as 2 hours). Here they are errors:
 /// <c>"60"</c> meant as seconds would be 60 days.
 /// </summary>
 internal sealed class TimeSpanSettingConverter : JsonConverter<TimeSpan>

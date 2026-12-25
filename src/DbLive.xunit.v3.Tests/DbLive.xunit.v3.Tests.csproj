@@ -3,7 +3,7 @@
 	<!-- The tests of the package DbLive.xunit.v3, on substitutes, without Docker. The SQL tests and the deployment tests on a
 	     database server are in the demos: src/Demo/DemoMSSQL.Tests and the others. xunit v3 test projects are executables. -->
 	<PropertyGroup>
-		<TargetFramework>net8.0</TargetFramework>
+		<TargetFramework>net10.0</TargetFramework>
 		<OutputType>Exe</OutputType>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>

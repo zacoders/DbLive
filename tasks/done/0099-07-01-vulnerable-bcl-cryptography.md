@@ -7,7 +7,7 @@ closed: 2026-12-23
 # Restore fails on a vulnerable Microsoft.Bcl.Cryptography
 
 ## Release note
-`DbLive.MSSQL` references `Microsoft.Data.SqlClient` 6.1.8 (was 6.1.4) and no longer references `System.Security.Cryptography.Pkcs` itself: `SqlClient` brings a patched version now. `DbLive.MSSQL` 2.0.0 brought `Microsoft.Bcl.Cryptography` 10.0.14 into projects for .NET 8 and .NET 9, which has a known vulnerability (GHSA-jhxf-6qff-p2jg) and which NuGet audit reports as `NU1903`.
+`DbLive.MSSQL` references `Microsoft.Data.SqlClient` 6.1.8 (was 6.1.4) and no longer references `System.Security.Cryptography.Pkcs` itself: `SqlClient` brings a patched version now. `DbLive.MSSQL` 2.0.0 brought `Microsoft.Bcl.Cryptography` 10.0.14 into projects for .NET 8 and .NET 9, which has a known vulnerability (GHSA-jhxf-6qff-p2jg) and which NuGet audit reports as `NU1903`. For a project that stays on 2.0.0 see "The packages need .NET 10 or later".
 
 On Linux and macOS this `SqlClient` checks the certificate of the server against `HostNameInCertificate` and `ServerCertificate`, when the connection string sets them. 6.1.4 could ignore them, so a connection string with a wrong value that worked before fails now: correct the value.
 

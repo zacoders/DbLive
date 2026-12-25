@@ -12,7 +12,7 @@ DbLive logs to `Microsoft.Extensions.Logging`, and the console takes a minimum l
 - `LogTo(ILoggerFactory)` on `DbLiveBuilder`: the log of DbLive goes where the application logs, under its log level filters: `builder.LogTo(host.Services.GetRequiredService<ILoggerFactory>())`. The category is the full name of the class that logs, so `"DbLive": "Warning"` in `Logging:LogLevel` applies to the whole log.
 - `LogToConsole(LogLevel minimumLevel)`: `Warning` for a quiet log, `Debug` for the error of every failed attempt of a code file that is retried. `LogToConsole()` logs Information and above, as before.
 
-`DbLive` now references `Microsoft.Extensions.Logging.Abstractions` 8.0.0 or later, which the providers brought already. No change is needed to upgrade.
+`DbLive` now references `Microsoft.Extensions.Logging.Abstractions` 10.0.0 or later. The providers brought the package already, `DbLive.MSSQL` in version 9. If a project of yours references a lower version itself, raise it: the restore fails with `NU1605` otherwise.
 
 ## Goal
 An application that uses `Microsoft.Extensions.Logging` passes its `ILoggerFactory` to DbLive, and the log of DbLive goes where the application logs, under the log level filters of the application. `LogToConsole` and `LogTo(Action<string>)` take a minimum level.

@@ -37,9 +37,9 @@ internal static class SettingsTools
 	/// list, as if the key were missing; for a number or <c>true</c>/<c>false</c> it fails with an error of its own, for an enum
 	/// and a time span the converter of DbLive does (<see cref="EnumSettingConverter"/>, <see cref="TimeSpanSettingConverter"/>).
 	/// Without the check a <c>null</c> folder failed the load later with a NullReferenceException that named neither the file
-	/// nor the key, and a <c>null</c> item of TestFilePatterns matched every file. RespectNullableAnnotations is not on net8.0
-	/// and does not check the items of a list. The settings have no nested objects, so the keys and the items of the lists are
-	/// all there is to check, and a new key needs no line here.
+	/// nor the key, and a <c>null</c> item of TestFilePatterns matched every file. RespectNullableAnnotations does not
+	/// check the items of a list. The settings have no nested objects, so the keys and the items of the lists are all there is
+	/// to check, and a new key needs no line here.
 	/// </summary>
 	/// <exception cref="JsonException"/>
 	private static void CheckNoNulls(string json)

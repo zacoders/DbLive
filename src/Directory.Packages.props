@@ -13,8 +13,8 @@
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.2" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.2" />
-    <!-- The minimum version for users of DbLive, not the latest one: the lowest that Npgsql 10 brings on .NET 8. -->
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
+    <!-- The minimum version for users of DbLive, not the latest one: the lowest that Npgsql 10 brings on .NET 10. -->
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.SqlServer.SqlManagementObjects" Version="180.10.0" />
@@ -40,7 +40,7 @@
          FactAttribute takes the source file and line of the test (the attributes of DbLive.xunit.v3 pass them on).
          The test project DbLive.xunit.v3.Tests runs on the latest xunit.v3. A project on xunit.v3 2.x still restores, with
          the warning NU1608: this dependency is nearer in its graph than the exact version that xunit.v3.core pins
-         (tasks/done/0099-06-02-xunit-v3.md). On the .NET 8 SDK the restore fails with NU1107. -->
+         (tasks/done/0099-06-02-xunit-v3.md). -->
     <PackageVersion Include="xunit.v3.extensibility.core" Version="3.0.0" />
   </ItemGroup>
 </Project>

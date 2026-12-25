@@ -76,9 +76,9 @@ internal static class RowValueText
 
 		private static bool HasNoProperties(Type type)
 		{
-			// The element of a PostgreSQL array with NULL. .NET 9 and later give a Nullable<T> no properties, whatever T has (.NET 8
-			// gives those of T), so a tsrange was written by its ToString(), without the fraction of a second (0099-17-01).
-			// System.Text.Json writes its null itself and asks for the converter of T.
+			// The element of a PostgreSQL array with NULL. System.Text.Json gives a Nullable<T> no properties, whatever T has, so a
+			// tsrange was written by its ToString(), without the fraction of a second (0099-17-01). It writes the null itself and
+			// asks for the converter of T.
 			if (Nullable.GetUnderlyingType(type) is not null)
 			{
 				return false;

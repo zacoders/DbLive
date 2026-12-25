@@ -4,7 +4,7 @@ namespace DbLive.Tests.Common;
 
 /// <summary>
 /// The enum keys of settings.json and of the item settings files: only the name of a value, in any case. DbLive reads them
-/// with its own converter, not with JsonStringEnumConverter, so these tests on net8.0 hold on net9.0 and net10.0 too.
+/// with its own converter, not with JsonStringEnumConverter.
 /// </summary>
 public class EnumSettingConverterTests
 {
@@ -42,7 +42,7 @@ public class EnumSettingConverterTests
 	// a number that is not a value: JsonStringEnumConverter took it, and every migration ran without a transaction.
 	[InlineData("3")]
 	[InlineData("-1")]
-	// a number in a string: JsonStringEnumConverter took it, on .NET 8 also with allowIntegerValues: false.
+	// a number in a string: JsonStringEnumConverter took it.
 	[InlineData("\"3\"")]
 	[InlineData("\"-1\"")]
 	// a number of a value: the enums are internal, their numbers are not documented.
