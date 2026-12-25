@@ -32,6 +32,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [x] `0099-15-remove-dblive-xunit.md`: the package `DbLive.xunit` (xUnit v2) is removed
 - [ ] `0099-16-migration-tests.md`: a migration that moves data is tested on data prepared for it
 - [ ] `0099-17-drop-net8-and-net9.md`: the packages, the tests and the demos on `net10.0` only
+- [x] `0099-17-01-array-with-null-text-on-net9.md`: on .NET 9 and later `rows` misses a difference in a PostgreSQL array of ranges with a NULL element
 - [ ] `0099-18-default-image-postgres-19.md`: the default PostgreSQL image is `postgres:19`
 - [ ] `0099-19-applied-versions-log-summary.md`: a summary of the applied migrations in the log instead of the list; in 3.0.0, not breaking
 - [x] `rejected/0099-20-microsoft-extensions-logging-instead-of-serilog.md`: `Microsoft.Extensions.Logging` inside DbLive instead of Serilog; rejected on 2026-12-25, the maintainer likes the console output of Serilog
@@ -49,7 +50,8 @@ Ideas about tests, not decided yet:
 - a test without an assert fails (0099-12);
 - a result set after `no-error`, `has-rows`, `row-count=N`, `empty` or `single-row` fails the test (0099-12);
 - a first column named `expect` has a meaning of its own (0099-03);
-- the package `DbLive.xunit` (xUnit v2) is removed (0099-15, maintainer, 2026-12-25).
+- the package `DbLive.xunit` (xUnit v2) is removed (0099-15, maintainer, 2026-12-25);
+- on .NET 9 and later, a PostgreSQL array of `tsrange` or `tstzrange` with a NULL element that differs in a fraction of a second (0099-17-01).
 
 Other breaking changes that go with it, not about tests (maintainer, 2026-12-25), so that they do not need 4.0.0:
 - the packages no longer target `net8.0` and `net9.0` (0099-17);

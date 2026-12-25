@@ -689,6 +689,16 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 				select 'rows' as assert;
 				select array['[1,3)'::int4range, null] as v;
 				""")
+			.AddFile("Tests/other-fraction-in-tsrange.sql", """
+				select array['[2026-01-01 10:00:00,2026-01-02)'::tsrange, null] as v;
+				select 'rows' as assert;
+				select array['[2026-01-01 10:00:00.5,2026-01-02)'::tsrange, null] as v;
+				""")
+			.AddFile("Tests/other-fraction-in-tstzrange.sql", """
+				select array['[2026-01-01 10:00:00+00,2026-01-02 00:00+00)'::tstzrange, null] as v;
+				select 'rows' as assert;
+				select array['[2026-01-01 10:00:00.5+00,2026-01-02 00:00+00)'::tstzrange, null] as v;
+				""")
 			.AddFile("Tests/open-against-closed-path-in-array-with-null.sql", """
 				select array['((0,0),(1,1))'::path, null] as v;
 				select 'rows' as assert;
@@ -705,7 +715,9 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Assert.True(result.IsSuccess, $"{test}: {result.ErrorMessage}");
 		}
 
-		foreach (string test in new[] { "Tests/other-null-position.sql", "Tests/other-numeric-scale.sql", "Tests/other-date.sql", "Tests/other-range.sql" })
+		// the fraction of a second in a range: lost on .NET 9 and later, not on .NET 8 (0099-17-01)
+		foreach (string test in new[] { "Tests/other-null-position.sql", "Tests/other-numeric-scale.sql", "Tests/other-date.sql", "Tests/other-range.sql",
+			"Tests/other-fraction-in-tsrange.sql", "Tests/other-fraction-in-tstzrange.sql" })
 		{
 			TestRunResult result = await tester.RunTestAsync(Output.WriteLine, test);
 			Assert.False(result.IsSuccess, test);

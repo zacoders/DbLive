@@ -49,4 +49,6 @@ Open question:
 - [ ] Docs updated, `mkdocs build --strict` passes
 
 ## Notes
+- 2026-12-25, checked in a copy of the repository with every project on `net10.0` (verified): the solution builds without warnings, also with `Microsoft.Extensions.Logging.Abstractions` 10.0.0. One test failed, because of a bug of DbLive on .NET 9 and later, fixed since: `done/0099-17-01-array-with-null-text-on-net9.md`. The other tests pass, with the databases in Docker; `package-tests.cs` was not run.
+- A project on `net8.0` or `net9.0` that updates fails to restore (verified with the packed `DbLive.PostgreSQL`): `error NU1202: Package DbLive.PostgreSQL 3.0.0 is not compatible with net8.0 (.NETCoreApp,Version=v8.0). Package DbLive.PostgreSQL 3.0.0 supports: net10.0 (.NETCoreApp,Version=v10.0)`. A project on `net11.0` restores.
 - Adding `net11.0` is not a breaking change and is not part of this task: `tasks/ideas/dotnet-11.md`. An application on .NET 11 takes the `net10.0` build.
