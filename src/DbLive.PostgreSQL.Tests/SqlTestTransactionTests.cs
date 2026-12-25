@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -8,7 +7,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// On SQL Server the code under test can end the transaction of the test (see the tests of the same name there). On PostgreSQL
 /// a procedure called inside a transaction block cannot: ROLLBACK or COMMIT in it fails with 2D000, and the test fails with that error.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestTransactionTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

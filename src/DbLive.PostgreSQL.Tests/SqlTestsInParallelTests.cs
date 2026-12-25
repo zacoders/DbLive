@@ -1,5 +1,4 @@
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -8,7 +7,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// alone. The two SQL tests here always deadlock when they run together: each updates its row, waits until the other one has done
 /// the same, and updates the row of the other.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestsInParallelTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

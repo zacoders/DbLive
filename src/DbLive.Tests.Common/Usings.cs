@@ -5,8 +5,4 @@ global using DbLive.Deployers.Code;
 global using DbLive.Deployers.Migrations;
 global using DbLive.Deployers.Testing;
 global using DbLive.Project;
-global using Microsoft.Extensions.DependencyInjection;
 global using NSubstitute;
-global using Serilog;
-global using Xunit;
-global using Xunit.Abstractions;

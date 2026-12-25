@@ -3,7 +3,6 @@ using DbLive.Deployers.Testing;
 using DbLive.Testing;
 using Npgsql;
 using Npgsql.PostgresTypes;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -12,7 +11,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// The result sets of a SQL test hold the selected columns only. PostgreSqlDA reads without CommandBehavior.KeyInfo, as MsSqlDA does
 /// (with it SqlClient adds the key columns of the table on SQL Server; Npgsql did not, 0096-167).
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

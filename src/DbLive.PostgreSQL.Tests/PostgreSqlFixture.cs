@@ -17,7 +17,7 @@ public class PostgreSqlFixture : IAsyncLifetime
 
 	private string? _postgresDbConnectionString;
 
-	public async Task InitializeAsync()
+	public async ValueTask InitializeAsync()
 	{
 		if (_dockerContainer.State != TestcontainersStates.Running)
 		{
@@ -26,7 +26,7 @@ public class PostgreSqlFixture : IAsyncLifetime
 		_postgresDbConnectionString = _dockerContainer.GetConnectionString();
 	}
 
-	public async Task DisposeAsync()
+	public async ValueTask DisposeAsync()
 	{
 		await _dockerContainer.DisposeAsync().AsTask().ConfigureAwait(false);
 	}

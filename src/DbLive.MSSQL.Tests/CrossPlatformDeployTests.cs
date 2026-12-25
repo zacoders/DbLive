@@ -2,7 +2,6 @@ using DbLive.Adapter;
 using DbLive.Testing;
 using DbLive.Project;
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -10,7 +9,6 @@ namespace DbLive.MSSQL.Tests;
 /// <summary>
 /// The database has a case-sensitive collation, like PostgreSQL, so rows that differ only by case can exist in it.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CrossPlatformDeployTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {
@@ -19,7 +17,7 @@ public class CrossPlatformDeployTests(SqlServerIntegrationFixture fixture, ITest
 	private const string Code = "create or alter view dbo.v1 as select 1 as x;";
 
 	// the database of the test with a case-sensitive collation instead of the default one of the server.
-	public override async Task InitializeAsync()
+	public override async ValueTask InitializeAsync()
 	{
 		using SqlConnection cnn = new(Fixture.MasterDbConnectionString);
 		await cnn.OpenAsync();

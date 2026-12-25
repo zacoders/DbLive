@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using Microsoft.Data.SqlClient;
-using Xunit.Extensions.AssemblyFixture;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -19,7 +18,7 @@ public abstract class SqlServerDbTests(
 	bool createDb = true,
 	string? dbName = null,
 	bool keepDb = false
-) : IAssemblyFixture<SqlServerIntegrationFixture>, IAsyncLifetime
+) : IAsyncLifetime
 {
 	protected SqlServerIntegrationFixture Fixture { get; } = fixture;
 
@@ -31,7 +30,7 @@ public abstract class SqlServerDbTests(
 
 	protected string DbName => new SqlConnectionStringBuilder(DbCnnString).InitialCatalog;
 
-	public virtual async Task InitializeAsync()
+	public virtual async ValueTask InitializeAsync()
 	{
 		if (!createDb) return;
 
@@ -40,7 +39,7 @@ public abstract class SqlServerDbTests(
 		await builder.GetRequiredService<IDbLiveDA>().CreateDBAsync();
 	}
 
-	public virtual async Task DisposeAsync()
+	public virtual async ValueTask DisposeAsync()
 	{
 		if (keepDb) return;
 

@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.MSSQL.Tests;
 /// Enlist=False failed every script in a transaction with DbLiveTransactionEndedException, MultipleActiveResultSets=True every code file
 /// with Msg 3997 (all verified).
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class ConnectionStringSettingsTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

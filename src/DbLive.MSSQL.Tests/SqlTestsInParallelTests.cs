@@ -1,5 +1,4 @@
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -7,7 +6,6 @@ namespace DbLive.MSSQL.Tests;
 /// Tests that run in parallel in one database can disturb each other. <c>RunAllTestsAsync</c> runs a failed test again, alone, and a test
 /// that changes database objects never next to another one.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestsInParallelTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

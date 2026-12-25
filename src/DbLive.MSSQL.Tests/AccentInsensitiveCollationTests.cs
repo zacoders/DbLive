@@ -1,5 +1,4 @@
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -7,7 +6,6 @@ namespace DbLive.MSSQL.Tests;
 /// <summary>
 /// Paths that differ only by accent are different files for DbLive, and equal for an accent-insensitive collation.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class AccentInsensitiveCollationTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {

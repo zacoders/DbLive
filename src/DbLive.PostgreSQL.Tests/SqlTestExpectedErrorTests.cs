@@ -1,7 +1,6 @@
 using DbLive.Adapter;
 using DbLive.Deployers.Testing;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// A test that expects an error (0099-03): <c>select 'error' as expect, '...' as message</c> before the act. See the tests of the same
 /// name of SQL Server.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

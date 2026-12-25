@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// body <c>begin atomic ... end</c> of PostgreSQL 14. The cut statement fails with 42601 'syntax error at end of input' on every
 /// deployment, and DbLive adds <see cref="PostgreSqlDA.BeginAtomicHint"/> to the error of a script with the words.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class BeginAtomicBodyTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

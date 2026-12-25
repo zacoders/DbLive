@@ -1,5 +1,4 @@
 using DbLive.Adapter;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -7,7 +6,6 @@ namespace DbLive.MSSQL.Tests;
 /// <c>Snapshot</c> in <c>settings.json</c>. With <c>TransactionWrapLevel</c> <c>Deployment</c> the commands of DbLive run in the snapshot
 /// transaction too, where SQL Server does not allow index DDL (Msg 3964), also on a temporary table.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SnapshotIsolationTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

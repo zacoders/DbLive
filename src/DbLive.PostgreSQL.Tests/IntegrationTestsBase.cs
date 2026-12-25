@@ -1,4 +1,6 @@
-﻿namespace DbLive.Tests.Common;
+﻿using Microsoft.Extensions.DependencyInjection;
+
+namespace DbLive.PostgreSQL.Tests;
 
 public abstract class IntegrationTestsBase
 {

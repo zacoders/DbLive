@@ -1,10 +1,8 @@
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace DbLive.MSSQL.Tests;
 
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class DeploySqlIntegrationFullTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

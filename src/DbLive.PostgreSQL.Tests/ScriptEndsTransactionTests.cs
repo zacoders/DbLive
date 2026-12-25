@@ -1,7 +1,6 @@
 using DbLive.Adapter;
 using DbLive.Deployers.Testing;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -10,7 +9,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// <c>BEGIN</c> of the script (only a warning in a transaction). DbLive compares the ID of the transaction at the end of the command of
 /// the script and fails it; the error of the check rolls back what the script ran after the end. What a <c>COMMIT</c> committed stays.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class ScriptEndsTransactionTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

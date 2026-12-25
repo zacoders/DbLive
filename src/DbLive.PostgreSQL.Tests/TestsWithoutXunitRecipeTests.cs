@@ -1,20 +1,16 @@
 using DbLive.Testing;
 using Npgsql;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using Xunit.Extensions.AssemblyFixture;
 
 namespace DbLive.PostgreSQL.Tests;
 
 
 /// <summary>
-/// The recipe for the SQL tests without xUnit v2 ("SQL tests without xUnit v2" in docs/unit-testing/index.md, Section 8.2 of
-/// docs/llms-full.txt), as it is there, on a server of your own: the deployment test in one test, and every SQL test as a test case on
-/// the test database of a test class. The fixture builder of the recipe is wrapped to see the names of its databases.
+/// The recipe for the SQL tests without an xUnit adapter ("SQL tests in another test framework" in docs/unit-testing/index.md,
+/// Section 8.2 of docs/llms-full.txt), as it is there, on a server of your own: the deployment test in one test, and every SQL test
+/// as a test case on the test database of a test class. The fixture builder of the recipe is wrapped to see the names of its databases.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class TestsWithoutXunitRecipeTests(PostgreSqlFixture _fixture, ITestOutputHelper _output)
-	: IAssemblyFixture<PostgreSqlFixture>
 {
 	private static readonly Assembly MyDb = Assembly.Load("Demo.PostgreSQL.Chinook");
 

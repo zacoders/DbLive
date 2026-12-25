@@ -1,12 +1,10 @@
 using DbLive.Adapter;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
 /// <summary>
 /// A database name may have any character. <c>create database</c> and <c>drop database</c> take it in brackets, with a <c>]</c> doubled.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class QuotedDatabaseNameTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false, dbName: $"DbLive]['-{Guid.NewGuid()}")
 {

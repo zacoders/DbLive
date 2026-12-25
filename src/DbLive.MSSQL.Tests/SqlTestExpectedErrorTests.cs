@@ -1,7 +1,6 @@
 using DbLive.Adapter;
 using DbLive.Deployers.Testing;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.MSSQL.Tests;
 /// A test that expects an error (0099-03): <c>select 'error' as expect, '...' as message</c> before the act. The error reaches DbLive and
 /// not a <c>catch</c> of the test, so it does not matter whether the procedure rolls back the transaction of the test or dooms it.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

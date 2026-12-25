@@ -1,7 +1,6 @@
 using DbLive.Adapter;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// One deployment of a database at a time: while a deployment holds the deployment lock, another one fails at once,
 /// before it reads the applied migrations and runs them again.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class ConcurrentDeploymentTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output, createDb: false)
 {

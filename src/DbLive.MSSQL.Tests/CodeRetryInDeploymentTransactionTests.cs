@@ -1,5 +1,4 @@
 using DbLive.Adapter;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -8,7 +7,6 @@ namespace DbLive.MSSQL.Tests;
 /// transaction back on SQL Server, and the next commands then run in autocommit mode: a retry and the files after it would be committed
 /// while the migrations before them are rolled back. Such a file is not retried.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CodeRetryInDeploymentTransactionTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

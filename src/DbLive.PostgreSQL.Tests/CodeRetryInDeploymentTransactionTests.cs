@@ -1,5 +1,4 @@
 using DbLive.Adapter;
-using System.Diagnostics.CodeAnalysis;
 using System.Transactions;
 
 namespace DbLive.PostgreSQL.Tests;
@@ -9,7 +8,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// and the rollback to it makes the transaction usable again, so a file that fails on a missing dependency is retried as without
 /// a transaction.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CodeRetryInDeploymentTransactionTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

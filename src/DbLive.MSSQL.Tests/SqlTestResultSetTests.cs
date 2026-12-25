@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.MSSQL.Tests;
 /// The result sets of a SQL test hold the selected columns only. Read with CommandBehavior.KeyInfo, SqlClient turns on browse mode
 /// (SET NO_BROWSETABLE ON), and SQL Server adds the key columns of the base table to the result set as hidden columns.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestResultSetTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

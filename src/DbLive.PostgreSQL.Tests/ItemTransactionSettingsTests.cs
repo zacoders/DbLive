@@ -1,13 +1,11 @@
 using DbLive.Adapter;
 using DbLive.Project;
 using Npgsql;
-using System.Diagnostics.CodeAnalysis;
 using System.Transactions;
 
 namespace DbLive.PostgreSQL.Tests;
 
 
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class ItemTransactionSettingsTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

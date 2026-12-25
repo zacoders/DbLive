@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.MSSQL.Tests;
 /// clustered key holds at most 900 bytes: <see cref="IDbLiveDA.MaxCodePathLength"/> and <see cref="IDbLiveDA.MaxFolderItemPathLength"/>
 /// are the longest paths they store. The project load rejects a longer path (<see cref="InvalidProjectTests"/>).
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class RelativePathLengthTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

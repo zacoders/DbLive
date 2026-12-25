@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -16,7 +15,6 @@ public class TransactionTimeoutTestsCollection;
 /// <see cref="ExecutionTimeoutException"/> that names the timeout of the transaction, with the error of the step inside.
 /// </summary>
 [Collection(nameof(TransactionTimeoutTests))]
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class TransactionTimeoutTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

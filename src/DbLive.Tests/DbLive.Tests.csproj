@@ -2,20 +2,19 @@
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-	<NoWarn>IDE0058</NoWarn>
+    <!-- xUnit1051 asks to pass TestContext.Current.CancellationToken: these tests have nothing to cancel. -->
+    <NoWarn>IDE0058;xUnit1051</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- LoggerFactory with its filters, for the tests of LogTo(ILoggerFactory). -->
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="xunit" />
-    <PackageReference Include="xunit.analyzers">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
+    <!-- xunit.v3 without Microsoft.Testing.Platform: see the comment in src/Directory.Packages.props. -->
+    <PackageReference Include="xunit.v3.mtp-off" />
     <PackageReference Include="xunit.runner.visualstudio">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
@@ -28,7 +27,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\DbLive.Tests.Common\DbLive.Tests.Common.csproj" />
-    <ProjectReference Include="..\DbLive.xunit\DbLive.xunit.csproj" />
   </ItemGroup>
 
   <!-- The demos are loaded from their dll and from their source folder by EmbeddedScriptsParityTests. -->

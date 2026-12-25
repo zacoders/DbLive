@@ -15,7 +15,7 @@ public class SqlServerIntegrationFixture : IAsyncLifetime
 
 	private string? _masterDbConnectionString;
 
-	public async Task InitializeAsync()
+	public async ValueTask InitializeAsync()
 	{
 		if (_dockerContainer.State != TestcontainersStates.Running)
 		{
@@ -24,7 +24,7 @@ public class SqlServerIntegrationFixture : IAsyncLifetime
 		_masterDbConnectionString = _dockerContainer.GetConnectionString();
 	}
 
-	public async Task DisposeAsync()
+	public async ValueTask DisposeAsync()
 	{
 		await _dockerContainer.DisposeAsync().AsTask().ConfigureAwait(false);
 	}

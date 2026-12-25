@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using DbLive.Project;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -8,7 +7,6 @@ namespace DbLive.MSSQL.Tests;
 /// The dates of the dblive tables are <c>datetime2(7)</c> and keep the 100 ns of a <see cref="DateTime"/>. Dapper sends a
 /// <see cref="DateTime"/> as <c>datetime</c>, rounded to 1/300 of a second, unless the parameter says <c>datetime2</c>.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class DbLiveTablesDateTimeTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {

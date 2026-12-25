@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -8,7 +7,6 @@ namespace DbLive.MSSQL.Tests;
 /// <summary>
 /// <c>alter database ... collate</c> changes the collation of the database, and the columns of the <c>dblive</c> tables keep theirs.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class DatabaseCollationChangeTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {

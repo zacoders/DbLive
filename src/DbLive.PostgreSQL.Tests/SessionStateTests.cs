@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// the transaction, and resets it only when the connection goes back to the pool after the transaction. So the scripts of one
 /// transaction share their session state (temporary tables, <c>SET</c>), unlike on SQL Server, where each script gets a reset session.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SessionStateTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

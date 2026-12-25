@@ -1,5 +1,4 @@
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -8,7 +7,6 @@ namespace DbLive.MSSQL.Tests;
 /// SQL Server answers "Cannot open database ... The login failed." (error 4060) both for a database that does not exist
 /// and for a login without access to an existing one. DbLive names the first case and leaves the second to SQL Server.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class MissingDatabaseTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {

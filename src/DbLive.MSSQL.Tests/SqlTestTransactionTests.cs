@@ -1,7 +1,6 @@
 using DbLive.Adapter;
 using DbLive.Deployers.Testing;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -10,7 +9,6 @@ namespace DbLive.MSSQL.Tests;
 /// with <c>if @@trancount &gt; 0 rollback</c> does it. Without IMPLICIT_TRANSACTIONS the next statements would run in autocommit mode and
 /// be committed at once, and Transaction.Current stays Active. The test fails, and only what a COMMIT committed stays in the database.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestTransactionTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

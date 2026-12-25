@@ -2,7 +2,6 @@ using Dapper;
 using DbLive.Adapter;
 using DbLive.PostgreSQL;
 using DbLive.Project;
-using System.Diagnostics.CodeAnalysis;
 using Testcontainers.PostgreSql;
 
 namespace DbLive.MSSQL.Tests;
@@ -12,7 +11,6 @@ namespace DbLive.MSSQL.Tests;
 /// with a database on each. The settings of Dapper are global for the process, and the providers change none of them: a
 /// <see cref="DateTime"/> sent to PostgreSQL as <c>datetime2</c> is a <c>timestamp without time zone</c>, and Npgsql rejects a UTC value for it.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlServerAndPostgreSqlInOneProcessTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {

@@ -1,5 +1,4 @@
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace DbLive.MSSQL.Tests;
@@ -9,7 +8,6 @@ namespace DbLive.MSSQL.Tests;
 /// The schema check of the deployment tests: a second breaking deployment does not change the schema.
 /// A migration breaking script runs once.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SchemaCheckTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {

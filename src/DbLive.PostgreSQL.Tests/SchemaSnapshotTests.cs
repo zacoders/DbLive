@@ -1,11 +1,9 @@
 using DbLive.Adapter;
 using DbLive.Schema;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
 
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SchemaSnapshotTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {
@@ -50,7 +48,7 @@ public class SchemaSnapshotTests(PostgreSqlFixture fixture, ITestOutputHelper ou
 
 	private IDbLiveDA _da = null!;
 
-	public override async Task InitializeAsync()
+	public override async ValueTask InitializeAsync()
 	{
 		await base.InitializeAsync();
 		_da = CreateBuilder().GetRequiredService<IDbLiveDA>();

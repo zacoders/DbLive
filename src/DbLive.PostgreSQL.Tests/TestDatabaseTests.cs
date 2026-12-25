@@ -1,5 +1,4 @@
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace DbLive.PostgreSQL.Tests;
@@ -8,7 +7,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// The SQL tests without a test framework on PostgreSQL: the test database of a test class (<see cref="DbLiveTestDatabase"/>) and the
 /// deployment test (<see cref="DbLiveDeploymentTest"/>) deploy a new database and drop it, also after a failed deployment.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class TestDatabaseTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output, createDb: false)
 {

@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<!-- The tests of the package DbLive.xunit.v3, on substitutes, without Docker. The SQL tests and the deployment tests on a
-	     database server are in the demos: src/Demo/DemoMSSQL.Tests and the others.
-	     A project of its own: a test project references xunit v2 or v3, never both. xunit v3 test projects are executables. -->
+	     database server are in the demos: src/Demo/DemoMSSQL.Tests and the others. xunit v3 test projects are executables. -->
 	<PropertyGroup>
 		<TargetFramework>net8.0</TargetFramework>
 		<OutputType>Exe</OutputType>

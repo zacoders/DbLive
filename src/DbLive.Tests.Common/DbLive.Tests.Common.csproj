@@ -10,7 +10,6 @@
     <ItemGroup>
         <PackageReference Include="Microsoft.Data.SqlClient" />
         <PackageReference Include="NSubstitute" />
-        <PackageReference Include="Serilog.Sinks.XUnit" />
     </ItemGroup>
 	
     <ItemGroup>

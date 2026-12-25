@@ -3,7 +3,6 @@ using DbLive.Deployers.Folder;
 using DbLive.Deployers.Migrations;
 using DbLive.Testing;
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -13,7 +12,6 @@ namespace DbLive.MSSQL.Tests;
 /// its command timeout. A script that runs out of it fails with <see cref="ExecutionTimeoutException"/>; the timeout error of SqlClient
 /// (SqlException -2 "Execution Timeout Expired") is its inner exception, and there is none when the time ran out between two batches.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CommandTimeoutTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

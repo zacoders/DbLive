@@ -26,21 +26,17 @@
     <PackageVersion Include="PowerArgs" Version="4.0.3" />
     <PackageVersion Include="Serilog" Version="4.3.0" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
-    <PackageVersion Include="Serilog.Sinks.XUnit" Version="3.0.19" />
     <PackageVersion Include="System.IO.Hashing" Version="10.0.2" />
     <PackageVersion Include="System.Data.SqlClient" Version="4.8.5" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.16.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
-    <PackageVersion Include="xunit" Version="2.9.3" />
-    <PackageVersion Include="xunit.analyzers" Version="1.27.0" />
     <!-- The minimum xunit version for users of DbLive.xunit, not the latest one: see DbLive.xunit.csproj. -->
     <PackageVersion Include="xunit.extensibility.execution" Version="2.9.2" />
-    <PackageVersion Include="Xunit.Extensions.AssemblyFixture" Version="2.6.0" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
-    <!-- xunit.v3 without Microsoft.Testing.Platform, for the test projects on xunit v3 (DbLive.xunit.v3.Tests and the demos):
-         `dotnet test` of the solution runs in VSTest mode because of the xunit v2 test projects, and on the .NET 10 SDK the
-         VSTest target fails for a project on Microsoft.Testing.Platform v2, which the xunit.v3 package brings since 4.0. -->
+    <!-- xunit.v3 without Microsoft.Testing.Platform, for all test projects on xunit v3: `dotnet test` of the solution runs in
+         VSTest mode, its default, and on the .NET 10 SDK the VSTest target fails for a project on Microsoft.Testing.Platform v2,
+         which the xunit.v3 package brings since 4.0. -->
     <PackageVersion Include="xunit.v3.mtp-off" Version="4.0.3" />
     <!-- The minimum xunit.v3 version for users of DbLive.xunit.v3, not the latest one: 3.0.0 is the first version whose
          FactAttribute takes the source file and line of the test (the attributes of DbLive.xunit.v3 pass them on).
