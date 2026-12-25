@@ -28,7 +28,7 @@ What a user of `DbLive.xunit` does, for the release note and the docs:
 - or stays on xUnit v2 and calls the types of `DbLive.Testing` itself (`docs/llms-full.txt` §8.2), as on NUnit.
 
 Open question:
-- [ ] Does the package keep the name `DbLive.xunit.v3`? It was not released yet, so 3.0.0 is the last chance to change it. The other way: `DbLive.xunit` 3.0.0 becomes the adapter for xUnit v3, one name without a suffix that matches the namespace. Then an update of the version in an xUnit v2 project mixes xUnit v2 and v3 in it, instead of failing because there is no such version. Proposed: keep `DbLive.xunit.v3`, as xUnit itself did with `xunit.v3`.
+- [x] Does the package keep the name `DbLive.xunit.v3`? It was not released yet, so 3.0.0 is the last chance to change it. The other way: `DbLive.xunit` 3.0.0 becomes the adapter for xUnit v3, one name without a suffix that matches the namespace. Then an update of the version in an xUnit v2 project mixes xUnit v2 and v3 in it, instead of failing because there is no such version. Maintainer, 2026-12-25 (chat): keep `DbLive.xunit.v3`, as xUnit itself did with `xunit.v3`.
 
 ## Docs to update
 - `docs/llms-full.txt` §0 (rule 10), §2, §3.1, §3.2, §8.2, §11, §11.1, §11.6, §13 (§13.4 becomes a short "Coming from `DbLive.xunit`"), §18.1, §19
