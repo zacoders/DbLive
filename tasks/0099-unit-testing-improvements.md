@@ -16,7 +16,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [x] `0099-03-expected-error-tests.md`: testing that a procedure raises an error, the `expect` result set
 - [x] `0099-03-01-commit-before-expected-error.md`: a test with `expect` that committed its transaction fails
 - [x] `rejected/0099-04-several-assertions-per-test.md`: several assertions in one test; rejected on 2026-12-24, one `rows` already compares several result sets
-- [ ] `0099-05-comparison-and-tsqlt-page.md`: comparison page and "Coming from tSQLt"; its tSQLt rows follow the tasks above
+- [ ] `0099-05-database-on-its-own-verified.md`: the README and the docs say first what DbLive is for: a database developed on its own, every change verified
 - [x] `0099-06-test-frameworks.md`: SQL tests on xUnit v3 (`DbLive.xunit.v3`) and MSTest (a recipe in the docs), over a core without a test framework; NUnit and TUnit only if a user needs them (0099-06-01 to 0099-06-05)
 - [x] `0099-08-rerun-deadlocked-tests.md`: a test that fails while the tests run in parallel (deadlock) runs again, alone
 - [x] `0099-08-01-tests-see-objects-of-other-tests.md`: a test that changes database objects runs alone, no other test sees them
@@ -30,11 +30,11 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [x] `0099-13-demo-tests-on-xunit-v3.md`: the demo tests on xUnit v3, out of `DbLive.xunit.v3.Tests`
 - [x] `0099-14-test-projects-on-xunit-v3.md`: DbLive's own test projects on xUnit v3
 - [x] `0099-15-remove-dblive-xunit.md`: the package `DbLive.xunit` (xUnit v2) is removed
+- [ ] `0099-16-migration-tests.md`: a migration that moves data is tested on data prepared for it
 
 Proposed order (2026-12-24): 0099-12, 0099-03, 0099-09. They are small, and every project needs them.
 
 Ideas about tests, not decided yet:
-- `tasks/ideas/migration-step-tests.md`: tests of a migration step on prepared data
 - `tasks/ideas/migration-breaking-change-check.md`: a heuristic check that a release does not break the previous application (schema compare)
 - `tasks/ideas/query-plan-tests.md`: a test fails when a procedure stops using an index
 
@@ -60,3 +60,4 @@ Every merge to `main` is a release, so 0099-12 and 0099-03 are merged with one P
 - 2026-12-23: the maintainer rejected the helpers (0099-01) in favor of plain SQL in `setup.test.sql`, described in the docs, and took the rerun of deadlocked tests into work (0099-08).
 - 2026-12-24: an agent went through the testing features as a user, with test runs on SQL Server 2025 and PostgreSQL 18 (chat with the maintainer). The maintainer agreed to: 0099-09, 0099-10 and 0099-11 added, `message` of 0099-03 as a part of the text, 0099-04 rejected, NUnit and TUnit only if needed. The agent's view of the rest, not a decision: no new kinds of assert and no more work on parallel tests; the next large feature is a test of a migration on prepared data (`tasks/ideas/migration-step-tests.md`, Notes).
 - 2026-12-25: the maintainer decided to remove `DbLive.xunit` and to move everything to xUnit v3 (0099-13 to 0099-15). Before, 0099-06 kept the package for xUnit v2.
+- 2026-12-25: the maintainer named the main advantage of DbLive: the database is developed separately from the applications, and everything done to it is easy to verify. So 0099-05 is no longer a comparison page but the text that says this first, and the idea `tasks/ideas/migration-step-tests.md` became 0099-16: a data move is the one change that no test verifies.

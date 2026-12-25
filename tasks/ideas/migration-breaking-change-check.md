@@ -56,7 +56,7 @@ What it catches that the deployment test on an empty database does not:
 Limits:
 - A test of N fails on a change that does not break the application: a test that reads a table with `select *` and `rows` fails on an added column, and so does an `insert` without a column list in its arrange. Tests through procedures and functions (the "database as a service" model) do not depend on the columns of tables; tests of tables do.
 - A bug fix in N+1 changes behavior on purpose, and the test of N that checked the old behavior fails. It needs a way to accept it, the same question as "Error or warning?" above.
-- Data: the tests of N run in rolled-back transactions, so the tables are empty when N+1 is deployed. Data migrations stay for `migration-step-tests.md`.
+- Data: the tests of N run in rolled-back transactions, so the tables are empty when N+1 is deployed. Data migrations stay for `tasks/0099-16-migration-tests.md`.
 - CI gives the scripts of N: a checkout of the last tag, deployed with `SetScriptsFolder`. The SQL project assembly of N next to the one of N+1 in one process needs an `AssemblyLoadContext` of its own (not verified), so a folder is simpler. Without the scripts of N the step is skipped with a message.
 
 Open questions:
@@ -73,4 +73,4 @@ Open questions:
 - `tasks/0096-46-remove-undo.md` (why: a rollback relies on expand/contract)
 
 ## See also
-- `tasks/ideas/migration-step-tests.md`: tests of each step of a version on prepared data; it deploys the versions one by one too
+- `tasks/0099-16-migration-tests.md`: tests of a migration on prepared data; it deploys the versions one by one too
