@@ -64,7 +64,7 @@ Source code and issues: [github.com/zacoders/DbLive](https://github.com/zacoders
 
 - .NET 10 or later for the SQL project, its deployer and the test project. An application that only calls the database can run on any .NET version.
 - SQL Server 2016 SP1 or later, Azure SQL Database or Azure SQL Managed Instance.
-- PostgreSQL 13 or later.
+- PostgreSQL 13 or later. `DbLive.PostgreSQL` works with Npgsql 10 (10.0.1 or later) and Npgsql 11.
 
 DbLive reads the ID of the transaction before and after every script that runs in a transaction, to find a script that ended it: with `current_transaction_id()` on SQL Server (2016) and `pg_current_xact_id()` on PostgreSQL (13). Code files use `create or alter`, which came in SQL Server 2016 SP1. On an older server the first deployment fails; PostgreSQL 12 and older with `42883: function pg_current_xact_id() does not exist`. A release that raises a minimum version is a major one ([versioning policy](versioning.md)).
 

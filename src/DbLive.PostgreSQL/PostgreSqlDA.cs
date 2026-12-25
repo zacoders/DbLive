@@ -127,21 +127,30 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		return builder.ConnectionString;
 	}
 
-	private NpgsqlConnection CreateConnection() => new(ConnectionString);
+	private string? _transactionConnectionString;
+
+	// every call opens a connection, and the scripts of one transaction share its session: temporary tables, SET, the savepoint of a code
+	// file. Npgsql keeps the session for the next connection opened in the transaction, but since version 11 it resets a pooled one at each
+	// close (npgsql/npgsql#6424): a SET was lost without an error, and in a transaction with an error the rollback to the savepoint failed.
+	// A connection that is not pooled is not reset (No Reset On Close says so too), and nothing of the session is left after the
+	// transaction: Npgsql closes it. The price is a new session for each transaction.
+	private string TransactionConnectionString => _transactionConnectionString ??=
+		new NpgsqlConnectionStringBuilder(ConnectionString) { Pooling = false, NoResetOnClose = true }.ConnectionString;
+
+	private NpgsqlConnection CreateConnection() =>
+		new(System.Transactions.Transaction.Current is null ? ConnectionString : TransactionConnectionString);
 
 	// Npgsql loads the types of the database when the first connection of the connection string opens, in a deployment before the
 	// migrations, and keeps them for the process, also with Pooling=false. A value of an enum or an array of them that the deployment
 	// created then failed to read with InvalidCastException (a domain comes as its base type). The reload on one connection reaches every
 	// later connection of the connection string, also a pooled one opened before it (all verified with Npgsql 10.0.1).
-	// Reloaded for the connection string of the user too: DbLive connects with one of its own (WithErrorDetail), and the C# tests on the
-	// test database and an application in the same process connect with that of the user.
+	// Reloaded for both connection strings of DbLive, the SQL tests run in a transaction, and for the one of the user: the C# tests on the
+	// test database and an application in the same process connect with it.
 	public async Task OnDeployedAsync()
 	{
-		await ReloadTypesAsync(ConnectionString).ConfigureAwait(false);
-
-		if (ConnectionString != _cnn.ConnectionString)
+		foreach (string connectionString in new HashSet<string> { ConnectionString, TransactionConnectionString, _cnn.ConnectionString })
 		{
-			await ReloadTypesAsync(_cnn.ConnectionString).ConfigureAwait(false);
+			await ReloadTypesAsync(connectionString).ConfigureAwait(false);
 		}
 	}
 

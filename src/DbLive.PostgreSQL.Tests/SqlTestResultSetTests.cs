@@ -14,6 +14,9 @@ namespace DbLive.PostgreSQL.Tests;
 public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {
+	// the tests also run on a newer Npgsql than the minimum version of DbLive: "Versions of Npgsql" in Development.md.
+	private static readonly Version NpgsqlVersion = typeof(NpgsqlConnection).Assembly.GetName().Version!;
+
 	private const string UsersTable = """
 		create table users (
 			user_id int not null primary key,
@@ -748,7 +751,7 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 	/// <summary>
 	/// With Array Nullability Mode=Always in the connection string of the user, Npgsql reads every array of a .NET value type as T?[]: an
 	/// array of path came as NpgsqlPath?[], which PostgreSqlDA did not write as text, so an open path equaled the closed one (0096-169).
-	/// With PerInstance Npgsql cannot read an array of timestamp at all, which the docs say (Npgsql 10.0.1).
+	/// With PerInstance Npgsql 10.0.1 cannot read an array of timestamp at all, which the docs say.
 	/// </summary>
 	[Fact]
 	public async Task Rows_test_compares_arrays_with_the_array_nullability_mode_of_the_connection_string()
@@ -765,9 +768,11 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 				select array['[(0,0),(1,1)]'::path] as v;
 				""")
 			.AddFile("Tests/timestamp-array.sql", """
-				select array['2026-01-01 10:00'::timestamp] as v;
+				select array['2026-01-01 10:00'::timestamp] as t, array['2026-01-01 10:00+00'::timestamptz] as tz,
+					array['[2026-01-01,2026-01-02)'::tsrange] as r, array['[2026-01-01,2026-01-02)'::tstzrange] as rz;
 				select 'rows' as assert;
-				select array['2026-01-01 10:00'::timestamp] as v;
+				select array['2026-01-01 10:00'::timestamp] as t, array['2026-01-01 10:00+00'::timestamptz] as tz,
+					array['[2026-01-01,2026-01-02)'::tsrange] as r, array['[2026-01-01,2026-01-02)'::tstzrange] as rz;
 				""");
 
 		foreach (string mode in new[] { "Always", "PerInstance" })
@@ -793,7 +798,7 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			);
 
 			TestRunResult timestampArray = await tester.RunTestAsync(Output.WriteLine, "Tests/timestamp-array.sql");
-			if (mode == "Always")
+			if (mode == "Always" || NpgsqlVersion >= new Version(10, 0, 2))
 			{
 				Assert.True(timestampArray.IsSuccess, timestampArray.ErrorMessage);
 			}
@@ -906,6 +911,11 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			["tid-array"] = ("array['(0,1)'::tid]", "tid[]"),
 			["pg-lsn-array"] = ("array['16/B374D848'::pg_lsn]", "pg_lsn[]"),
 		};
+		if (NpgsqlVersion.Major >= 11)
+		{
+			// read as its OID, as regtype is with Npgsql 10 too.
+			_ = unreadable.Remove("regclass");
+		}
 
 		using TempProject project = new TempProject()
 			.AddFile("Migrations/001.migration.sql", """
@@ -951,7 +961,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Cannot read the value of the column 'v' in row 1 of result set 1, of the type public.pair: Reading as 'System.Object' is not supported for fields having DataTypeName 'public.pair'
 			Select the value as text in the test.
 			""".ReplaceLineEndings(),
-			composite.ErrorMessage?.ReplaceLineEndings()
+			// the error of Npgsql ends with a full stop since version 11.
+			composite.ErrorMessage?.ReplaceLineEndings().Replace("'public.pair'.", "'public.pair'")
 		);
 
 		foreach ((string name, (_, string type)) in unreadable)

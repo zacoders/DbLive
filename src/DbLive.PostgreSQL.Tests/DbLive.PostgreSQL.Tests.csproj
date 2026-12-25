@@ -38,4 +38,10 @@
     <ProjectReference Include="..\DbLive.Tests.Common\DbLive.Tests.Common.csproj" />
   </ItemGroup>
 
+  <!-- Runs the tests on a newer Npgsql: "Versions of Npgsql" in Development.md. Only this project takes it: DbLive.PostgreSQL is compiled
+       against the version of Directory.Packages.props, as in the package, so a member that Npgsql removed fails the tests. -->
+  <ItemGroup Condition="'$(NpgsqlTestVersion)' != ''">
+    <PackageReference Include="Npgsql" VersionOverride="$(NpgsqlTestVersion)" />
+  </ItemGroup>
+
 </Project>

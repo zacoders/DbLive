@@ -40,6 +40,17 @@ DbLive supports SQL Server 2016 SP1 and PostgreSQL 13 or later (Section 2 of `do
 
 To run the tests of a provider on an older server, replace the image in `SqlServerIntegrationFixture` or `PostgreSqlFixture` for the run: `mcr.microsoft.com/mssql/server:2017-latest` is the oldest SQL Server image (there is no Linux image of SQL Server 2016), `postgres:13` the oldest supported PostgreSQL.
 
+## Versions of Npgsql
+`DbLive.PostgreSQL` references the minimum version of Npgsql, 10.0.1, and works with Npgsql 11 too, which a project references itself or gets from another package. The minimum stays 10 while DbLive supports .NET 10: the provider of EF Core 10 does not work with Npgsql 11, and the one of EF Core 11 needs .NET 11 (`tasks/done/0099-17-02-npgsql-11.md`).
+
+CI runs `DbLive.PostgreSQL.Tests` twice: on the minimum version with the solution, then on Npgsql 11 (the step "Test with Npgsql 11" of `cicd.yml`). Only the test project takes the newer version; `DbLive.PostgreSQL` is compiled against the minimum one, as in the package, so a member that Npgsql removed fails the tests. Locally, with any version:
+
+```sh
+dotnet test src/DbLive.PostgreSQL.Tests --artifacts-path <empty folder> -p:NpgsqlTestVersion=11.0.0
+```
+
+For a new major version of Npgsql change the version in that step, and Section 2 of `docs/llms-full.txt`.
+
 ## Releases
 Every merge to `main` is a release. CI (`.github/workflows/cicd.yml`) builds and tests the solution, publishes the seven packages (`DbLive`, `DbLive.MSSQL`, `DbLive.PostgreSQL`, `DbLive.xunit.v3`, `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`, and the `dotnet new` template `DbLive.Templates`) to nuget.org, tags the merge commit with the version and creates a GitHub Release with the release notes. Work happens in branches and reaches `main` through a pull request, merged with a merge commit. Small fix releases are fine; the versioning policy for users is [docs/versioning.md](docs/versioning.md).
 

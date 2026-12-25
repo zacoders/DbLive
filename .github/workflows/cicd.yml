@@ -69,6 +69,11 @@ jobs:
     - name: Test
       run: dotnet test ${{ env.SOLUTION_PATH }} --filter "Category!=LocalOnly" --no-build --configuration Release --verbosity normal
 
+    # A project can bring a newer Npgsql than the one DbLive.PostgreSQL references: "Versions of Npgsql" in Development.md.
+    # A build in a folder of its own, so that the packages below are still made of the build above.
+    - name: Test with Npgsql 11
+      run: dotnet test src/DbLive.PostgreSQL.Tests --filter "Category!=LocalOnly" --artifacts-path "$RUNNER_TEMP/npgsql-11" -p:NpgsqlTestVersion=11.0.0 --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }} --verbosity normal
+
     # Version is needed again: it sets the package version and the DbLive dependency version.
     # The packages of this build go to one folder, a local feed for the package tests below.
     - name: Create DbLive package
