@@ -33,7 +33,7 @@ With these changes, `package-tests` and coverage aside:
 
 - The `dotnet test` command of `.github/workflows/cicd.yml` works as it is, with `--filter "Category!=LocalOnly"`: 1385 tests pass on the .NET 10 SDK, with SQL Server and PostgreSQL in Docker. The same number as on VSTest.
 - `--logger trx` fails; the option of xUnit is `--report-xunit-trx`.
-- One project at a time: `--max-parallel-test-modules 1` in place of `-m:1` (`tasks/0099-14-01-ci-tests-not-one-at-a-time.md`). The option is accepted; a run one at a time was not measured.
+- One project at a time, if it is ever needed: `--max-parallel-test-modules 1` in place of `-m:1`. CI runs the projects in parallel (`tasks/done/0099-14-01-ci-tests-not-one-at-a-time.md`). The option is accepted; a run one at a time was not measured.
 - A filter that finds no test in one of the projects gives exit code 8 for the whole solution, also when it finds the test in another project (seen with `--list-tests`). To run one test, name its project.
 
 Not checked: the Test Explorer of Visual Studio.

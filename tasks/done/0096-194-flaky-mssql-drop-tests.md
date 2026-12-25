@@ -26,6 +26,7 @@ Both failed in runs of the pull request before too (Notes of 0096-193). The logi
 - [x] CI runs the test projects one at a time
 
 ## Notes
+- Correction, 2026-12-25 (0099-14-01): `-m:1` never got into `cicd.yml`, only the comment about it did. CI runs the test projects in parallel, and the maintainer decided to keep it so. What this file says about one project at a time on CI is not true.
 - Why `drop login` waits so long on CI is not known: the login has no session left after the wait of 10 seconds before it, as far as the test sees. Not reproduced locally.
 - The crash of the SQL Server 2025 container at its start (twice on CI, `AdventureWorks.Tests`) happened once locally too, in a run of all test projects at once: the four tests of `AdventureWorks.Tests` failed after 16 s, and passed alone twice and in a run with `-m:1`. Inferred from the time and the pattern, the log of the container was gone; with `-m:1` the containers no longer start at the same time.
 - Not changed: `CommandTimeoutTests.Code_file_whose_time_runs_out_between_two_batches_fails_the_same_way` (a window of 0.4 s, failed once in about 17 runs); with `-m:1` it runs without the load of the other projects.
