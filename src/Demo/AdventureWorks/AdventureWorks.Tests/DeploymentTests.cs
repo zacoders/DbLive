@@ -1,7 +1,7 @@
 using DbLive.MSSQL;
 using DbLive.xunit;
 using System.Reflection;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace AdventureWorks.Tests;
 

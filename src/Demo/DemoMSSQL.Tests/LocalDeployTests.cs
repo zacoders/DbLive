@@ -3,7 +3,6 @@ using DbLive.MSSQL;
 using DbLive.Testing;
 using DbLive.xunit;
 using System.Reflection;
-using Xunit.Abstractions;
 
 namespace DemoMSSQL.Tests;
 

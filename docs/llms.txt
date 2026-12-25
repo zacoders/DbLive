@@ -32,7 +32,7 @@ Key facts an agent must not get wrong:
 ## Examples
 
 - [DemoMSSQL](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL): SQL Server project with migrations, breaking scripts, code, tests, BeforeDeploy/AfterDeploy
-- [DemoMSSQL.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.Tests): xUnit v2 with `[SqlFact]`, `[SqlDeployFact]` and Testcontainers
+- [DemoMSSQL.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.Tests): xUnit v3 with `[SqlFact]`, `[SqlDeployFact]` and Testcontainers
 - [DemoMSSQL.MSTest.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.MSTest.Tests): the same SQL tests on MSTest, without a DbLive package for it
 - [Demo.PostgreSQL.Chinook](https://github.com/zacoders/DbLive/tree/main/src/Demo/Demo.PostgreSQL.Chinook): PostgreSQL project with timestamp versions
 - [Table split example](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/examples/table-split.md): expand/contract walkthrough

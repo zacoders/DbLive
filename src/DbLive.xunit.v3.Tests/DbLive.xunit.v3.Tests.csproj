@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-	<!-- The tests of DbLive.xunit.v3, on xunit v3. A project of its own: a test project references xunit v2 or v3, never both.
-	     xunit v3 test projects are executables. -->
+	<!-- The tests of the package DbLive.xunit.v3, on substitutes, without Docker. The SQL tests and the deployment tests on a
+	     database server are in the demos: src/Demo/DemoMSSQL.Tests and the others.
+	     A project of its own: a test project references xunit v2 or v3, never both. xunit v3 test projects are executables. -->
 	<PropertyGroup>
 		<TargetFramework>net8.0</TargetFramework>
 		<OutputType>Exe</OutputType>
@@ -24,13 +25,14 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\DbLive.xunit.v3\DbLive.xunit.v3.csproj" />
-		<ProjectReference Include="..\DbLive.Testcontainers.MSSQL\DbLive.Testcontainers.MSSQL.csproj" />
-		<!-- DemoMSSQL: the SQL tests and the deployment test in Docker; DemoMSSQLEmpty: discovery with the ProjectDir metadata. -->
+		<!-- The data of SqlFactDiscovererTests, nothing is deployed: DemoMSSQL has many SQL tests, DemoMSSQLEmpty has one.
+		     Both have the ProjectDir metadata. -->
 		<ProjectReference Include="..\Demo\DemoMSSQL\DemoMSSQL.csproj" />
 		<ProjectReference Include="..\Demo\DemoMSSQLEmpty\DemoMSSQLEmpty.csproj" />
 	</ItemGroup>
 
-	<!-- This assembly is also a SQL project, without the ProjectDir metadata. -->
+	<!-- The data of SqlFactDiscovererTests too: Scripts makes this assembly a SQL project without the ProjectDir metadata,
+	     which no demo is. -->
 	<ItemGroup>
 		<EmbeddedResource Include="Scripts\**\*" LogicalName="DbLive/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
 	</ItemGroup>

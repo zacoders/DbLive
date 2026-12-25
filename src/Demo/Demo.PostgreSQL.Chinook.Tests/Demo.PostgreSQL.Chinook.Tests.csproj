@@ -2,6 +2,7 @@
 
 	<PropertyGroup>
 		<TargetFramework>net8.0</TargetFramework>
+		<OutputType>Exe</OutputType>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<IsPackable>false</IsPackable>
@@ -10,11 +11,8 @@
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.NET.Test.Sdk" />
-		<PackageReference Include="xunit" />
-		<PackageReference Include="xunit.analyzers">
-		  <PrivateAssets>all</PrivateAssets>
-		  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-		</PackageReference>
+		<!-- xunit.v3 without Microsoft.Testing.Platform: see the comment in src/Directory.Packages.props. -->
+		<PackageReference Include="xunit.v3.mtp-off" />
 		<PackageReference Include="xunit.runner.visualstudio">
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 			<PrivateAssets>all</PrivateAssets>
@@ -31,7 +29,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\DbLive.Testcontainers.PostgreSQL\DbLive.Testcontainers.PostgreSQL.csproj" />
-		<ProjectReference Include="..\..\DbLive.xunit\DbLive.xunit.csproj" />
+		<ProjectReference Include="..\..\DbLive.xunit.v3\DbLive.xunit.v3.csproj" />
 		<ProjectReference Include="..\Demo.PostgreSQL.Chinook\Demo.PostgreSQL.Chinook.csproj" />
 	</ItemGroup>
 

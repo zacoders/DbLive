@@ -1,7 +1,6 @@
 using DbLive;
 using DbLive.PostgreSQL;
 using DbLive.xunit;
-using Xunit.Abstractions;
 
 namespace Demo.PostgreSQL.Chinook.Tests;
 

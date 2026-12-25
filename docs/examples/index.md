@@ -12,7 +12,7 @@ The repository contains complete, tested projects under [`src/Demo`](https://git
 | Project | Engine | Shows |
 |---------|--------|-------|
 | [DemoMSSQL](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL) | SQL Server | Migrations with breaking scripts, an item settings file for online indexes, code organised by schema with `CodeSubFoldersDeploymentOrder`, tests in `Code` and `Tests`, `setup.test.sql`, BeforeDeploy/AfterDeploy, ProjectId |
-| [DemoMSSQL.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.Tests) | SQL Server | `[SqlFact]` and `[SqlDeployFact]` on xUnit v2 with Testcontainers; a deployment to a local server |
+| [DemoMSSQL.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.Tests) | SQL Server | `[SqlFact]` and `[SqlDeployFact]` on xUnit v3 with Testcontainers; a deployment to a local server |
 | [DemoMSSQL.MSTest.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.MSTest.Tests) | SQL Server | The same SQL tests and the deployment test on MSTest, with the [recipe](../unit-testing/index.md#mstest) |
 | [Demo.PostgreSQL.Chinook](https://github.com/zacoders/DbLive/tree/main/src/Demo/Demo.PostgreSQL.Chinook) | PostgreSQL | Timestamp versions with `EnforceTimestampVersion`, PL/pgSQL functions with tests, `rows-with-schema` assertions |
 | [Demo.PostgreSQL.Chinook.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/Demo.PostgreSQL.Chinook.Tests) | PostgreSQL | The same test setup for PostgreSQL |

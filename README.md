@@ -379,7 +379,7 @@ DbLive design follows [zero-downtime, backward-compatible delivery](docs/databas
 This repository includes working demos under **`src/Demo`**:
 
 - **DemoMSSQL** — MSSQL with migrations, code, tests, BeforeDeploy/AfterDeploy, and breaking changes
-- **DemoMSSQL.Tests** — xUnit v2 + `[SqlFact]` + Testcontainers
+- **DemoMSSQL.Tests** — xUnit v3 + `[SqlFact]` + Testcontainers
 - **DemoMSSQL.MSTest.Tests** — the same SQL tests on MSTest + Testcontainers
 - **Demo.PostgreSQL.Chinook** — PostgreSQL sample (Chinook demo database)
 - **Demo.PostgreSQL.Chinook.Tests** — PostgreSQL tests with Docker

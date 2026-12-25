@@ -1,7 +1,6 @@
 using DbLive.PostgreSQL;
 using DbLive.Testing;
 using DbLive.xunit;
-using Xunit.Abstractions;
 
 namespace Demo.PostgreSQL.Chinook.Tests;
 
@@ -16,7 +15,7 @@ public class MySqlTestFixture()
 public class SqlTests(ITestOutputHelper _output, MySqlTestFixture _fixture)
 	: IClassFixture<MySqlTestFixture>
 {
-	[SqlFact(TestFixture = typeof(MySqlTestFixture))]
+	[SqlFact]
 	public async Task SqlAsync(string testFileRelativePath)
 	{
 		TestRunResult result = await _fixture.Tester.RunTestAsync(_output.WriteLine, testFileRelativePath);
