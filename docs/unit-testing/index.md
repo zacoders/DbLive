@@ -708,6 +708,7 @@ public class DeploymentTests
 ```
 
 - `ClassLevel` runs the test classes in parallel, each on its own database, and the SQL tests of a class one at a time. With `MethodLevel`, which `dotnet new mstest` writes, the SQL tests of the class run in parallel on one database and can fail with deadlocks. To keep `MethodLevel` for the other tests of the project, put `[DoNotParallelize]` on `SqlTests`.
+- A `.runsettings` file with `<Parallelize>` in its `<MSTest>` section overrides the `Parallelize` attribute. With `<Scope>MethodLevel</Scope>` in it the SQL tests fail with deadlocks again, often only in the IDE, because `dotnet test` does not use the file unless it is told to. Write `ClassLevel` there too, or remove the section. `[DoNotParallelize]` on `SqlTests` works with such a file as well.
 - Use an attribute of your own, as above, and not `[DynamicData]`. When the project has an error, such as a file outside the [project folders](../project/structure.md#folders), the test fails with the message of DbLive; with `[DynamicData]` it says only "Exception has been thrown by the target of an invocation".
 - On MSTest 3 write `[ClassCleanup(ClassCleanupBehavior.EndOfClass)]`: without it, the databases of all test classes stay until the end of the test run. MSTest 4 always cleans up at the end of the class and has no `ClassCleanupBehavior`.
 - A SQL project without any SQL test fails this test on MSTest: "Property or method GetData on SqlTestFilesAttribute returns empty IEnumerable<object[]>".

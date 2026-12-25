@@ -5,12 +5,8 @@
     <TestSessionTimeout>300000</TestSessionTimeout>
   </RunConfiguration>
 
-  <MSTest>
-    <Parallelize>
-      <Workers>0</Workers>
-      <Scope>MethodLevel</Scope>
-    </Parallelize>
-  </MSTest>
+  <!-- No <Parallelize> of MSTest here: it overrides the attribute in MSTestSettings.cs of Demo/DemoMSSQL.MSTest.Tests, and with
+       MethodLevel its SQL tests run in parallel on one database and fail with deadlocks. -->
 
   <LoggerRunSettings>
     <Loggers>
