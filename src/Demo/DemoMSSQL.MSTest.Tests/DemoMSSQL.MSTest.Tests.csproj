@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- The recipe of the docs for the SQL tests on MSTest, as a user writes it: "MSTest" in docs/unit-testing/index.md, Section 8.2 of
+	     docs/llms-full.txt. There is no package DbLive.MSTest: this project is the test of the recipe. Change both together. -->
+	<PropertyGroup>
+		<TargetFramework>net8.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<IsPackable>false</IsPackable>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="MSTest" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\..\DbLive.Testcontainers.MSSQL\DbLive.Testcontainers.MSSQL.csproj" />
+		<ProjectReference Include="..\DemoMSSQL\DemoMSSQL.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<AssemblyAttribute Include="System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+	</ItemGroup>
+
+</Project>

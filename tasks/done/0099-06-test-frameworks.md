@@ -2,8 +2,12 @@
 type: feature
 priority: medium
 created: 2026-11-29
+closed: 2026-12-25
 ---
 # SQL tests on xUnit v3 and MSTest
+
+## Release note
+`dotnet new dblive` creates an xUnit v3 test project (`DbLive.xunit.v3`), and the docs show xUnit v3 first. For xUnit v2, `DbLive.xunit` stays as it is. Projects that exist do not change.
 
 ## Goal
 A user of another test framework gets what a user of xUnit v2 gets from `DbLive.xunit`. First a core without a test framework in `DbLive`, then adapters over it: xUnit v3 and MSTest. NUnit and TUnit are done if a user needs them (maintainer, 2026-12-24).
@@ -51,12 +55,12 @@ Open questions:
 ## Tasks
 - [x] `0099-06-01-testing-core.md`: the core without a test framework, and `DbLive.xunit` over it
 - [x] `0099-06-02-xunit-v3.md`: xUnit v3
-- [ ] `0099-06-03-mstest.md`: MSTest, a recipe in the docs
+- [x] `0099-06-03-mstest.md`: MSTest, a recipe in the docs
 - [x] `rejected/0099-06-04-nunit.md`: NUnit, done if a user needs it
 - [x] `rejected/0099-06-05-tunit.md`: TUnit, done if a user needs it
 
 ## Done when
-- [ ] 0099-06-01, 0099-06-02 and 0099-06-03 closed
+- [x] 0099-06-01, 0099-06-02 and 0099-06-03 closed
 - [x] 0099-06-04 and 0099-06-05 closed, or the decision not to do them recorded in them (2026-12-24)
 - [x] The template question decided and done (2026-12-25)
 - [x] The docs lead with xUnit v3 (2026-12-25)
@@ -74,4 +78,8 @@ Open questions:
 - 2026-12-25: the template creates an xUnit v3 test project: `DbLive.xunit.v3`, `xunit.v3.mtp-off` 4.0.3, `<OutputType>Exe</OutputType>`, `[SqlFact]` without a fixture type. `package-tests/Template.cs` expects `DbLive.xunit.v3`. Verified with the packages of this branch: `package-tests.cs` passes for both providers on the .NET 11 SDK, and the solution of the template (SQL Server) passes its 3 tests on the .NET 10 SDK (10.0.303) without a `global.json`.
 - 2026-12-25: `dotnet new xunit` creates an xUnit v2 project on the .NET 10 and 11 SDK (verified). For a test project made by hand the docs replace `xunit` with `xunit.v3.mtp-off`: the commands and the code of `docs/unit-testing/index.md` give 3 passing tests on the .NET 10 SDK (verified). Not used: `dotnet new xunit3` needs `dotnet new install xunit.v3.templates` first, references `xunit.v3.mtp-v2` and writes a `global.json`.
 - 2026-12-25: docs that now lead with xUnit v3: `docs/llms-full.txt` (§13.1-13.3 on xUnit v3, §13.4 is xUnit v2; §2, §3.2, §8.2, §11.1, §18.1, §19), `docs/llms.txt`, `docs/unit-testing/index.md` (the section "xUnit v3" is now "xUnit v2"), `docs/unit-testing/deployment-tests.md`, `docs/index.md`, `docs/project/index.md`, `docs/deployment/index.md`, `docs/gettingstarted.md`, `README.md`, the READMEs of the packages. The demo test projects stay on xUnit v2: they are the end-to-end tests of `DbLive.xunit`.
-- For the release note of this task: `dotnet new dblive` creates an xUnit v3 test project; existing projects do not change.
+
+## Result
+- The core `DbLive.Testing` in `DbLive` (0099-06-01), the package `DbLive.xunit.v3` (0099-06-02), a recipe for MSTest in the docs with a test project in CI (0099-06-03). NUnit and TUnit wait for a user who needs them.
+- The template creates an xUnit v3 test project, without an option for the test framework. The docs lead with xUnit v3 and describe xUnit v2 by what differs.
+- Tests: `package-tests.cs` creates a solution from the template for each provider and runs its tests; the rest is in the subtasks.

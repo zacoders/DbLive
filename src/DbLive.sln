@@ -59,6 +59,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DbLive.xunit.v3", "DbLive.x
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DbLive.xunit.v3.Tests", "DbLive.xunit.v3.Tests\DbLive.xunit.v3.Tests.csproj", "{C3D9A953-6BAC-42EE-B627-0BD77A1495AE}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DemoMSSQL.MSTest.Tests", "Demo\DemoMSSQL.MSTest.Tests\DemoMSSQL.MSTest.Tests.csproj", "{95634167-29AA-4A80-BB43-E96F7874CB6F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -149,6 +151,10 @@ Global
 		{C3D9A953-6BAC-42EE-B627-0BD77A1495AE}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C3D9A953-6BAC-42EE-B627-0BD77A1495AE}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C3D9A953-6BAC-42EE-B627-0BD77A1495AE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{95634167-29AA-4A80-BB43-E96F7874CB6F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{95634167-29AA-4A80-BB43-E96F7874CB6F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{95634167-29AA-4A80-BB43-E96F7874CB6F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{95634167-29AA-4A80-BB43-E96F7874CB6F}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -166,6 +172,7 @@ Global
 		{775C4F2D-37B7-4ED6-BE00-198614D1D201} = {DD98917C-07E2-4102-AAD1-3AD1E16C75E3}
 		{35D97DC9-4215-4907-A016-F33A4A0B5C52} = {DD98917C-07E2-4102-AAD1-3AD1E16C75E3}
 		{C3D9A953-6BAC-42EE-B627-0BD77A1495AE} = {376B4355-689E-4585-9E27-C3E79F945023}
+		{95634167-29AA-4A80-BB43-E96F7874CB6F} = {DD98917C-07E2-4102-AAD1-3AD1E16C75E3}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {3BEF8A41-AC0C-4AC0-BADB-6AD40534D8A2}

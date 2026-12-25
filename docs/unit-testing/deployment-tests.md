@@ -24,7 +24,7 @@ public class DeploymentTests(ITestOutputHelper output)
 }
 ```
 
-On xUnit v2 the code is the same with `using Xunit.Abstractions;` instead of `using Xunit;`: `ITestOutputHelper` is in that namespace.
+On xUnit v2 the code is the same with `using Xunit.Abstractions;` instead of `using Xunit;`: `ITestOutputHelper` is in that namespace. On MSTest the test calls `DbLiveDeploymentTest.RunAsync` ([MSTest](index.md#mstest)).
 
 `DeploymentTest` is not an xUnit fixture, so the test class needs no `IAsyncLifetime`: `DeployAsync` gets a new database from the fixture builder, deploys it, drops it when `dropDatabaseOnComplete` is true, also after a failed deployment, and disposes the builder. When the drop fails after a failed deployment, the test fails with the error of the deployment, and the error of the drop goes to the test output.
 

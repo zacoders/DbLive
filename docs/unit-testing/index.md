@@ -4,7 +4,7 @@ DbLive tests are plain `.sql` files with Arrange, Act and Assert sections. Every
 
 The tests run as normal xUnit tests in Visual Studio Test Explorer and in `dotnet test`, one test case per file (package `DbLive.xunit.v3` for xUnit v3, `DbLive.xunit` for xUnit v2). You need no shared test database: the test fixture deploys your scripts into a new database, in Docker (Testcontainers) or on a local server, runs the tests against it and drops it at the end. SQL tests then work like ordinary C# unit tests: every developer and every CI run gets the same database, built from the same scripts.
 
-A deployment never runs the tests, so a production deployer does not. With another test framework than xUnit, see [SQL tests in another test framework](#sql-tests-in-another-test-framework).
+A deployment never runs the tests, so a production deployer does not. For MSTest there is a [recipe](#mstest); for other test frameworks see [SQL tests in another test framework](#sql-tests-in-another-test-framework).
 
 Tutorial: [Add a Stored Procedure and a Unit Test](stored-proc-and-unit-test.md).
 
@@ -583,7 +583,7 @@ To move a test project to xUnit v3: replace the packages `xunit` with `xunit.v3.
 
 ## SQL tests in another test framework
 
-`[SqlFact]` and `[SqlDeployFact]` need xUnit, v3 or v2. With another test framework (NUnit, MSTest, TUnit), the types of the namespace `DbLive.Testing` in the `DbLive` package do the same work in test classes of your own, with the same [fixture builders](#1-a-fixture-builder). `DbLive.xunit.v3` and `DbLive.xunit` are built on them.
+`[SqlFact]` and `[SqlDeployFact]` need xUnit, v3 or v2. With another test framework (NUnit, MSTest, TUnit), the types of the namespace `DbLive.Testing` in the `DbLive` package do the same work in test classes of your own, with the same [fixture builders](#1-a-fixture-builder). `DbLive.xunit.v3` and `DbLive.xunit` are built on them. For MSTest, take the ready recipe [below](#mstest).
 
 | Type | What it does |
 |------|--------------|
@@ -620,6 +620,100 @@ await database.DisposeAsync();
 - When the deployment fails, `DeployAsync` drops the database and throws the error of the deployment.
 - Do not catch an exception of `DbLiveSqlTests.Get`: an error in the project, such as a file outside the [project folders](../project/structure.md#folders), must fail the test run instead of leaving it with no SQL tests.
 - With `MsSqlFixtureBuilder` and `PostgreSqlFixtureBuilder`, a test run that stops before the drop leaves its database on the server, as with xUnit (see [A fixture builder](#1-a-fixture-builder)).
+
+### MSTest
+
+There is no DbLive package for MSTest: the test project has the classes below. They give what `[SqlFact]` and `[SqlDeployFact]` give on xUnit: one test case per SQL file, a new database per test class, the deployment test, the output of DbLive in the test output. One thing is missing: "Go to source" does not open the `.sql` file, because MSTest has one source location per test method.
+
+```bash
+dotnet new mstest -n MyDb.Tests
+dotnet add MyDb.Tests reference MyDb
+dotnet add MyDb.Tests package DbLive.Testcontainers.MSSQL   # SQL Server in Docker
+dotnet sln add MyDb.Tests                                    # when the folder has a solution file
+```
+
+Run the commands in the folder that contains `MyDb`, as [for xUnit](#running-tests-in-visual-studio-and-ci-xunit). Then change `MethodLevel` to `ClassLevel` in the `MSTestSettings.cs` that the template created, and add the two test classes:
+
+```csharp
+// MSTestSettings.cs
+[assembly: Parallelize(Scope = ExecutionScope.ClassLevel)]
+```
+
+```csharp
+using DbLive.MSSQL;
+using DbLive.Testing;
+using System.Reflection;
+
+/// <summary>Every SQL test file of MyDb is a test case of its own, named after its path.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class SqlTestFilesAttribute : Attribute, ITestDataSource
+{
+    public IEnumerable<object?[]> GetData(MethodInfo methodInfo)
+        => DbLiveSqlTests.Get(Assembly.Load("MyDb")).Select(test => new object?[] { test.RelativePath });
+
+    public string? GetDisplayName(MethodInfo methodInfo, object?[]? data) => (string?)data?[0];
+}
+
+[TestClass]
+public class SqlTests
+{
+    private static DbLiveTestDatabase? _database;
+
+    public TestContext TestContext { get; set; } = null!;
+
+    [ClassInitialize]
+    public static async Task DeployAsync(TestContext _)
+        => _database = await DbLiveTestDatabase.DeployAsync(
+            new MsSqlContainerFixtureBuilder(Assembly.Load("MyDb")),
+            dropDatabaseOnDispose: true);
+
+    [ClassCleanup]   // MSTest 3: [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    public static async Task DropAsync()
+    {
+        // null when the deployment failed: MSTest runs the cleanup then too.
+        if (_database is not null)
+        {
+            await _database.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    [SqlTestFiles]
+    public async Task Sql(string testFileRelativePath)
+    {
+        TestRunResult result = await _database!.Tester.RunTestAsync(TestContext.WriteLine, testFileRelativePath);
+        Assert.IsTrue(result.IsSuccess, result.ErrorMessage);
+    }
+}
+```
+
+The [deployment test](deployment-tests.md):
+
+```csharp
+using DbLive.MSSQL;
+using DbLive.Testing;
+using System.Reflection;
+
+[TestClass]
+public class DeploymentTests
+{
+    public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public Task ReleaseDeploys() => DbLiveDeploymentTest.RunAsync(
+        new MsSqlContainerFixtureBuilder(Assembly.Load("MyDb")),
+        TestContext.WriteLine,
+        dropDatabaseOnComplete: true);
+}
+```
+
+- `ClassLevel` runs the test classes in parallel, each on its own database, and the SQL tests of a class one at a time. With `MethodLevel`, which `dotnet new mstest` writes, the SQL tests of the class run in parallel on one database and can fail with deadlocks. To keep `MethodLevel` for the other tests of the project, put `[DoNotParallelize]` on `SqlTests`.
+- Use an attribute of your own, as above, and not `[DynamicData]`. When the project has an error, such as a file outside the [project folders](../project/structure.md#folders), the test fails with the message of DbLive; with `[DynamicData]` it says only "Exception has been thrown by the target of an invocation".
+- On MSTest 3 write `[ClassCleanup(ClassCleanupBehavior.EndOfClass)]`: without it, the databases of all test classes stay until the end of the test run. MSTest 4 always cleans up at the end of the class and has no `ClassCleanupBehavior`.
+- A SQL project without any SQL test fails this test on MSTest: "Property or method GetData on SqlTestFilesAttribute returns empty IEnumerable<object[]>".
+- For PostgreSQL or a server you run, change the [fixture builder](#1-a-fixture-builder).
+
+The project [DemoMSSQL.MSTest.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.MSTest.Tests) has these classes.
 
 ### Testing a database that is already deployed
 

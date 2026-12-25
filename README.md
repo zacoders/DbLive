@@ -186,7 +186,7 @@ Use SQL tests to:
 - Check data rules and constraints
 - Validate migration outcomes
 
-Tests are plain SQL. DbLive.xunit.v3 (xUnit v3) and DbLive.xunit (xUnit v2) provide the `[SqlFact]` attribute and fixture so each SQL test file becomes a test case. The fixture is one line; `DbLive.Testcontainers.MSSQL` starts SQL Server in Docker for it ([Unit Testing](docs/unit-testing/index.md#running-tests-in-visual-studio-and-ci-xunit)):
+Tests are plain SQL. DbLive.xunit.v3 (xUnit v3) and DbLive.xunit (xUnit v2) provide the `[SqlFact]` attribute and fixture so each SQL test file becomes a test case; for MSTest there is a [recipe](docs/unit-testing/index.md#mstest). The fixture is one line; `DbLive.Testcontainers.MSSQL` starts SQL Server in Docker for it ([Unit Testing](docs/unit-testing/index.md#running-tests-in-visual-studio-and-ci-xunit)):
 
 ```csharp
 public class MyDbTestFixture()
@@ -380,6 +380,7 @@ This repository includes working demos under **`src/Demo`**:
 
 - **DemoMSSQL** — MSSQL with migrations, code, tests, BeforeDeploy/AfterDeploy, and breaking changes
 - **DemoMSSQL.Tests** — xUnit v2 + `[SqlFact]` + Testcontainers
+- **DemoMSSQL.MSTest.Tests** — the same SQL tests on MSTest + Testcontainers
 - **Demo.PostgreSQL.Chinook** — PostgreSQL sample (Chinook demo database)
 - **Demo.PostgreSQL.Chinook.Tests** — PostgreSQL tests with Docker
 - **AdventureWorks.Database** / **AdventureWorks.Tests** — AdventureWorks demo

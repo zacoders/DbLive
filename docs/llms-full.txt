@@ -489,7 +489,7 @@ await builder.CreateTester().RunAllTestsAsync();   // never in a production depl
 
 On SQL Server, C# tests in the same process that connect with the same connection string can get a connection of DbLive from the pool at the level of the last SQL test (`Serializable` by default): give DbLive another `Application Name` (Section 11.1, `SetDbConnection`).
 
-SQL tests in another test framework than xUnit (NUnit, MSTest, TUnit). The types of `DbLive.Testing` (Section 11.6) do what `DbLive.xunit` does, without a test framework, and take the fixture builders of Section 11.5. `DbLive.xunit` and `DbLive.xunit.v3` are built on them:
+SQL tests in another test framework than xUnit (NUnit, MSTest, TUnit). **For MSTest take the ready recipe of Section 18.12.** The types of `DbLive.Testing` (Section 11.6) do what `DbLive.xunit` does, without a test framework, and take the fixture builders of Section 11.5. `DbLive.xunit` and `DbLive.xunit.v3` are built on them:
 
 ```csharp
 using DbLive.MSSQL;
@@ -1085,7 +1085,7 @@ Container builders: one container per image per test process, started by the fir
 
 ### 11.6 SQL tests in any test framework (namespace `DbLive.Testing`)
 
-What `DbLive.xunit` does, without a test framework: a test database for a test class, the SQL tests for discovery, the deployment test. `DbLive.xunit` and `DbLive.xunit.v3` are built on these types (Section 13); the recipe for another framework is in Section 8.2.
+What `DbLive.xunit` does, without a test framework: a test database for a test class, the SQL tests for discovery, the deployment test. `DbLive.xunit` and `DbLive.xunit.v3` are built on these types (Section 13); the recipe for another framework is in Section 8.2, the one for MSTest in Section 18.12.
 
 ```csharp
 public sealed class DbLiveTestDatabase : IAsyncDisposable
@@ -1163,7 +1163,7 @@ Two deployments of one database at the same time would read the same applied ver
 
 SQL tests run like ordinary C# unit tests: the fixture builds a temporary database from the project scripts (in a Docker container or on a local server, with a random name), the tests run against it, and the database is dropped at the end. No shared test database is needed, and every developer machine and CI run starts from the same database.
 
-`DbLive.xunit.v3` (xUnit v3) and `DbLive.xunit` (xUnit v2) are thin layers over the types of Section 11.6: `DbLiveTestFixture` over `DbLiveTestDatabase`, the discovery of `[SqlFact]` over `DbLiveSqlTests.Get`, `DeploymentTest` over `DbLiveDeploymentTest`, `LogToXUnitOutput` over `LogTo(Action<string>)`. Another test framework uses those types itself (Section 8.2). Sections 13.1-13.3 show xUnit v3, the one to use in a new test project; Section 13.4 says what differs on xUnit v2. An existing test project keeps its xUnit version: do not move it to v3 unless asked. A test project references xUnit v2 or v3, never both, so it references one of the two packages.
+`DbLive.xunit.v3` (xUnit v3) and `DbLive.xunit` (xUnit v2) are thin layers over the types of Section 11.6: `DbLiveTestFixture` over `DbLiveTestDatabase`, the discovery of `[SqlFact]` over `DbLiveSqlTests.Get`, `DeploymentTest` over `DbLiveDeploymentTest`, `LogToXUnitOutput` over `LogTo(Action<string>)`. Another test framework uses those types itself (Section 8.2; MSTest: the recipe of Section 18.12). Sections 13.1-13.3 show xUnit v3, the one to use in a new test project; Section 13.4 says what differs on xUnit v2. An existing test project keeps its xUnit version: do not move it to v3 unless asked. A test project references xUnit v2 or v3, never both, so it references one of the two packages.
 
 xUnit v3 test project packages: `xunit.v3.mtp-off` or `xunit.v3` (3.0.0 or later), `DbLive.xunit.v3`, and `DbLive.Testcontainers.MSSQL` or `DbLive.Testcontainers.PostgreSQL` (a test database in Docker; brings the provider and Testcontainers). Without Docker: the provider package instead. For Visual Studio Test Explorer and `dotnet test` in VSTest mode also `Microsoft.NET.Test.Sdk` and `xunit.runner.visualstudio`. An xUnit v3 test project is an executable (`<OutputType>Exe</OutputType>`; `Microsoft.NET.Test.Sdk` sets it too). Reference the SQL project.
 
@@ -1494,7 +1494,7 @@ Without the template:
 1. Create the SQL project (class library or console app) with a `Scripts` folder. Its `.csproj` sets `<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>` and references the provider (layout A) or `DbLive` (layout B), which embeds the folder (3.1); add no other DbLive items to the `.csproj`.
 2. Create `Scripts/Migrations/<yyyyMMddHHmmss>.<name>.sql` with the first change, and `Scripts/settings.json` with `ProjectId` (rule 17), optionally `"EnforceTimestampVersion": true`.
 3. Create the deployer (3.3).
-4. Create the xUnit v3 test project (packages: Section 13) that references the SQL project, `DbLive.xunit.v3` (xUnit v3; `DbLive.xunit` for xUnit v2, Section 13.4), and `DbLive.Testcontainers.MSSQL` (or `DbLive.Testcontainers.PostgreSQL`), with a one-line fixture on `MsSqlContainerFixtureBuilder` (13.1) and the `[SqlFact]` and `[SqlDeployFact]` classes (Section 13).
+4. Create the xUnit v3 test project (packages: Section 13) that references the SQL project, `DbLive.xunit.v3` (xUnit v3; `DbLive.xunit` for xUnit v2, Section 13.4), and `DbLive.Testcontainers.MSSQL` (or `DbLive.Testcontainers.PostgreSQL`), with a one-line fixture on `MsSqlContainerFixtureBuilder` (13.1) and the `[SqlFact]` and `[SqlDeployFact]` classes (Section 13). On MSTest: Section 18.12.
 
 ### 18.2 Add DbLive to an existing database (brownfield)
 DbLive has no baseline command. Recommended approach:
@@ -1696,13 +1696,95 @@ Production settings (the defaults are the safe values, except `ProjectId`):
 ### 18.11 Local development loop
 Run the xUnit tests: each `[SqlFact]` test can be run and debugged from Test Explorer, against a new database the fixture deploys. To work with a local database, run the deployer against it (`CreateDbIfNotExists = true`); it does not run the tests. The scripts are read from the SQL project's dll; Test Explorer, `dotnet test` and `dotnet run` build first, so edits are picked up on the next run.
 
+### 18.12 SQL tests on MSTest
+There is no DbLive package for MSTest. The test project has these classes over the types of Section 11.6; copy them as they are. They give what Section 13 gives on xUnit: one test case per SQL test file named by its relative path, a new database per test class, the deployment test with the schema check (13.3), the log in the output of the test. Not "go to source" of the `.sql` file: MSTest has one source location per test method. The template (Section 18.1) creates xUnit v3 only.
+
+Packages: `MSTest` and `DbLive.Testcontainers.MSSQL` (or `DbLive.Testcontainers.PostgreSQL`; without Docker the provider package, Section 13.1). Reference the SQL project. `dotnet new mstest` creates the project with a file `MSTestSettings.cs`: change `MethodLevel` to `ClassLevel` there, do not add a second `Parallelize` attribute (`CS0579`).
+
+```csharp
+// MSTestSettings.cs
+[assembly: Parallelize(Scope = ExecutionScope.ClassLevel)]
+```
+
+```csharp
+using DbLive.MSSQL;
+using DbLive.Testing;
+using System.Reflection;
+
+/// <summary>Every SQL test file of MyDb is a test case of its own, named after its path.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class SqlTestFilesAttribute : Attribute, ITestDataSource
+{
+    public IEnumerable<object?[]> GetData(MethodInfo methodInfo)
+        => DbLiveSqlTests.Get(typeof(MyDbMarker).Assembly).Select(test => new object?[] { test.RelativePath });
+
+    public string? GetDisplayName(MethodInfo methodInfo, object?[]? data) => (string?)data?[0];
+}
+
+[TestClass]
+public class SqlTests
+{
+    private static DbLiveTestDatabase? _database;
+
+    public TestContext TestContext { get; set; } = null!;
+
+    [ClassInitialize]
+    public static async Task DeployAsync(TestContext _)
+        => _database = await DbLiveTestDatabase.DeployAsync(
+            new MsSqlContainerFixtureBuilder(typeof(MyDbMarker).Assembly),
+            dropDatabaseOnDispose: true);
+
+    [ClassCleanup]   // MSTest 3: [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    public static async Task DropAsync()
+    {
+        // null when the deployment failed: MSTest runs the cleanup then too.
+        if (_database is not null)
+        {
+            await _database.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    [SqlTestFiles]
+    public async Task Sql(string testFileRelativePath)
+    {
+        TestRunResult result = await _database!.Tester.RunTestAsync(TestContext.WriteLine, testFileRelativePath);
+        Assert.IsTrue(result.IsSuccess, result.ErrorMessage);
+    }
+}
+```
+
+```csharp
+using DbLive.MSSQL;
+using DbLive.Testing;
+
+[TestClass]
+public class DeploymentTests
+{
+    public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public Task ReleaseDeploys() => DbLiveDeploymentTest.RunAsync(
+        new MsSqlContainerFixtureBuilder(typeof(MyDbMarker).Assembly),
+        TestContext.WriteLine,
+        dropDatabaseOnComplete: true);
+}
+```
+
+- `Parallelize(Scope = ExecutionScope.ClassLevel)`: the test classes run in parallel, each on its own database, the SQL tests of a class one at a time. With `MethodLevel` the SQL tests of the class run in parallel on one database and fail with deadlocks (Msg 1205, verified: 14 tests at once). A project that keeps `MethodLevel` for its C# tests puts `[DoNotParallelize]` on `SqlTests` (verified).
+- The attribute, not `[DynamicData]`: an error of the project (`ScriptsNotEmbeddedException`, an invalid `settings.json`, the checks of Section 4) then fails the test `Sql` with its own message. `[DynamicData]` reports only `Exception has been thrown by the target of an invocation.` (verified on MSTest 3.6.1 and 4.5.3).
+- MSTest 3: `[ClassCleanup(ClassCleanupBehavior.EndOfClass)]`; without it the databases are dropped at the end of the test assembly. MSTest 4 cleans up at the end of the class and has no `ClassCleanupBehavior`: the argument does not compile there.
+- A SQL project without a SQL test fails the test `Sql`: `Property or method GetData on SqlTestFilesAttribute returns empty IEnumerable<object[]>.`
+- `dotnet test` works in its default VSTest mode, without a `global.json`.
+- The project `src/Demo/DemoMSSQL.MSTest.Tests` of the DbLive repository is this recipe and runs in its CI.
+
 ---
 
 ## 19. Known limitations
 
 - No CLI tool; deployments are started from your own C# code.
 - With `SetProject`, scripts are read from the dll, so a changed script takes effect only after a build. Use `SetScriptsFolder` to deploy a folder without building.
-- Ready-made test cases and fixtures for xUnit only: v3, 3.0.0 or later (`DbLive.xunit.v3`), and v2, 2.9.2 or later (`DbLive.xunit`). In another test framework the test class calls the types of `DbLive.Testing` itself (Sections 8.2, 11.6).
+- Ready-made test cases and fixtures for xUnit only: v3, 3.0.0 or later (`DbLive.xunit.v3`), and v2, 2.9.2 or later (`DbLive.xunit`). In another test framework the test class calls the types of `DbLive.Testing` itself (Sections 8.2, 11.6); a ready recipe for MSTest is in Section 18.12.
 - Code objects are never dropped automatically; drift made directly in the database is not detected.
 - A script that runs in a transaction can end it with `COMMIT` or `ROLLBACK`: no server lets DbLive forbid it. DbLive fails the script and rolls back what it ran after the end, but what its `COMMIT` committed stays (Section 10).
 - PostgreSQL: a function or procedure with the SQL-standard body `begin atomic ... end` cannot be deployed: Npgsql splits the script at the `;` inside it, and the script fails with `42601: syntax error at end of input` (Section 6). Write the body as `as $$ ... $$`, or as `return <expression>` for one expression.

@@ -17,7 +17,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [x] `0099-03-01-commit-before-expected-error.md`: a test with `expect` that committed its transaction fails
 - [x] `rejected/0099-04-several-assertions-per-test.md`: several assertions in one test; rejected on 2026-12-24, one `rows` already compares several result sets
 - [ ] `0099-05-comparison-and-tsqlt-page.md`: comparison page and "Coming from tSQLt"; its tSQLt rows follow the tasks above
-- [ ] `0099-06-test-frameworks.md`: SQL tests on xUnit v3 and MSTest, over a core without a test framework; NUnit and TUnit only if a user needs them (0099-06-01 to 0099-06-05)
+- [x] `0099-06-test-frameworks.md`: SQL tests on xUnit v3 (`DbLive.xunit.v3`) and MSTest (a recipe in the docs), over a core without a test framework; NUnit and TUnit only if a user needs them (0099-06-01 to 0099-06-05)
 - [x] `0099-08-rerun-deadlocked-tests.md`: a test that fails while the tests run in parallel (deadlock) runs again, alone
 - [x] `0099-08-01-tests-see-objects-of-other-tests.md`: a test that changes database objects runs alone, no other test sees them
 - [x] `0099-08-02-one-test-at-a-time-by-default.md`: `NumberOfThreadsForTestsRun` is 1 by default
