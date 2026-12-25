@@ -34,7 +34,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [ ] `0099-17-drop-net8-and-net9.md`: the packages, the tests and the demos on `net10.0` only
 - [x] `0099-17-01-array-with-null-text-on-net9.md`: on .NET 9 and later `rows` misses a difference in a PostgreSQL array of ranges with a NULL element
 - [ ] `0099-18-default-image-postgres-19.md`: the default PostgreSQL image is `postgres:19`
-- [ ] `0099-19-applied-versions-log-summary.md`: a summary of the applied migrations in the log instead of the list; in 3.0.0, not breaking
+- [x] `0099-19-applied-versions-log-summary.md`: a summary of the applied migrations in the log instead of the list; in 3.0.0, not breaking
 - [x] `rejected/0099-20-microsoft-extensions-logging-instead-of-serilog.md`: `Microsoft.Extensions.Logging` inside DbLive instead of Serilog; rejected on 2026-12-25, the maintainer likes the console output of Serilog
 
 Proposed order (2026-12-24): 0099-12, 0099-03, 0099-09. They are small, and every project needs them.

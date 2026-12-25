@@ -46,6 +46,24 @@ public class AppliedMigrationsValidatorTests
 		Assert.Contains("migration files were deleted from the project: restore them", ex.Message);
 	}
 
+	[Theory]
+	[InlineData(20, "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20. Either ")]
+	[InlineData(21, "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 and 1 more. Either ")]
+	[InlineData(1243, "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 and 1223 more. Either ")]
+	public async Task Message_names_the_first_20_versions_and_Versions_has_all(int missingCount, string expectedVersions)
+	{
+		MockSet mockSet = new();
+		long[] appliedVersions = [.. Enumerable.Range(1, missingCount).Select(v => (long)v)];
+		mockSet.DbLiveDA.GetAppliedMigrationVersionsAsync().Returns(appliedVersions);
+
+		AppliedMigrationsValidator validator = mockSet.CreateUsingMocks<AppliedMigrationsValidator>();
+
+		DatabaseAheadOfProjectException ex = await Assert.ThrowsAsync<DatabaseAheadOfProjectException>(() => validator.ValidateAsync(ProjectSnapshots.Empty));
+
+		Assert.Equal(appliedVersions, ex.Versions);
+		Assert.StartsWith("The database has applied migration versions that the project does not have: " + expectedVersions, ex.Message);
+	}
+
 	[Fact]
 	public async Task Project_without_migrations_fails_on_a_database_with_applied_versions()
 	{
