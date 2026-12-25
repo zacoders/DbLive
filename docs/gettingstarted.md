@@ -185,7 +185,8 @@ You will see deployment process in the console app output:
 [23:09:43 INF] Deploying folder BeforeDeploy.
 [23:09:43 INF] Folder BeforeDeploy is empty.
 [23:09:43 INF] Deploying migrations.
-[23:09:43 INF] Applied migration versions in target database: none.
+[23:09:43 INF] Applied migrations in target database: none.
+[23:09:43 INF] Migrations to apply: 1.
 [23:09:43 INF] Deploying Migrations/20260808104925.create-users-table.sql. Type Migration. Transaction Migration, isolation level ReadCommitted, timeout 12:00:00.
 [23:09:43 INF] Deploying code.
 [23:09:43 INF] Code deploy successfully completed.

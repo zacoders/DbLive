@@ -9,14 +9,24 @@ created: 2026-11-26
 What it touches:
 
 - `<TargetFrameworks>` of the packages: `DbLive`, `DbLive.MSSQL`, `DbLive.PostgreSQL`, `DbLive.xunit.v3`, `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`, `DbLive.Console`.
-- CI: `dotnet-version: 10.0.x` in `.github/workflows/cicd.yml` and `release-notes.yml`. Building `net11.0` needs the .NET 11 SDK; the maintainer's machine has SDK 9 and 10 only.
+- CI: `dotnet-version: 10.0.x` in `.github/workflows/cicd.yml` and `release-notes.yml`. Building `net11.0` needs the .NET 11 SDK; the maintainer's machine has SDK 11.0.101 (2026-12-25), and the solution builds with it without warnings.
 - The test projects (`DbLive.Tests`, `DbLive.MSSQL.Tests`, `DbLive.PostgreSQL.Tests`, `DbLive.Tests.Common`) and the demos target one framework: `net8.0` now, `net10.0` after 0099-17.
 - `src/Directory.Packages.props`: `Microsoft.Extensions.*`, `System.IO.Hashing` are on 10.0.x.
 - Docs: `docs/llms-full.txt` Section 2 ("Target frameworks"), Section 3.3 (the file-based app of .NET 10 sets `PublishAot=true` by default, verified with the .NET 10.0.404 SDK; check the .NET 11 SDK).
 
 The template (`DbLive.Templates`, `MyDb`, `MyDb.Tests`) stays on `net10.0`, so `docs/llms-full.txt` Section 18.1 and `docs/gettingstarted.md` "With the template" do not change.
 
-Open questions:
+## First step: tests on .NET 11 in CI
+Proposed on 2026-12-25, not decided. No `net11.0` target: CI runs the `net10.0` build of the tests on the .NET 11 runtime too. A difference between runtimes is found without a second build of the packages, and an application on .NET 11 takes the `net10.0` build anyway.
+
+- Why: `System.Text.Json` of .NET 9 and later made a SQL test pass by mistake (0099-17-01). The tests run on one runtime, .NET 8, so CI did not see it; 0096-147 was a difference of the same kind.
+- What: `DbLive.Tests` and `DbLive.PostgreSQL.Tests`, about 30 seconds on the maintainer's machine. `DbLive.MSSQL.Tests` takes about 90 seconds.
+- How: `DOTNET_ROLL_FORWARD=LatestMajor` for `dotnet test`, with the .NET 11 runtime installed. After 0099-17, when the test projects target `net10.0`. The two runs of `DbLive.PostgreSQL.Tests` go one after the other: its container has a fixed name, so two at once fail with `Conflict. The container name "/DbLive.PostgreSQL.Tests" is already in use` (verified).
+- Verified on 2026-12-25, in a copy with the test projects on `net10.0`, on .NET 11.0.1 with the fix of 0099-17-01: `DbLive.Tests` (932), `DbLive.PostgreSQL.Tests` (148), `DbLive.MSSQL.Tests` (244) and `DbLive.xunit.v3.Tests` (25) pass.
+- [ ] Take it as a task of 3.0.0, after 0099-17?
+- [ ] Install only the .NET 11 runtime in CI, or the SDK too? With the SDK and without a `global.json`, `dotnet` takes the newest one, so the packages would be built with SDK 11.
+
+## Open questions
 
 - [x] Drop `net8.0` and `net9.0`? The support of both ended on 2026-11-10. A user on .NET 8 or 9 would stay on the last DbLive version that targets it; for such a user the upgrade is breaking. Maintainer, 2026-11-26: keep both for now. Maintainer, 2026-12-25: drop both in 3.0.0, `tasks/0099-17-drop-net8-and-net9.md`.
 - [ ] Run the tests on every target framework (multi-targeted test projects), or on the lowest and the highest only? The database tests take most of the CI time.
