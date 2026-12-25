@@ -8,7 +8,7 @@ created: 2026-11-26
 
 What it touches:
 
-- `<TargetFrameworks>` of the packages: `DbLive`, `DbLive.MSSQL`, `DbLive.PostgreSQL`, `DbLive.xunit`, `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`, `DbLive.Console`.
+- `<TargetFrameworks>` of the packages: `DbLive`, `DbLive.MSSQL`, `DbLive.PostgreSQL`, `DbLive.xunit.v3`, `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`, `DbLive.Console`.
 - CI: `dotnet-version: 10.0.x` in `.github/workflows/cicd.yml` and `release-notes.yml`. Building `net11.0` needs the .NET 11 SDK; the maintainer's machine has SDK 9 and 10 only.
 - The test projects (`DbLive.Tests`, `DbLive.MSSQL.Tests`, `DbLive.PostgreSQL.Tests`, `DbLive.Tests.Common`) and the demos target `net8.0` only, so the tests do not run the `net9.0` and `net10.0` builds of the packages either.
 - `src/Directory.Packages.props`: `Microsoft.Extensions.*`, `System.IO.Hashing` are on 10.0.x. A new major version of them may drop `net8.0`.

@@ -3,7 +3,7 @@ namespace DbLive.Testing;
 /// <summary>
 /// A test database for the SQL tests of a test class, in any test framework: <see cref="DeployAsync"/> gets a new database from a
 /// fixture builder and deploys the project to it, <see cref="Tester"/> runs its SQL tests, <see cref="DisposeAsync"/> drops it.
-/// Create it in the setup of the test class and dispose it in its cleanup; <c>DbLiveTestFixture</c> of <c>DbLive.xunit</c> does that.
+/// Create it in the setup of the test class and dispose it in its cleanup; <c>DbLiveTestFixture</c> of <c>DbLive.xunit.v3</c> does that.
 /// </summary>
 /// <example>
 /// <code>

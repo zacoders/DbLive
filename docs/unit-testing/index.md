@@ -2,7 +2,7 @@
 
 DbLive tests are plain `.sql` files with Arrange, Act and Assert sections. Every test runs inside a transaction that is **always rolled back**, so tests need no cleanup and can run again and again.
 
-The tests run as normal xUnit tests in Visual Studio Test Explorer and in `dotnet test`, one test case per file (package `DbLive.xunit.v3` for xUnit v3, `DbLive.xunit` for xUnit v2). You need no shared test database: the test fixture deploys your scripts into a new database, in Docker (Testcontainers) or on a local server, runs the tests against it and drops it at the end. SQL tests then work like ordinary C# unit tests: every developer and every CI run gets the same database, built from the same scripts.
+The tests run as normal xUnit tests in Visual Studio Test Explorer and in `dotnet test`, one test case per file (package `DbLive.xunit.v3`, for xUnit v3). You need no shared test database: the test fixture deploys your scripts into a new database, in Docker (Testcontainers) or on a local server, runs the tests against it and drops it at the end. SQL tests then work like ordinary C# unit tests: every developer and every CI run gets the same database, built from the same scripts.
 
 A deployment never runs the tests, so a production deployer does not. For MSTest there is a [recipe](#mstest); for other test frameworks see [SQL tests in another test framework](#sql-tests-in-another-test-framework).
 
@@ -461,7 +461,7 @@ A `begin transaction` without `commit` in the test itself fails it the same way.
 
 ## Running tests in Visual Studio and CI (xUnit)
 
-`DbLive.xunit.v3` turns every SQL test file into an xUnit v3 test case. On xUnit v2 use `DbLive.xunit` ([xUnit v2](#xunit-v2) says what differs). For a new solution, `dotnet new dblive` creates the SQL project together with this test project, its fixture and both test classes ([Getting Started](../gettingstarted.md#with-the-template)). To add the tests to an existing SQL project, create a test project next to it (here `MyDb`) and reference it. Run the commands in the folder that contains the project folder `MyDb`, not inside it (after [Getting Started](../gettingstarted.md), `cd ..` first): a project created inside `MyDb` becomes part of it, because the SDK compiles every `.cs` file under the project folder, and `MyDb` stops building.
+`DbLive.xunit.v3` turns every SQL test file into an xUnit v3 test case. There is no DbLive package for xUnit v2 ([Coming from DbLive.xunit](#coming-from-dblivexunit-xunit-v2)). For a new solution, `dotnet new dblive` creates the SQL project together with this test project, its fixture and both test classes ([Getting Started](../gettingstarted.md#with-the-template)). To add the tests to an existing SQL project, create a test project next to it (here `MyDb`) and reference it. Run the commands in the folder that contains the project folder `MyDb`, not inside it (after [Getting Started](../gettingstarted.md), `cd ..` first): a project created inside `MyDb` becomes part of it, because the SDK compiles every `.cs` file under the project folder, and `MyDb` stops building.
 
 ```bash
 dotnet new xunit -n MyDb.Tests
@@ -539,51 +539,21 @@ public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
 
 `[SqlDeployFact]` deploys the project to an empty database the way production does (the release, the breaking phase, the breaking phase again) and checks that the second breaking deployment does not change the schema. It takes the same fixture builders: [Deployment Tests](deployment-tests.md).
 
-### xUnit v2
+### Coming from DbLive.xunit (xUnit v2)
 
-`DbLive.xunit` does the same for xUnit v2 (`xunit` 2.9.2 or later), with the same type names in the same namespace `DbLive.xunit`. A test project references xUnit v2 or v3, never both, so it references one of the two packages.
+The package `DbLive.xunit`, for xUnit v2, was removed in DbLive 3.0.0. Replace it when you update the other DbLive packages. Its last version, 2.0.0, does not work next to them: the project restores and builds without a warning, and every test of the package fails with `System.MethodAccessException: Attempt by method 'DbLive.xunit. ...`.
 
-```bash
-dotnet new xunit -n MyDb.Tests
-dotnet add MyDb.Tests reference MyDb
-dotnet add MyDb.Tests package DbLive.xunit
-dotnet add MyDb.Tests package DbLive.Testcontainers.MSSQL   # SQL Server in Docker
-```
+Move the test project with the SQL tests to xUnit v3. Other test projects of the solution can stay on xUnit v2: with `xunit.v3.mtp-off` both run in one `dotnet test`.
 
-```csharp
-using DbLive.MSSQL;
-using DbLive.Testing;
-using DbLive.xunit;
-using System.Reflection;
-using Xunit;
-using Xunit.Abstractions;
+1. In the `.csproj`, replace the package `xunit` with `xunit.v3.mtp-off` (or `xunit.v3`, see [above](#running-tests-in-visual-studio-and-ci-xunit)) and `DbLive.xunit` with `DbLive.xunit.v3`, and set `<OutputType>Exe</OutputType>`: an xUnit v3 test project is an executable.
+2. In the code, remove `(TestFixture = typeof(...))` from `[SqlFact]` and `using Xunit.Abstractions;`. The names of the types and the namespace `DbLive.xunit` are the same.
+3. For your other tests in that project, follow the [migration guide of xUnit](https://xunit.net/docs/getting-started/v3/migration).
 
-public class MyDbTestFixture()
-    : DbLiveTestFixture(new MsSqlContainerFixtureBuilder(Assembly.Load("MyDb")), dropDatabaseOnComplete: true);
-
-public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
-    : IClassFixture<MyDbTestFixture>
-{
-    [SqlFact(TestFixture = typeof(MyDbTestFixture))]
-    public async Task Sql(string testFileRelativePath)
-    {
-        TestRunResult result = await fixture.Tester.RunTestAsync(output.WriteLine, testFileRelativePath);
-        Assert.True(result.IsSuccess, result.ErrorMessage);
-    }
-}
-```
-
-What differs from xUnit v3:
-
-- `[SqlFact]` names the fixture type, the same one as `IClassFixture<T>`. A type that does not derive from `DbLiveTestFixture`, is abstract or has no public parameterless constructor gets one failing test that says what is wrong.
-- `ITestOutputHelper` is in the namespace `Xunit.Abstractions`. The deployment test is the same: `new DeploymentTest(...).DeployAsync(output)` in a `[SqlDeployFact]` method.
-- With an `xunit` 2 older than 2.9.2 the restore warns with `NU1608: ... xunit.core 2.4.2 requires xunit.extensibility.core (= 2.4.2) but version xunit.extensibility.core 2.9.2 was resolved`, and on the .NET 8 SDK it fails with `NU1107: Version conflict detected for xunit.extensibility.core`. In both cases update the `xunit` package; do not add `xunit.extensibility.core` as `NU1107` suggests.
-
-To move a test project to xUnit v3: replace the packages `xunit` with `xunit.v3.mtp-off` (or `xunit.v3`, see [above](#running-tests-in-visual-studio-and-ci-xunit)) and `DbLive.xunit` with `DbLive.xunit.v3`, set `<OutputType>Exe</OutputType>` (an xUnit v3 test project is an executable), remove `(TestFixture = typeof(...))` from `[SqlFact]` and `using Xunit.Abstractions;`.
+To stay on xUnit v2, remove `DbLive.xunit` and use the types of `DbLive.Testing` in test classes of your own, as in [another test framework](#sql-tests-in-another-test-framework): `DbLiveTestDatabase` in a class fixture, `DbLiveSqlTests.Get` as the `MemberData` of a `[Theory]`, `DbLiveDeploymentTest.RunAsync` in a `[Fact]`.
 
 ## SQL tests in another test framework
 
-`[SqlFact]` and `[SqlDeployFact]` need xUnit, v3 or v2. With another test framework (NUnit, MSTest, TUnit), the types of the namespace `DbLive.Testing` in the `DbLive` package do the same work in test classes of your own, with the same [fixture builders](#1-a-fixture-builder). `DbLive.xunit.v3` and `DbLive.xunit` are built on them. For MSTest, take the ready recipe [below](#mstest).
+`[SqlFact]` and `[SqlDeployFact]` need xUnit v3. With another test framework (NUnit, MSTest, TUnit, xUnit v2), the types of the namespace `DbLive.Testing` in the `DbLive` package do the same work in test classes of your own, with the same [fixture builders](#1-a-fixture-builder). `DbLive.xunit.v3` is built on them. For MSTest, take the ready recipe [below](#mstest).
 
 | Type | What it does |
 |------|--------------|

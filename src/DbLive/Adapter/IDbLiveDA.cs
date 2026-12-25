@@ -20,7 +20,7 @@ internal interface IDbLiveDA
 
 	/// <summary>
 	/// Drops the database of the connection string, also while other connections use it: SQL Server kills its sessions when the
-	/// login may, then sets it to <c>single_user with rollback immediate</c>; PostgreSQL terminates its sessions. For the fixtures of <c>DbLive.xunit</c>
+	/// login may, then sets it to <c>single_user with rollback immediate</c>; PostgreSQL terminates its sessions. For the test databases of <c>DbLive.Testing</c>
 	/// and the internal option <see cref="DeployParameters.RecreateDatabase"/>.
 	/// </summary>
 	/// <exception cref="InvalidOperationException">The database does not exist, and <paramref name="skipIfNotExists"/> is false.</exception>

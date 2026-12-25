@@ -2,7 +2,7 @@ namespace DbLive.Testing;
 
 /// <summary>
 /// The deployment test of a project, in any test framework: three deployments as in production, the SQL tests and the schema check.
-/// Call <see cref="RunAsync"/> in one test; <c>DeploymentTest</c> of <c>DbLive.xunit</c> does that.
+/// Call <see cref="RunAsync"/> in one test; <c>DeploymentTest</c> of <c>DbLive.xunit.v3</c> does that.
 /// </summary>
 /// <example>
 /// <code>

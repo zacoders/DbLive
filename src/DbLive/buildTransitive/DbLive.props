@@ -3,7 +3,7 @@
 	<!--
 	Embeds the SQL scripts of the project in its assembly, where SetProject(assembly) reads them.
 	NuGet imports this file into every project that has DbLive in its graph: through a provider package,
-	through DbLive.xunit or through a ProjectReference. It embeds nothing until the .csproj names the scripts folder,
+	through DbLive.xunit.v3 or through a ProjectReference. It embeds nothing until the .csproj names the scripts folder,
 	relative to the project:
 
 	  <DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>

@@ -31,8 +31,6 @@
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.16.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
-    <!-- The minimum xunit version for users of DbLive.xunit, not the latest one: see DbLive.xunit.csproj. -->
-    <PackageVersion Include="xunit.extensibility.execution" Version="2.9.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <!-- xunit.v3 without Microsoft.Testing.Platform, for all test projects on xunit v3: `dotnet test` of the solution runs in
          VSTest mode, its default, and on the .NET 10 SDK the VSTest target fails for a project on Microsoft.Testing.Platform v2,

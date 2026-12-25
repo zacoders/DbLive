@@ -7,14 +7,14 @@ closed: 2026-11-29
 # A core for SQL tests without a test framework
 
 ## Release note
-New in `DbLive`, namespace `DbLive.Testing`: SQL tests in any test framework, without `DbLive.xunit`.
+New in `DbLive`, namespace `DbLive.Testing`: SQL tests in any test framework, without a DbLive package for that framework.
 
 - `DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnDispose)`: a new database for a test class, deployed once. `Tester.RunTestAsync` runs one SQL test on it, `DisposeAsync` drops it.
 - `DbLiveSqlTests.Get(assembly)`: the SQL tests of the project, one `SqlTestInfo` per file (`RelativePath`, `SourceFilePath`), for the data source of a data-driven test. It reads the dll and needs no database.
 - `DbLiveDeploymentTest.RunAsync(fixtureBuilder, writeLine, dropDatabaseOnComplete)`: the deployment test, with the log of DbLive written to a delegate.
 - `LogTo(Action<string> writeLine, LogLevel minimumLevel = LogLevel.Information)` on `DbLiveBuilder`: the log of DbLive, one line per event, for the output of a test.
 
-The docs describe SQL tests in a test framework other than xUnit with these types. On a server of your own the test database now gets a random name and DbLive drops it, so the SQL that dropped a database with a fixed name before the deployment is no longer needed. `DbLive.xunit` is built on these types; its API and its behavior do not change. It no longer depends on `Serilog.Sinks.XUnit`: a test project that uses that sink itself must reference it.
+The docs describe SQL tests in a test framework other than xUnit v3 with these types. On a server of your own the test database now gets a random name and DbLive drops it, so the SQL that dropped a database with a fixed name before the deployment is no longer needed. `DbLive.xunit.v3` is built on these types.
 
 ## Goal
 Public types in `DbLive` that do what `DbLive.xunit` does, without depending on a test framework. They own a test database, list the SQL tests for discovery, run the deployment test and write the log to a delegate. Every adapter (0099-06-02 to 0099-06-05) builds on them, and so can a user of any framework. `DbLive.xunit` becomes a thin adapter over them.

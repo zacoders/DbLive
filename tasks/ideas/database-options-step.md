@@ -20,7 +20,7 @@ The step:
 - runs the read-only ProjectId check before it, so that a wrong connection string fails with `ProjectIdMismatchException` before the options of another project's database change (the check runs again after the lock, as now);
 - has a short timeout of its own (10 minutes?): an option change is instant, and one that waits for other sessions needs `rollback immediate` or `no_wait`.
 
-At that moment DbLive has no session in the database: the lock is not taken, the pools are cleared. An option that needs the database to itself (`READ_COMMITTED_SNAPSHOT`, `ENABLE_BROKER`) runs at once on a database without other users (local, CI, the test databases of `DbLive.xunit`, `[SqlDeployFact]`). In production the author of the script decides what happens to the sessions of the application: `with rollback immediate`, `with rollback after N seconds`, or `with no_wait`, which then fails only when the application is connected. The deployment lock is not involved, so `rollback immediate` no longer ends it.
+At that moment DbLive has no session in the database: the lock is not taken, the pools are cleared. An option that needs the database to itself (`READ_COMMITTED_SNAPSHOT`, `ENABLE_BROKER`) runs at once on a database without other users (local, CI, the test databases of `DbLive.xunit.v3`, `[SqlDeployFact]`). In production the author of the script decides what happens to the sessions of the application: `with rollback immediate`, `with rollback after N seconds`, or `with no_wait`, which then fails only when the application is connected. The deployment lock is not involved, so `rollback immediate` no longer ends it.
 
 Same approach as a DbUp deployer of the maintainer: a separate DbUp run before the main one, `DatabaseConfiguration.sql`, `NullJournal` (every deployment), `WithoutTransaction()`, 10 minutes timeout.
 
@@ -29,7 +29,7 @@ Came up 2026-11-26, from 0096-183.
 ## Why
 - An option that needs the database to itself cannot run in a deployment now: it waits for the session of the deployment lock and the idle connections of the pool until its timeout (`MigrationTimeout`, 12 hours). With `rollback immediate` it runs, but ends the session of the lock: the rest of the deployment runs without the lock, and the end logs "its connection is broken" (verified in 0096-183).
 - With `TransactionWrapLevel: Deployment` no `alter database` runs at all on SQL Server: BeforeDeploy and the migrations run in the deployment transaction, and an item `None` is ignored (follows from §5.3 and §10, not run).
-- Without it the options live outside the project (a script run before `DeployAsync`), and the test databases of `DbLive.xunit` and `[SqlDeployFact]` do not get them: the tests run on server defaults, and the options scripts are not tested before the release.
+- Without it the options live outside the project (a script run before `DeployAsync`), and the test databases of `DbLive.xunit.v3` and `[SqlDeployFact]` do not get them: the tests run on server defaults, and the options scripts are not tested before the release.
 
 ## Not in 2.0.0
 Decision of the maintainer, 2026-11-26: not needed in 2.0.0. Adding it later breaks nothing: a folder `DatabaseOptions` in a project fails today with `FilesOutsideProjectFoldersException`, so no project has one, and the step writes nothing to the `dblive` tables. Until then 0096-183 documents the workaround: `with rollback immediate` in a migration with `TransactionWrapLevel: None`.

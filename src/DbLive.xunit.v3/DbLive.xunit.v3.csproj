@@ -8,8 +8,8 @@
 		<Version>0.0.0-placeholder</Version>
 		<Deterministic>true</Deterministic>
 
-		<!-- The types keep the names and the namespace of DbLive.xunit: a test project references xunit v2 or v3, never both,
-		     so moving from DbLive.xunit is a change of the package reference and of the signatures that xunit v3 changed. -->
+		<!-- The types have the names and the namespace of DbLive.xunit, the package for xunit v2 before 3.0.0, so a test project
+		     that comes from it changes only the package reference and what xunit v3 changed. -->
 		<RootNamespace>DbLive.xunit</RootNamespace>
 
 		<PackageId>DbLive.xunit.v3</PackageId>

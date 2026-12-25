@@ -60,7 +60,7 @@ internal class DbLive(
 			// Deploy actual project
 			await _deployer.DeployAsync(project, parameters).ConfigureAwait(false);
 
-			// for the connections of this process: the SQL tests after the deployment (DbLive.xunit), an application that deploys at its startup.
+			// for the connections of this process: the SQL tests after the deployment (DbLive.Testing), an application that deploys at its startup.
 			await OnDeployedAsync().ConfigureAwait(false);
 		}
 		finally

@@ -27,7 +27,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [x] `0099-12-mandatory-assert.md`: a test without an assert fails, the assert value `no-error`
 - [x] `0099-13-demo-tests-on-xunit-v3.md`: the demo tests on xUnit v3, out of `DbLive.xunit.v3.Tests`
 - [x] `0099-14-test-projects-on-xunit-v3.md`: DbLive's own test projects on xUnit v3
-- [ ] `0099-15-remove-dblive-xunit.md`: the package `DbLive.xunit` (xUnit v2) is removed; after 0099-13 and 0099-14
+- [x] `0099-15-remove-dblive-xunit.md`: the package `DbLive.xunit` (xUnit v2) is removed
 
 Proposed order (2026-12-24): 0099-12, 0099-03, 0099-09. They are small, and every project needs them.
 

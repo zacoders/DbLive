@@ -7,7 +7,7 @@ closed: 2026-12-25
 # SQL tests on xUnit v3 and MSTest
 
 ## Release note
-`dotnet new dblive` creates an xUnit v3 test project (`DbLive.xunit.v3`), and the docs show xUnit v3 first. For xUnit v2, `DbLive.xunit` stays as it is. Projects that exist do not change.
+`dotnet new dblive` creates an xUnit v3 test project (`DbLive.xunit.v3`), and the docs show xUnit v3. The template does not change projects that exist; for a test project on `DbLive.xunit` (xUnit v2) see "The package `DbLive.xunit` for xUnit v2 is removed".
 
 ## Goal
 A user of another test framework gets what a user of xUnit v2 gets from `DbLive.xunit`. First a core without a test framework in `DbLive`, then adapters over it: xUnit v3 and MSTest. NUnit and TUnit are done if a user needs them (maintainer, 2026-12-24).

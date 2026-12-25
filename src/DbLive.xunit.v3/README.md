@@ -1,6 +1,6 @@
 # DbLive.xunit.v3
 
-xUnit v3 integration for [DbLive](https://github.com/zacoders/DbLive) (`xunit.v3` 3.0.0 or later). For xUnit v2 use `DbLive.xunit`; both have the same type names in the namespace `DbLive.xunit`:
+xUnit v3 integration for [DbLive](https://github.com/zacoders/DbLive) (`xunit.v3` 3.0.0 or later). The types are in the namespace `DbLive.xunit`:
 
 - `[SqlFact]` turns every SQL test file of a DbLive project into its own test case in Visual Studio Test Explorer and `dotnet test`, named by its relative path; "Go to source" opens the `.sql` file. The SQL project is the one of the class fixture: the `IClassFixture<T>` of the test class whose `T` derives from `DbLiveTestFixture`.
 - `[SqlDeployFact]` deploys the whole project to an empty database the way production does (the release, the breaking phase, the breaking phase again; the SQL tests run after the first two). In the second breaking phase the breaking scripts of the Code folder, BeforeDeploy and AfterDeploy run again (the migration breaking scripts are applied by then and do not run), and the schema must not change.
@@ -26,6 +26,7 @@ public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture) : IClas
 `xunit.v3` 4.0 and later run on Microsoft.Testing.Platform v2: on the .NET 10 SDK, `dotnet test` in VSTest mode fails for such a project. Turn on the Microsoft.Testing.Platform mode of `dotnet test` in `global.json`, or reference `xunit.v3.mtp-off` instead of `xunit.v3`.
 
 - Unit testing guide: https://zacoders.github.io/DbLive/unit-testing/
+- Coming from the package `DbLive.xunit` for xUnit v2, removed in 3.0.0: https://zacoders.github.io/DbLive/unit-testing/#coming-from-dblivexunit-xunit-v2
 - Complete reference for AI coding agents: https://zacoders.github.io/DbLive/llms-full.txt
 - Release notes with the upgrade steps: https://github.com/zacoders/DbLive/releases (versioning policy: https://zacoders.github.io/DbLive/versioning/)
 - License: MIT, https://github.com/zacoders/DbLive/blob/main/LICENSE

@@ -40,7 +40,7 @@ The `DbLive` package embeds the scripts when the project builds. The `.csproj` o
 </PropertyGroup>
 ```
 
-The provider packages, `DbLive.xunit.v3` and `DbLive.xunit` bring `DbLive`, so a project that references one of them gets it. A project with only scripts (`MyDb` in the separate-projects layout) references it directly:
+The provider packages and `DbLive.xunit.v3` bring `DbLive`, so a project that references one of them gets it. A project with only scripts (`MyDb` in the separate-projects layout) references it directly:
 
 ```bash
 dotnet add package DbLive

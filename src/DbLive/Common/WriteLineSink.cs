@@ -10,8 +10,7 @@ namespace DbLive.Common;
 internal sealed class WriteLineSink(Action<string> writeLine) : ILogEventSink
 {
 	/// <summary>
-	/// The default template of <c>Serilog.Sinks.XUnit</c>, which <c>LogToXUnitOutput</c> of <c>DbLive.xunit</c> used before it called
-	/// this sink: the lines in the output of a test stay the same.
+	/// The default template of <c>Serilog.Sinks.XUnit</c>, which DbLive used before 3.0.0: the lines in the output of a test stay the same.
 	/// </summary>
 	internal const string OutputTemplate = "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}";
 
