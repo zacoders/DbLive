@@ -22,6 +22,20 @@ public class DbLiveTestFixtureTests
 		await fixture.DisposeAsync();
 	}
 
+	[Fact]
+	public async Task ConnectionString_is_the_string_of_the_builder_after_InitializeAsync_and_throws_before()
+	{
+		DbLiveTestFixture fixture = new(new FixtureBuilder(Substitute.For<IDbLiveDA>()), dropDatabaseOnComplete: false);
+
+		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => fixture.ConnectionString);
+		Assert.StartsWith("The fixture is not initialized", ex.Message);
+
+		await fixture.InitializeAsync();
+
+		Assert.Equal(FixtureBuilder.ConnectionString, fixture.ConnectionString);
+		await fixture.DisposeAsync();
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -52,11 +66,13 @@ public class DbLiveTestFixtureTests
 
 	private sealed class FixtureBuilder(IDbLiveDA da, IDbLiveTester? tester = null) : IDbLiveFixtureBuilder
 	{
+		public const string ConnectionString = "Server=test;Database=DbLive--1;User Id=sa;Password=secret";
+
 		public DbLiveBuilder? Builder { get; private set; }
 
 		public Task<DbLiveBuilder> GetBuilderAsync()
 		{
-			Builder = new DbLiveBuilder().ConfigureServices(services => services
+			Builder = new DbLiveBuilder().SetDbConnection(ConnectionString).ConfigureServices(services => services
 				.AddSingleton(Substitute.For<IDbLive>())
 				.AddSingleton(da)
 				.AddSingleton(tester ?? Substitute.For<IDbLiveTester>()));

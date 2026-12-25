@@ -1,4 +1,5 @@
 using DbLive.Testing;
+using Npgsql;
 using System.Reflection;
 
 namespace DbLive.PostgreSQL.Tests;
@@ -76,6 +77,65 @@ public class TestDatabaseTests(PostgreSqlFixture fixture, ITestOutputHelper outp
 		);
 
 		Assert.False(await DbExistsAsync());
+	}
+
+	[Fact]
+	public async Task Connection_string_connects_to_the_test_database()
+	{
+		using TempProject project = CreateProject();
+		await using DbLiveTestDatabase database = await DbLiveTestDatabase.DeployAsync(new FixtureBuilder(CreateBuilder(project)), dropDatabaseOnDispose: true);
+
+		await using NpgsqlConnection cnn = new(database.ConnectionString);
+		await cnn.OpenAsync();
+		await using NpgsqlCommand cmd = new("select current_database()::text where to_regclass('person') is not null", cnn);
+
+		Assert.Equal(DbName, await cmd.ExecuteScalarAsync());
+	}
+
+	/// <summary>The example of a test with two sessions in docs/unit-testing/index.md ("C# tests on the test database"), on PostgreSQL.</summary>
+	[Fact]
+	public async Task Two_sessions_of_a_test_take_different_jobs_from_a_queue()
+	{
+		using TempProject project = new TempProject()
+			.AddFile("Migrations/001.migration.sql", """
+				create table job
+				(
+				    job_id int generated always as identity primary key,
+				    name text not null,
+				    taken_at timestamptz null
+				);
+				""")
+			.AddFile("Code/take_job.sql", """
+				create or replace function take_job()
+				returns int
+				language sql
+				as
+				$$
+				    update job
+				    set taken_at = now()
+				    where job_id = (select job_id from job where taken_at is null order by job_id limit 1 for update skip locked)
+				    returning job_id;
+				$$;
+				""");
+		await using DbLiveTestDatabase database = await DbLiveTestDatabase.DeployAsync(new FixtureBuilder(CreateBuilder(project)), dropDatabaseOnDispose: true);
+
+		await using NpgsqlConnection worker1 = new(database.ConnectionString);
+		await using NpgsqlConnection worker2 = new(database.ConnectionString);
+		await worker1.OpenAsync();
+		await worker2.OpenAsync();
+
+		await using NpgsqlCommand addJobs = new("insert into job (name) values ('first'), ('second');", worker1);
+		_ = await addJobs.ExecuteNonQueryAsync();
+
+		// the first worker still works on its job: its transaction stays open until the end of the test.
+		await using NpgsqlTransaction transaction = await worker1.BeginTransactionAsync();
+		await using NpgsqlCommand take1 = new("select take_job()", worker1, transaction);
+		await using NpgsqlCommand take2 = new("select take_job()", worker2);
+
+		int job1 = Assert.IsType<int>(await take1.ExecuteScalarAsync());
+		int job2 = Assert.IsType<int>(await take2.ExecuteScalarAsync());
+
+		Assert.NotEqual(job1, job2);
 	}
 
 	private static TempProject CreateProject() => new TempProject()

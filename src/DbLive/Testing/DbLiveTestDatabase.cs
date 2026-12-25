@@ -19,11 +19,12 @@ public sealed class DbLiveTestDatabase : IAsyncDisposable
 	private readonly bool _dropDatabaseOnDispose;
 	private int _disposed;
 
-	private DbLiveTestDatabase(DbLiveBuilder builder, IDbLiveTester tester, bool dropDatabaseOnDispose)
+	private DbLiveTestDatabase(DbLiveBuilder builder, IDbLiveTester tester, string connectionString, bool dropDatabaseOnDispose)
 	{
 		_builder = builder;
 		_dropDatabaseOnDispose = dropDatabaseOnDispose;
 		Tester = tester;
+		ConnectionString = connectionString;
 	}
 
 	/// <summary>
@@ -31,6 +32,14 @@ public sealed class DbLiveTestDatabase : IAsyncDisposable
 	/// Not to be used after <see cref="DisposeAsync"/>.
 	/// </summary>
 	public IDbLiveTester Tester { get; }
+
+	/// <summary>
+	/// The connection string of the deployed database, for C# tests that connect to it: the string that the fixture builder gave to
+	/// <see cref="DbLiveBuilderExtensions.SetDbConnection"/>, unchanged, with the name of the new database.
+	/// Nothing rolls back what a C# test commits, and the SQL tests of the same test database see it: give the C# tests a test
+	/// database of their own.
+	/// </summary>
+	public string ConnectionString { get; }
 
 	/// <summary>
 	/// Gets a new database from <paramref name="fixtureBuilder"/> and deploys the project to it in one deployment: the migrations, the code
@@ -53,6 +62,7 @@ public sealed class DbLiveTestDatabase : IAsyncDisposable
 		{
 			IDbLive deployer = builder.CreateDeployer();
 			IDbLiveTester tester = builder.CreateTester();
+			string connectionString = builder.GetRequiredService<IDbLiveDbConnection>().ConnectionString;
 
 			await deployer.DeployAsync(new DeployParameters
 			{
@@ -62,7 +72,7 @@ public sealed class DbLiveTestDatabase : IAsyncDisposable
 				DeployMigrations = true
 			}).ConfigureAwait(false);
 
-			return new DbLiveTestDatabase(builder, tester, dropDatabaseOnDispose);
+			return new DbLiveTestDatabase(builder, tester, connectionString, dropDatabaseOnDispose);
 		}
 		catch (Exception deploymentError)
 		{

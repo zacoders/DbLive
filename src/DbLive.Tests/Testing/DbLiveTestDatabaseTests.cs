@@ -23,6 +23,21 @@ public class DbLiveTestDatabaseTests
 		await tester.DidNotReceive().RunAllTestsAsync();
 	}
 
+	[Fact]
+	public async Task ConnectionString_IsTheStringOfTheBuilder_AlsoAfterDispose()
+	{
+		DbLiveTestDatabase database = await DbLiveTestDatabase.DeployAsync(
+			new FixtureBuilder(Substitute.For<IDbLive>(), Substitute.For<IDbLiveDA>()),
+			dropDatabaseOnDispose: true
+		);
+
+		Assert.Equal(FixtureBuilder.ConnectionString, database.ConnectionString);
+
+		await database.DisposeAsync();
+
+		Assert.Equal(FixtureBuilder.ConnectionString, database.ConnectionString);
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -111,11 +126,13 @@ public class DbLiveTestDatabaseTests
 
 	private sealed class FixtureBuilder(IDbLive dbLive, IDbLiveDA da, IDbLiveTester? tester = null) : IDbLiveFixtureBuilder
 	{
+		public const string ConnectionString = "Server=test;Database=DbLive--1;User Id=sa;Password=secret";
+
 		public DbLiveBuilder? Builder { get; private set; }
 
 		public Task<DbLiveBuilder> GetBuilderAsync()
 		{
-			Builder = new DbLiveBuilder().ConfigureServices(services => services
+			Builder = new DbLiveBuilder().SetDbConnection(ConnectionString).ConfigureServices(services => services
 				.AddSingleton(dbLive)
 				.AddSingleton(da)
 				.AddSingleton(tester ?? Substitute.For<IDbLiveTester>()));

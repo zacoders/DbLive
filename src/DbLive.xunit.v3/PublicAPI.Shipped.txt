@@ -1,6 +1,7 @@
 #nullable enable
 DbLive.xunit.DbLiveBuilderExtensions
 DbLive.xunit.DbLiveTestFixture
+DbLive.xunit.DbLiveTestFixture.ConnectionString.get -> string!
 DbLive.xunit.DbLiveTestFixture.DbLiveTestFixture(DbLive.IDbLiveFixtureBuilder! fixtureBuilder, bool dropDatabaseOnComplete) -> void
 DbLive.xunit.DbLiveTestFixture.DisposeAsync() -> System.Threading.Tasks.ValueTask
 DbLive.xunit.DbLiveTestFixture.InitializeAsync() -> System.Threading.Tasks.ValueTask

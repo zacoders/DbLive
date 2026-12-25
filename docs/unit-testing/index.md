@@ -529,6 +529,7 @@ public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
 
 - `[SqlFact]` reads the SQL tests of the project of the class fixture: the `IClassFixture<T>` of the test class whose `T` derives from `DbLiveTestFixture`. The fixture must not be abstract and must have a public parameterless constructor. A class without such a fixture, with two, or with one that does not fit gets one failing test, named after the test method, that says what is wrong and shows an example.
 - The fixture deploys the project once per test class (migrations, code and breaking changes, no tests) into a fresh database and drops it at the end if `dropDatabaseOnComplete` is true. The drop ends the sessions still open in the database, also the idle connections of the pool. On SQL Server it kills them first when the login may (`VIEW SERVER STATE` and `ALTER ANY CONNECTION`, as `sa` of a container); otherwise `single_user with rollback immediate` ends them, and the drop takes about 3 seconds longer. On Azure SQL Database it runs `drop database` alone: Azure SQL Database has no `single_user`, and its drop ends the sessions itself.
+- `fixture.ConnectionString` is the connection string of that database, for [C# tests on the test database](#c-tests-on-the-test-database).
 - Each SQL file appears in Test Explorer under its relative path; "Go to source" opens the `.sql` file (it needs the project folder that the [DbLive package](../project/index.md#embedding-the-scripts) records in the SQL project's assembly).
 - The tests read the scripts embedded in the SQL project's dll. Test Explorer and `dotnet test` build before running, so changed scripts are picked up; new test files appear after a build.
 - An error in the project, for example a file outside the [project folders](../project/structure.md#folders), appears as one failing test named after the test method, "Exception during discovery", with the error. When the fixture deploys the project before that and fails with the same error, the test reports that the class fixture threw in `InitializeAsync`, with the error.
@@ -559,7 +560,7 @@ To stay on xUnit v2, remove `DbLive.xunit` and use the types of `DbLive.Testing`
 |------|--------------|
 | `DbLiveDeploymentTest.RunAsync(fixtureBuilder, writeLine, dropDatabaseOnComplete)` | The [deployment test](deployment-tests.md), in one test: a new database, three deployments, all SQL tests after the release and after the breaking phase, the schema check. |
 | `DbLiveSqlTests.Get(assembly)` | The SQL tests of the project, one `SqlTestInfo` per file: the test cases of a data-driven test. Reads the dll of the SQL project and needs no database. |
-| `DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnDispose)` | A new database for a test class, deployed once (migrations, code and breaking changes, no tests). `Tester.RunTestAsync` runs one SQL test on it, `DisposeAsync` drops it. |
+| `DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnDispose)` | A new database for a test class, deployed once (migrations, code and breaking changes, no tests). `Tester.RunTestAsync` runs one SQL test on it, `ConnectionString` is for [C# tests](#c-tests-on-the-test-database), `DisposeAsync` drops it. |
 
 ```csharp
 using DbLive.MSSQL;
@@ -713,3 +714,94 @@ Before the first test, `RunAllTestsAsync` checks the connection string and the d
 - The isolation levels in `settings.json` are supported by the database engine, as at the start of a deployment.
 
 Each result goes to the log with the relative path of the test (`PASSED: Tests/Orders/select-orders.test.sql`, or `FAILED: ...` with the reason); nothing is saved in the database. If any test fails, `RunAllTestsAsync` throws `UnitTestsFailedException` after all tests have run, so the calling test fails and a console app exits with a non-zero code. Its message names the failed tests (the first ten); it has `FailedCount`, `TotalCount` and `FailedTests` (relative paths of all failed test files). The deployment was a separate call and stays committed.
+
+## C# tests on the test database
+
+A SQL test is one session in one transaction. Two kinds of tests need C#:
+
+- the data access code of your application against the deployed procedures: the names of the parameters, the names and the types of the columns as C# reads them;
+- two sessions at the same time: two workers that take a job from one queue, two inserts of the same key.
+
+`ConnectionString` of the fixture connects to the database that the fixture deployed. Put these tests in a test class of their own, with the same fixture type: xUnit creates a fixture for each test class, so the class gets a new database of its own.
+
+```csharp
+public class OrderRepositoryTests(MyDbTestFixture fixture) : IClassFixture<MyDbTestFixture>
+{
+    [Fact]
+    public async Task Added_order_is_read_back()
+    {
+        OrderRepository orders = new(fixture.ConnectionString);   // the data access class of your application
+
+        int orderId = await orders.AddAsync(customerId: 101, total: 19.80m);
+
+        Assert.Equal(19.80m, (await orders.GetAsync(orderId)).Total);
+    }
+}
+```
+
+In another test framework it is `ConnectionString` of [`DbLiveTestDatabase`](#sql-tests-in-another-test-framework).
+
+### A test with two sessions
+
+Two workers must not get the same job, and the second must not wait for the first:
+
+```sql
+create or alter proc dbo.TakeJob
+as
+    set nocount on;
+
+    update top (1) dbo.Job with (rowlock, updlock, readpast)
+    set TakenUtc = sysutcdatetime()
+    output inserted.JobId
+    where TakenUtc is null;
+```
+
+The test opens two connections and keeps the transaction of the first one open:
+
+```csharp
+using Microsoft.Data.SqlClient;
+using System.Data;
+using Xunit;
+
+public class JobQueueTests(MyDbTestFixture fixture) : IClassFixture<MyDbTestFixture>
+{
+    [Fact]
+    public async Task Two_workers_take_different_jobs()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+
+        await using SqlConnection worker1 = new(fixture.ConnectionString);
+        await using SqlConnection worker2 = new(fixture.ConnectionString);
+        await worker1.OpenAsync(cancellation);
+        await worker2.OpenAsync(cancellation);
+
+        await using SqlCommand addJobs = new("insert into dbo.Job (Name) values ('first'), ('second');", worker1);
+        await addJobs.ExecuteNonQueryAsync(cancellation);
+
+        // The first worker still works on its job: its transaction stays open until the end of the test.
+        await using SqlTransaction transaction = worker1.BeginTransaction();
+        await using SqlCommand take1 = new("dbo.TakeJob", worker1, transaction) { CommandType = CommandType.StoredProcedure };
+        await using SqlCommand take2 = new("dbo.TakeJob", worker2) { CommandType = CommandType.StoredProcedure };
+
+        int job1 = Assert.IsType<int>(await take1.ExecuteScalarAsync(cancellation));
+        int job2 = Assert.IsType<int>(await take2.ExecuteScalarAsync(cancellation));
+
+        Assert.NotEqual(job1, job2);
+    }
+}
+```
+
+Without `readpast` the second worker waits for the first one, and the test fails when the command times out, after 30 seconds by default.
+
+### What differs from a SQL test
+
+- **Nothing rolls a C# test back.** What it commits stays in the database of its test class: the other tests of the class see it, and so do the SQL tests when `[SqlFact]` is in the same class. That is why the C# tests have a class of their own. Within the class, let each test use rows of its own.
+- **SQL Server: the isolation level of the connection.** SQL Server keeps the isolation level of a pooled connection, and the C# tests share the connection pool with the deployment. A connection from the pool is at the `TransactionIsolationLevel` of [settings.json](../project/configuration.md), or at a level that a script set; a new connection is at `READ COMMITTED`. With the default, `ReadCommitted`, you have nothing to do. With another level, or with SQL tests in the same class (`Serializable` by default), give the C# tests a pool of their own, as your application has:
+
+    ```csharp
+    string connectionString = new SqlConnectionStringBuilder(fixture.ConnectionString) { ApplicationName = "MyApp" }.ConnectionString;
+    ```
+
+    Otherwise the two sessions of a test can run at different levels. The procedure above fails at `Serializable`: "You can only specify the READPAST lock in the READ COMMITTED or REPEATABLE READ isolation levels."
+
+The demo projects have such tests: [OrderProceduresTests](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL.Tests/OrderProceduresTests.cs) (SQL Server) and [InvoiceProceduresTests](https://github.com/zacoders/DbLive/blob/main/src/Demo/Demo.PostgreSQL.Chinook.Tests/InvoiceProceduresTests.cs) (PostgreSQL).

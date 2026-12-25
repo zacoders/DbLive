@@ -29,7 +29,17 @@ public class DbLiveTestFixture(
 	/// The tester of the database that <see cref="InitializeAsync"/> deployed. xUnit initializes the fixture before the tests of the class.
 	/// </summary>
 	/// <exception cref="InvalidOperationException">Read before <see cref="InitializeAsync"/>.</exception>
-	public IDbLiveTester Tester => _database?.Tester
+	public IDbLiveTester Tester => Database.Tester;
+
+	/// <summary>
+	/// The connection string of the database that <see cref="InitializeAsync"/> deployed, for C# tests that connect to it
+	/// (<see cref="DbLiveTestDatabase.ConnectionString"/>). Nothing rolls back what a C# test commits, and the SQL tests of the same
+	/// class see it: give the C# tests a test class of their own, with the same fixture type; it gets a database of its own.
+	/// </summary>
+	/// <exception cref="InvalidOperationException">Read before <see cref="InitializeAsync"/>.</exception>
+	public string ConnectionString => Database.ConnectionString;
+
+	private DbLiveTestDatabase Database => _database
 		?? throw new InvalidOperationException("The fixture is not initialized: xUnit calls InitializeAsync before the tests of the class that has it as IClassFixture.");
 
 	internal Assembly GetProjectAssembly() => fixtureBuilder.GetProjectAssembly();

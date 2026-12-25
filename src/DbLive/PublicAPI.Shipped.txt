@@ -87,6 +87,7 @@ DbLive.Testing.DatabaseNotDeployedException
 DbLive.Testing.DbLiveDeploymentTest
 DbLive.Testing.DbLiveSqlTests
 DbLive.Testing.DbLiveTestDatabase
+DbLive.Testing.DbLiveTestDatabase.ConnectionString.get -> string!
 DbLive.Testing.DbLiveTestDatabase.DisposeAsync() -> System.Threading.Tasks.ValueTask
 DbLive.Testing.DbLiveTestDatabase.Tester.get -> DbLive.Testing.IDbLiveTester!
 DbLive.Testing.IDbLiveTester
