@@ -769,6 +769,7 @@ On SQL Server, C# tests in the same process that connect with the same connectio
 
 Before the first test, `RunAllTestsAsync` checks the connection string and the database, and runs no test if a check fails:
 
+- The call is not inside a `TransactionScope` of your code: DbLive runs each test in a transaction of its own and rolls it back. Otherwise `NotSupportedException` before any connection.
 - Connection pooling and enlistment are on, as by default, and on SQL Server `MultipleActiveResultSets` is off. Otherwise `NotSupportedException` before any connection (see [A deployer](../deployment/index.md#a-deployer)).
 - The database exists. Otherwise `DatabaseNotFoundException`, which names the database and the server.
 - The DbLive tables exist. Otherwise `DatabaseNotDeployedException`: the project was never deployed there, or the connection string points to another database.

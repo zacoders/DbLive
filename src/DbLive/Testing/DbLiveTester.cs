@@ -21,6 +21,8 @@ internal class DbLiveTester(
 
 	public async Task RunAllTestsAsync()
 	{
+		OuterTransaction.ThrowIfPresent();
+
 		// Pooling=False (SQL Server) or Enlist=False: every test would fail, under an error of the provider that does not name it.
 		// MultipleActiveResultSets=True (SQL Server) as in a deployment: the tests run on the database that it deployed.
 		_da.CheckConnectionString();
@@ -73,6 +75,8 @@ internal class DbLiveTester(
 
 	public async Task<TestRunResult> RunTestAsync(Action<string> writeLine, string testFileRelativePath)
 	{
+		OuterTransaction.ThrowIfPresent();
+
 		ReadOnlyDictionary<string, TestItem> testsList = await GetTestsAsync().ConfigureAwait(false);
 
 		// the project has relative paths with '/' on every OS; a caller on Windows may pass '\'.

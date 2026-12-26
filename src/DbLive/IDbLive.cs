@@ -16,8 +16,8 @@ public interface IDbLive
 	/// </summary>
 	/// <param name="parameters">What to deploy: <see cref="DeployParameters.Default"/> for the release, then
 	/// <see cref="DeployParameters.Breaking"/> for its breaking changes once no old application instance runs.</param>
-	/// <exception cref="NotSupportedException">The connection string sets <c>Enlist=False</c>, or on SQL Server <c>Pooling=False</c> or
-	/// <c>MultipleActiveResultSets=True</c>.
+	/// <exception cref="NotSupportedException">Called inside a <c>TransactionScope</c> of the calling code. Or the connection string sets
+	/// <c>Enlist=False</c>, or on SQL Server <c>Pooling=False</c> or <c>MultipleActiveResultSets=True</c>.
 	/// Checked before connecting.</exception>
 	/// <exception cref="InvalidProjectSettingsException"><c>settings.json</c> is invalid. Thrown when the project is loaded, like the
 	/// errors of the project files below: before anything touches the server.</exception>

@@ -102,6 +102,8 @@ A transaction that runs longer than its timeout fails with `ExecutionTimeoutExce
 
 ## Choosing a transaction level
 
+These settings are the only place where the transactions of DbLive are set. A deployment, or a run of the SQL tests, that is called inside a `TransactionScope` of your application fails at its start with `NotSupportedException`.
+
 DbLive does not wrap a deployment in one transaction by default, and that is intentional (see [Database as a Service](../database-as-service.md#transactions)):
 
 - **`Migration`** (default): each migration and breaking script commits or rolls back on its own, together with its bookkeeping. If version 5 fails, versions 1 to 4 stay applied and the next deployment continues with version 5. The database stays consistent between scripts, which is what a 24/7 system needs.

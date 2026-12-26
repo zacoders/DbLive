@@ -16,6 +16,8 @@ internal class DbLive(
 
 	public async Task DeployAsync(DeployParameters parameters)
 	{
+		OuterTransaction.ThrowIfPresent();
+
 		_logger.Information("Starting deployment.");
 
 		// Pooling=False (SQL Server) or Enlist=False: every deployment would fail, under an error of the provider that does not name it.

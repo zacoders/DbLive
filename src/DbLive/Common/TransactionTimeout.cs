@@ -29,7 +29,7 @@ internal sealed record TransactionTimeout(TimeSpan Value, string Subject, string
 		// 00:00:00 is no limit.
 		return Value != TimeSpan.Zero
 			&& transaction.TransactionInformation.Status == TransactionStatus.Aborted
-			// a transaction of the application that DbLive joined can end earlier, by a timeout of its own.
+			// not every aborted transaction ran out of time.
 			&& Stopwatch.GetElapsedTime(startedTimestamp) >= Value
 			&& error.Get<ExecutionTimeoutException>() is null;
 	}

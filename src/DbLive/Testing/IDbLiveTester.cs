@@ -15,8 +15,8 @@ public interface IDbLiveTester
 	/// Writes nothing to the <c>dblive</c> tables. Not part of a deployment: a production deployer does not call it.
 	/// </summary>
 	/// <exception cref="UnitTestsFailedException">A test failed. All tests run first.</exception>
-	/// <exception cref="NotSupportedException">The connection string sets <c>Enlist=False</c>, or on SQL Server <c>Pooling=False</c> or
-	/// <c>MultipleActiveResultSets=True</c>.
+	/// <exception cref="NotSupportedException">Called inside a <c>TransactionScope</c> of the calling code. Or the connection string sets
+	/// <c>Enlist=False</c>, or on SQL Server <c>Pooling=False</c> or <c>MultipleActiveResultSets=True</c>.
 	/// Checked before connecting.</exception>
 	/// <exception cref="DatabaseNotFoundException">The database does not exist.</exception>
 	/// <exception cref="DatabaseNotDeployedException">The database has no DbLive tables.</exception>
@@ -33,6 +33,7 @@ public interface IDbLiveTester
 	/// <param name="relativePath">The relative path of the test file in the project: <c>Tests/user-name-is-required.sql</c>.
 	/// Ignoring case; <c>\</c> is taken as <c>/</c>.</param>
 	/// <returns>The result. A failed test is a result, not an exception.</returns>
+	/// <exception cref="NotSupportedException">Called inside a <c>TransactionScope</c> of the calling code.</exception>
 	/// <exception cref="KeyNotFoundException">The project has no test with <paramref name="relativePath"/>. The message names the path.</exception>
 	Task<TestRunResult> RunTestAsync(Action<string> writeLine, string relativePath);
 }

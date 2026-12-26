@@ -71,10 +71,10 @@ public class TransactionRunnerTests
 	}
 
 	[Fact]
-	public async Task Transaction_of_the_application_that_ends_by_its_own_timeout_is_not_the_timeout_of_DbLive()
+	public async Task Transaction_aborted_before_its_timeout_is_not_a_timeout()
 	{
-		// the scope of DbLive joins the transaction of the application, whose timeout is shorter.
-		using TransactionScope applicationScope = TransactionScopeManager.Create(TranIsolationLevel.ReadCommitted, TimeSpan.FromMilliseconds(200));
+		// an outer transaction with a shorter timeout stands for any earlier abort. DbLive itself rejects one (OuterTransaction).
+		using TransactionScope outerScope = TransactionScopeManager.Create(TranIsolationLevel.ReadCommitted, TimeSpan.FromMilliseconds(200));
 		InvalidOperationException stepError = new("step failed");
 
 		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(

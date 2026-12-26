@@ -2,6 +2,45 @@ namespace DbLive.Tests.Testing;
 
 public class DbLiveTesterTests
 {
+	// without the check a test passed, and its rollback aborted the transaction of the caller (verified on PostgreSQL).
+	[Fact]
+	public async Task Transaction_of_the_caller_stops_the_run_of_all_tests_before_anything_else()
+	{
+		MockSet mockSet = new();
+		DbLiveTester tester = mockSet.CreateUsingMocks<DbLiveTester>();
+
+		Task run;
+		using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+		{
+			run = tester.RunAllTestsAsync();
+		}
+
+		NotSupportedException ex = await Assert.ThrowsAsync<NotSupportedException>(() => run);
+
+		Assert.StartsWith("RunAllTestsAsync was called inside a transaction of the calling code", ex.Message);
+		Assert.Empty(mockSet.DbLiveDA.ReceivedCalls());
+		Assert.Empty(mockSet.UnitTestsRunner.ReceivedCalls());
+	}
+
+	[Fact]
+	public async Task Transaction_of_the_caller_stops_one_test_before_anything_else()
+	{
+		MockSet mockSet = new();
+		DbLiveTester tester = mockSet.CreateUsingMocks<DbLiveTester>();
+
+		Task run;
+		using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+		{
+			run = tester.RunTestAsync(_ => { }, "Tests/a.test.sql");
+		}
+
+		NotSupportedException ex = await Assert.ThrowsAsync<NotSupportedException>(() => run);
+
+		Assert.StartsWith("RunTestAsync was called inside a transaction of the calling code", ex.Message);
+		Assert.Empty(mockSet.DbLiveProject.ReceivedCalls());
+		Assert.Empty(mockSet.UnitTestItemRunner.ReceivedCalls());
+	}
+
 	[Fact]
 	public async Task RunTest()
 	{
