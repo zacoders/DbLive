@@ -40,7 +40,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [x] `0099-21-postgresql-error-detail-redacted.md`: on PostgreSQL an error has the detail of the server, and a failed SQL test its hint
 - [x] `0099-22-mssql-script-ending-with-noexec-fails.md`: on SQL Server a script can end with `set noexec on`, and one that leaves `SHOWPLAN` on fails
 - [x] `0099-23-postgresql-deployment-in-ambient-transaction-fails.md`: a deployment or the SQL tests inside the application's own `TransactionScope` fail at the start; on PostgreSQL the deployment was rolled back at the commit
-- [ ] `0099-24-postgresql-recreated-database-second-run-fails.md`: a regression on PostgreSQL, the test recipe of the 2.0.0 docs fails on its second run in one process
+- [ ] `0099-24-postgresql-recreated-database-second-run-fails.md`: a regression on PostgreSQL, the test recipe of the 2.0.0 docs fails on its second run in one process; the fix is one open connection for a transaction and the connection string of the user as it is
 - [ ] `0099-25-postgresql-text-to-expect-names-database.md`: on PostgreSQL the `expect` line to paste can have the random name of the test database
 - [ ] `0099-26-schema-change-detector-quotes.md`: a test that changes objects can run in parallel when its text has an apostrophe outside a plain string
 
