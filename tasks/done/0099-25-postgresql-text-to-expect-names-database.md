@@ -51,6 +51,7 @@ On both providers the message also does not say why its line is shorter than the
 ## Docs to update
 - `docs/llms-full.txt` §8.3: the line that says why
 - `docs/unit-testing/index.md` ("Expected errors"): the example of the message
+- Both: `message` is not a pattern, and it can be given twice
 
 That the line has only the part that is the same in every database is already in both.
 
@@ -68,8 +69,10 @@ That the line has only the part that is the same in every database is already in
   - `code` in the line when the text names the database: `42501` is any missing permission, too coarse.
   - To cut the name in `UnitTestResultChecker`, for both providers: with a database `Users` the name of a constraint would lose a part, `CK_Users_Name` → `_Name`.
 - A database with a short fixed name (a fixture builder of the user) is cut out of the middle of a word too: with `app`, `application id ...` → `lication id ...`. The line still matches, and SQL Server does the same.
+- 2026-12-27, maintainer: no `%` in `message` to skip a part of the text. `message` given twice does it already, every one must be in the text, and the docs now say so. Reasons: `%` is in real texts (`must not exceed 100%` would match `must not exceed 1000`); with `%` one expects all of `LIKE`, and `_` and `[ ]` are in names of constraints and in texts of SQL Server; a wide pattern passes on another error.
 
 ## Result
 - `SqlTestError.WithoutDatabaseName` (from `MsSqlDA.GetTextToExpect`) takes the name of the database out of the text, for both providers. PostgreSQL takes the name from its connection.
 - When the line to paste has only a part of the text, `UnitTestResultChecker` says why before it, on both providers. Line ends and spaces around the text do not count. A line with `code` and no text has no such explanation.
 - Tests: `SqlTestErrorTests` (new), two in `UnitTestResultCheckerExpectTests` (3 cases). `SqlTestExpectedErrorTests` on PostgreSQL now pastes the lines in another database, with three new texts that name it: `create schema` and `create temporary table` without the permission, an own `raise`. Before the fix it failed: all three lines had the name.
+- `message` given twice, which worked before, is in the docs and has tests: one in `UnitTestResultCheckerExpectTests`, a case in `SqlTestExpectedErrorTests` on both providers.

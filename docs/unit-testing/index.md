@@ -105,6 +105,13 @@ Give `message`, `code` or both:
 | `message` | The text of the error contains it, case-sensitive, character by character. For a violated constraint or unique index give its name: `'CK_Users_Name' as message`. On SQL Server write a text with non-ASCII characters as `N'...'`. |
 | `code` | It is the error number on SQL Server (`50001`), the SQLSTATE on PostgreSQL (`'23514'`). Too coarse for a constraint: on SQL Server a `CHECK` and a `FOREIGN KEY` violation have the same number, 547. |
 
+`message` is not a `LIKE` pattern: `%` in it is an ordinary character. When the middle of the text changes from run to run, such as a generated ID, give `message` twice, with the part before it and the part after it. The text must contain both:
+
+```sql
+-- Customer 5 already has order 1234 in progress.
+select 'error' as expect, 'Customer 5 already has order' as message, 'in progress' as message;
+```
+
 You need not know the text beforehand. Write `select 'error' as expect;` and run the test. It fails, because it would pass on any error, and gives the line to paste:
 
 ```text

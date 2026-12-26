@@ -111,6 +111,7 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 		{
 			["procedure"] = $"{arrange} {ExpectId} call add_order(-1);",
 			["function"] = $"{arrange} select 'error' as expect, 'isn''t positive' as message, 'AB001' as code; select check_id(-1);",
+			["two-parts-of-the-text"] = $"{arrange} select 'error' as expect, 'id ' as message, 'isn''t positive' as message; select check_id(-1);",
 			["code"] = $"{arrange} select 'error' as expect, 'P0001' as code; call add_order(-1);",
 			["do-block"] = $"{arrange} {ExpectId} do $$ declare id int := -1; begin call add_order(id); end $$;",
 			["rollback-to-savepoint"] = $"{arrange} {ExpectId} savepoint s; call add_order(1); rollback to savepoint s; call add_order(-1);",

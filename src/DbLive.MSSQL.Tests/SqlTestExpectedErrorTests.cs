@@ -160,6 +160,7 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 			["conversion"] = $"{arrange} select 'error' as expect, 'Conversion failed' as message, 245 as code; insert into dbo.Customers ( Id ) values ( 'abc' );",
 			["code-as-number"] = $"{arrange} select 'error' as expect, 50001 as code; exec dbo.NoHandler @Id = -1;",
 			["code-as-text"] = $"{arrange} select expect = 'error', code = '50001', message = 'must be'; exec dbo.NoHandler @Id = -1;",
+			["two-parts-of-the-text"] = $"{arrange} select 'error' as expect, 'The user' as message, 'isn''t found' as message; exec dbo.Quote;",
 			["rows-before-the-error"] = $"select 1 as arranged; {ExpectId} exec dbo.RowsThenError @Id = -1;",
 			["error-in-rows"] = "select 'error' as expect, 'Divide by zero' as message; exec dbo.ErrorInRows;",
 			// messages of PRINT and of a low severity are no errors, although they come first.

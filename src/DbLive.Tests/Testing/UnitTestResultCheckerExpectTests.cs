@@ -114,6 +114,21 @@ public class UnitTestResultCheckerExpectTests
 	}
 
 	[Fact]
+	public void OneOfTwoMessages_IsNotInTheText_Fails_AndShowsBoth()
+	{
+		AssertFailed(
+			"""
+			The test raised another error than the expected one:
+			Expected message: Id must
+			Expected message: negative.
+			Actual message:   Id must be positive.
+			Actual code:      50001
+			""",
+			ValidateError([Expect(("message", "Id must"), ("message", "negative."))])
+		);
+	}
+
+	[Fact]
 	public void ErrorWithoutExpect_IsLeftToTheCaller()
 	{
 		Assert.Null(ValidateError([]));
