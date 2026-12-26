@@ -186,6 +186,43 @@ public class UnitTestResultCheckerExpectTests
 	}
 
 	[Fact]
+	public void EmptyExpect_LineWithAPartOfTheText_SaysWhy()
+	{
+		AssertFailed(
+			"""
+			The 'expect' result set gives neither 'message' nor 'code', so any error would pass the test.
+			The test raised this error:
+			Message: permission denied for database dblive--1f0c
+			Code:    42501
+			The line below has only a part of the text: the whole text can name the test database, which has another name on the next run.
+			To expect it, write:
+			select 'error' as expect, 'permission denied for database' as message;
+			""",
+			ValidateError(
+				[Expect()],
+				message: "permission denied for database dblive--1f0c",
+				code: "42501",
+				textToExpect: "permission denied for database",
+				provider: DbProvider.PostgreSql
+			)
+		);
+	}
+
+	[Theory]
+	// the whole text, without the line end after it.
+	[InlineData("Id must be positive.\r\n", "Id must be positive.\r\n")]
+	// the line has the code and no text.
+	[InlineData("DbLive--1f0c", "")]
+	public void EmptyExpect_LineWithoutAPartOfTheText_DoesNotSayWhy(string message, string textToExpect)
+	{
+		ValidationResult? result = ValidateError([Expect()], message: message, textToExpect: textToExpect);
+
+		Assert.NotNull(result);
+		Assert.Contains("To expect it, write:", result.Output);
+		Assert.DoesNotContain("only a part of the text", result.Output);
+	}
+
+	[Fact]
 	public void EmptyExpect_ErrorOfTheCall_HasNoLineToPaste()
 	{
 		AssertFailed(

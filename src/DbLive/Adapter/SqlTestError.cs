@@ -29,4 +29,13 @@ internal sealed record SqlTestError
 
 	/// <summary>The result sets that the script returned before the error.</summary>
 	public required IReadOnlyList<SqlResult> ResultsBeforeError { get; init; }
+
+	/// <summary>
+	/// The text of an error without the name of the test database, for <see cref="TextToExpect"/>: the longest part around the name, or the
+	/// text when it does not have the name.
+	/// </summary>
+	public static string WithoutDatabaseName(string message, string database) =>
+		database == ""
+			? message
+			: message.Split(database, StringSplitOptions.TrimEntries).MaxBy(part => part.Length)!;
 }

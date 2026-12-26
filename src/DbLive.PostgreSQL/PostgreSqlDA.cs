@@ -516,7 +516,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// <summary>
 	/// The error of a test that it can expect, or null when the server ended the session with it (<c>FATAL</c>, <c>PANIC</c>).
 	/// </summary>
-	private static SqlTestError? GetTestError(PostgresException e, IReadOnlyList<SqlResult> resultsBeforeError)
+	private static SqlTestError? GetTestError(PostgresException e, string database, IReadOnlyList<SqlResult> resultsBeforeError)
 	{
 		if (e.InvariantSeverity is not "ERROR") return null;
 
@@ -528,7 +528,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			// Message of the exception starts with the SQLSTATE.
 			Message = e.MessageText,
 			Code = e.SqlState,
-			TextToExpect = textNamesConstraint ? e.ConstraintName! : e.MessageText,
+			// permission denied for database dblive--1f0c
+			TextToExpect = textNamesConstraint ? e.ConstraintName! : SqlTestError.WithoutDatabaseName(e.MessageText, database),
 			IsErrorOfCall = IsErrorOfCall(e.SqlState, e.Where),
 			ResultsBeforeError = resultsBeforeError
 		};
@@ -591,7 +592,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		// not the error of the check at the end of the script, which is for ExecuteGuardedAsync.
 		catch (PostgresException e) when (e.SqlState != TransactionEndedSqlState)
 		{
-			throw ScriptError(e, sqlStatement, GetTestError(e, results));
+			throw ScriptError(e, sqlStatement, GetTestError(e, cnn.Database, results));
 		}
 	}
 

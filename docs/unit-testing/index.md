@@ -112,6 +112,7 @@ The 'expect' result set gives neither 'message' nor 'code', so any error would p
 The test raised this error:
 Message: The INSERT statement conflicted with the CHECK constraint "CK_Users_Name". The conflict occurred in database "DbLive--1f0c", table "dbo.Users", column 'Name'.
 Code:    547
+The line below has only a part of the text: the whole text can name the test database, which has another name on the next run.
 To expect it, write:
 select 'error' as expect, 'CK_Users_Name' as message;
 ```

@@ -132,6 +132,10 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 	private const string EmptyExpectMessage =
 		"The 'expect' result set gives neither 'message' nor 'code', so any error would pass the test";
 
+	// without it the short line under the whole text looks like one to complete, and with the whole text the test fails on the next run.
+	private const string PartOfTextMessage =
+		"The line below has only a part of the text: the whole text can name the test database, which has another name on the next run.";
+
 	private static ValidationResult Failed(IEnumerable<string> lines) =>
 		new() { IsValid = false, Output = string.Join(Environment.NewLine, lines) };
 
@@ -161,7 +165,8 @@ internal class UnitTestResultChecker : IUnitTestResultChecker
 
 		// SQL Server turns the characters that the code page of the database does not have into '?' in a literal without N.
 		string prefix = provider == DbProvider.MsSql && !Ascii.IsValid(text) ? "N" : "";
-		return ["To expect it, write:", $"select 'error' as expect, {prefix}'{text.Replace("'", "''")}' as message;"];
+		string[] why = text.Trim() == error.Message.Trim() ? [] : [PartOfTextMessage];
+		return [.. why, "To expect it, write:", $"select 'error' as expect, {prefix}'{text.Replace("'", "''")}' as message;"];
 	}
 
 	private TestRunSqlResults GetTestRunResults(List<SqlResult> multiResult)

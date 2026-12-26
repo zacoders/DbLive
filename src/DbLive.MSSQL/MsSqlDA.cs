@@ -780,9 +780,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			return generated.Success ? generated.Groups["text"].Value : text;
 		}
 
-		return database == ""
-			? message
-			: message.Split(database, StringSplitOptions.TrimEntries).MaxBy(part => part.Length)!;
+		return SqlTestError.WithoutDatabaseName(message, database);
 	}
 
 	[GeneratedRegex("""["'](?<text>[^"']+)["']""")]

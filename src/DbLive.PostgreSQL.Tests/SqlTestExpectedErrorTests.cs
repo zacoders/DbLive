@@ -86,9 +86,8 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 	}
 
 	/// <summary>Deploys the project, runs its tests one by one and checks that none left a row.</summary>
-	private async Task<Dictionary<string, TestRunResult>> RunAsync(TempProject project, IEnumerable<string> tests)
+	private async Task<Dictionary<string, TestRunResult>> RunAsync(DbLiveBuilder builder, IEnumerable<string> tests)
 	{
-		DbLiveBuilder builder = CreateBuilder(project);
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
 		IDbLiveTester tester = builder.CreateTester();
 
@@ -129,7 +128,7 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 		};
 
 		using TempProject project = CreateProject(tests);
-		Dictionary<string, TestRunResult> results = await RunAsync(project, tests.Keys);
+		Dictionary<string, TestRunResult> results = await RunAsync(CreateBuilder(project), tests.Keys);
 
 		Assert.All(results, r =>
 		{
@@ -276,7 +275,7 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 		};
 
 		using TempProject project = CreateProject(tests.ToDictionary(t => t.Key, t => t.Value.Sql));
-		Dictionary<string, TestRunResult> results = await RunAsync(project, tests.Keys);
+		Dictionary<string, TestRunResult> results = await RunAsync(CreateBuilder(project), tests.Keys);
 
 		Assert.All(results, r =>
 		{
@@ -309,15 +308,17 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 		using TempProject project = CreateProject(new() { ["test"] = "call add_order(-1);", ["ok"] = "select 'no-error' as assert;" })
 			.AddFile("Tests/setup.test.sql", ExpectId);
 
-		Dictionary<string, TestRunResult> results = await RunAsync(project, ["test", "ok"]);
+		Dictionary<string, TestRunResult> results = await RunAsync(CreateBuilder(project), ["test", "ok"]);
 
 		Assert.StartsWith("P0001: id must be positive", results["test"].ErrorMessage);
 		Assert.True(results["ok"].IsSuccess, results["ok"].ErrorMessage);
 	}
 
-	/// <summary>The failed test gives the line to paste, and with it the test passes.</summary>
+	/// <summary>
+	/// The failed test gives the line to paste, and with it the test passes, in another database too: the name of a test database is random.
+	/// </summary>
 	[Fact]
-	public async Task Line_of_an_expect_without_an_error_makes_the_test_pass()
+	public async Task Line_of_an_expect_without_an_error_makes_the_test_pass_in_another_database()
 	{
 		Dictionary<string, (string Act, string ExpectedLine)> tests = new()
 		{
@@ -337,11 +338,23 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 			["unique-index"] = ("insert into users (id, name) values (1, 'a'), (2, 'a');", "'ix_users_name' as message"),
 			["not-null"] = ("insert into users (id, name) values (1, null);", "'null value in column \"name\" of relation \"users\" violates not-null constraint' as message"),
 			["too-long"] = ("insert into users (id, name) values (1, '12345678901');", "'value too long for type character varying(10)' as message"),
+			// the texts of these name the database. pg_monitor is a role of every server, without permissions on the database.
+			["create-schema-denied"] = ("set local role pg_monitor; create schema denied;", "'permission denied for database' as message"),
+			["temp-table-denied"] = (
+				"do $$ begin execute format('revoke temporary on database %I from public', current_database()); end $$; "
+				+ "set local role pg_monitor; create temporary table denied (id int);",
+				"'permission denied to create temporary tables in database \"' as message"
+			),
+			["raised-with-database"] = (
+				"do $$ begin raise exception 'in % orders are closed', current_database(); end $$;",
+				"'orders are closed' as message"
+			),
 		};
 
 		using TempProject project = CreateProject(tests.ToDictionary(t => t.Key, t => $"select 'error' as expect; {t.Value.Act}"));
-		Dictionary<string, TestRunResult> failed = await RunAsync(project, tests.Keys);
+		Dictionary<string, TestRunResult> failed = await RunAsync(CreateBuilder(project), tests.Keys);
 
+		Dictionary<string, string> pasted = [];
 		foreach ((string name, TestRunResult result) in failed)
 		{
 			Assert.False(result.IsSuccess, name);
@@ -349,11 +362,22 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 
 			string line = result.ErrorMessage!.ReplaceLineEndings("\n").Split('\n')[^1];
 			Assert.Equal($"select 'error' as expect, {tests[name].ExpectedLine};", line);
-			_ = project.AddFile($"Tests/{name}.sql", $"{line} {tests[name].Act}");
+			pasted[name] = $"{line} {tests[name].Act}";
 		}
 
-		Dictionary<string, TestRunResult> passed = await RunAsync(project, tests.Keys);
-		Assert.All(passed, r => Assert.True(r.Value.IsSuccess, $"{r.Key}: {r.Value.ErrorMessage}"));
+		await using DbLiveBuilder otherDatabase = CreateBuilder().SetDbConnection(DbCnnString.SetRandomPostgreSqlDatabaseName());
+		IDbLiveDA otherDA = otherDatabase.GetRequiredService<IDbLiveDA>();
+		await otherDA.CreateDBAsync();
+		try
+		{
+			using TempProject pastedProject = CreateProject(pasted);
+			Dictionary<string, TestRunResult> passed = await RunAsync(otherDatabase.SetScriptsFolder(pastedProject.Path), tests.Keys);
+			Assert.All(passed, r => Assert.True(r.Value.IsSuccess, $"{r.Key}: {r.Value.ErrorMessage}"));
+		}
+		finally
+		{
+			await otherDA.DropDbAsync();
+		}
 	}
 
 	[Fact]
@@ -380,7 +404,7 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 		};
 
 		using TempProject project = CreateProject(acts.ToDictionary(t => t.Key, t => $"select 'error' as expect; {t.Value}"));
-		Dictionary<string, TestRunResult> results = await RunAsync(project, acts.Keys);
+		Dictionary<string, TestRunResult> results = await RunAsync(CreateBuilder(project), acts.Keys);
 
 		Assert.All(results, r =>
 		{
