@@ -1,13 +1,13 @@
 using DbLive.Adapter;
 using DbLive.Testing;
+using Npgsql;
 
 namespace DbLive.PostgreSQL.Tests;
 
 /// <summary>
-/// A PostgreSQL transaction belongs to one session: Npgsql gives every connection opened in one <c>TransactionScope</c> the session of
-/// the transaction. So the scripts of one transaction share their session state (temporary tables, <c>SET</c>), unlike on SQL Server,
-/// where each script gets a reset session. Npgsql 11 resets a pooled connection at each close, also inside the transaction, so DbLive
-/// opens the connections of a transaction without the pool (0099-17-02).
+/// A PostgreSQL transaction belongs to one session, and DbLive keeps one connection open for all calls in it (0099-24). So the scripts of
+/// one transaction share their session state (temporary tables, <c>SET</c>), unlike on SQL Server, where each script gets a reset session.
+/// After the transaction the connection goes back to the pool, and Npgsql resets the session.
 /// </summary>
 public class SessionStateTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
@@ -42,7 +42,7 @@ public class SessionStateTests(PostgreSqlFixture fixture, ITestOutputHelper outp
 	[InlineData("Deployment", "create schema s; set local search_path = s;", "s")]
 	// a script that restores the setting at its end.
 	[InlineData("Deployment", "create schema s; set search_path = s; create table t ( x int ); reset search_path;", "public")]
-	// a transaction of its own: its session ends with it.
+	// a transaction of its own: the session is reset after it.
 	[InlineData("Migration", "create schema s; set search_path = s;", "public")]
 	public async Task Session_setting_of_a_migration_reaches_the_code_files_only_in_the_deployment_transaction(
 		string transactionWrapLevel,
@@ -62,21 +62,19 @@ public class SessionStateTests(PostgreSqlFixture fixture, ITestOutputHelper outp
 		Assert.Equal([schemaOfView], await da.ListAsync("select table_schema::text from information_schema.views where table_name = 'v'"));
 	}
 
-	/// <summary>
-	/// The connections of a transaction are not pooled, so nothing resets their session and nothing is left of it after the transaction
-	/// (0099-17-02). A pooled connection keeps the setting here, with every version of Npgsql.
-	/// </summary>
 	[Fact]
-	public async Task Session_of_a_transaction_does_not_go_to_the_pool()
+	public async Task Session_setting_of_a_migration_does_not_reach_the_next_migration()
 	{
 		using TempProject project = new TempProject()
 			.AddFile("Migrations/001.migration.sql", "create schema s; set search_path = s;")
-			.AddFile("Code/v.sql", "create or replace view v as select 1 as x;");
+			.AddFile("Migrations/002.migration.sql", "create table t2 ( id int );");
 
-		DbLiveBuilder builder = CreateBuilder(project).SetDbConnection($"{DbCnnString};No Reset On Close=true");
+		// one connection in the pool: the next migration gets the session of the one before it.
+		DbLiveBuilder builder = CreateBuilder(project)
+			.SetDbConnection(new NpgsqlConnectionStringBuilder(DbCnnString) { MaxPoolSize = 1 }.ConnectionString);
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
 
 		IDbLiveDA da = builder.GetRequiredService<IDbLiveDA>();
-		Assert.Equal(["public"], await da.ListAsync("select table_schema::text from information_schema.views where table_name = 'v'"));
+		Assert.Equal(["public"], await da.ListAsync("select table_schema::text from information_schema.tables where table_name = 't2'"));
 	}
 }

@@ -264,6 +264,8 @@ DETAIL: view v1 depends on table t1
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 ```
 
+The detail needs `Include Error Detail=true` in the connection string of the test database. `PostgreSqlContainerFixtureBuilder` and `PostgreSqlFixtureBuilder` add it; in a [fixture builder](#1-a-fixture-builder) of your own add it yourself.
+
 The message does not say which side is wrong. Before you change the expected rows, check that the code is right.
 
 ### How values are compared

@@ -7,11 +7,9 @@ closed: 2026-12-25
 # PostgreSQL: the detail of an error is redacted, and a failed SQL test has no hint
 
 ## Release note
-**PostgreSQL: errors have the detail of the server, and a failed SQL test has its hint.** Before, Npgsql redacted the detail (`Detail redacted as it may contain sensitive data. ...`), often the part that says what to fix: the objects that depend on a dropped table, the key of a duplicate row, on PostgreSQL 19 why a function was not found. Now a failed deployment and a failed SQL test show it, for example `DETAIL: view v1 depends on table t1`.
+**PostgreSQL: a failed SQL test shows the detail and the hint of the server.** Before, Npgsql redacted the detail (`Detail redacted as it may contain sensitive data. ...`), often the part that says what to fix: the objects that depend on a dropped table, the key of a duplicate row, on PostgreSQL 19 why a function was not found. Now `PostgreSqlFixtureBuilder` and `PostgreSqlContainerFixtureBuilder` add `Include Error Detail=true` to the connection string of the test database, so a failed SQL test and a failed deployment test show it, for example `DETAIL: view v1 depends on table t1`. To leave it out, set `Include Error Detail=false` in the connection string that you give to `PostgreSqlFixtureBuilder`.
 
-Nothing to change on upgrade. The detail of a constraint violation has values of rows, and it is in the log too. To keep them out, set `Include Error Detail=false` in the connection string of DbLive.
-
-DbLive now connects to PostgreSQL with `Include Error Detail=true` added to your connection string. So its connections no longer share a connection pool with your own ones in the same process, unless your connection string sets the option.
+Nothing to change on upgrade. To see the detail in the errors of a deployment too, add `Include Error Detail=true` to the connection string of your deployer, and to the one of a fixture builder of your own. The detail of a constraint violation has values of rows, and it is in the log too.
 
 ## Problem
 Found while moving the tests to PostgreSQL 19 (0099-18).
@@ -53,6 +51,7 @@ An agent that writes a test or a procedure reads these messages to fix it, and t
 - [x] Docs updated
 
 ## Notes
+- 2026-12-27: 0099-24 replaced the way this was done, and with it the decision of 2026-12-25 to turn the detail on by default in deployments. DbLive uses the connection string of the user as it is; the fixture builders add the option to the one of the test database. In a pool of its own DbLive was out of reach of `ClearPool` of the user.
 - **What the option adds** (documentation of Npgsql 10.0.1): only `Detail` of errors and notices, and DbLive shows no notices. A successful deployment logs the same.
 - **The detail is short** (verified on PostgreSQL 19): one line for a constraint violation, a value cut to 64 characters; one line for each object that depends on a dropped one, up to 100, then `and 53 other objects (see server log for list)`.
 - The option is in the connection string, the key of the pool and of the types in Npgsql. Without the second reload a connection of the user that was opened before the deployment failed on an enum that the deployment created (verified: `Connection_string_used_before_the_deployment_reads_the_types_that_it_created` fails without it).

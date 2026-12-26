@@ -1,4 +1,5 @@
 using DbLive.Adapter;
+using System.Transactions;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -15,6 +16,27 @@ internal static class DbLiveDATestExtensions
 
 	public static Task<List<SqlResult>> QuerySqlAsync(this IDbLiveDA da, string sql) =>
 		da.ExecuteQueryMultipleAsync(sql, TranIsolationLevel.ReadCommitted, Timeout);
+
+	/// <summary>
+	/// Runs the calls in one transaction, as the runners of DbLive do: the data access closes the connection of the transaction after it.
+	/// </summary>
+	public static async Task InTransactionAsync(this IDbLiveDA da, bool commit, Func<Task> action)
+	{
+		TransactionScope scope = TransactionScopeManager.Create();
+		Transaction transaction = Transaction.Current!;
+		try
+		{
+			using (scope)
+			{
+				await action().ConfigureAwait(false);
+				if (commit) scope.Complete();
+			}
+		}
+		finally
+		{
+			da.OnTransactionEnded(transaction);
+		}
+	}
 
 	/// <summary>The first column of the single row of the query, as a number: a count, an ID.</summary>
 	public static async Task<long> ScalarAsync(this IDbLiveDA da, string query)

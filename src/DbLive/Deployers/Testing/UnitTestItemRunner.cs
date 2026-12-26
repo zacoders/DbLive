@@ -49,11 +49,14 @@ internal class UnitTestItemRunner(
 			"The transaction of the test",
 			$"twice {nameof(DbLiveSettings.UnitTestItemTimeout)}"
 		);
+		// a scope opened in a transaction joins it, and that transaction goes on after the scope.
+		bool joinsTransaction = Transaction.Current is not null;
+		Transaction? transaction = null;
 		try
 		{
 			long transactionStarted = Stopwatch.GetTimestamp();
 			using TransactionScope _transactionScope = TransactionScopeManager.Create(testsIsolationLevel, transactionTimeout.Value);
-			using Transaction transaction = Transaction.Current!.Clone();
+			transaction = Transaction.Current!.Clone();
 
 			try
 			{
@@ -132,6 +135,13 @@ internal class UnitTestItemRunner(
 		}
 		finally
 		{
+			// here the scope is disposed.
+			if (transaction is not null)
+			{
+				if (!joinsTransaction) _da.OnTransactionEnded(transaction);
+				transaction.Dispose();
+			}
+
 			stopWatch.Stop();
 			result.ExecutionTimeMs = stopWatch.ElapsedMilliseconds;
 			result.CompletedUtc = _timeProvider.UtcNow();

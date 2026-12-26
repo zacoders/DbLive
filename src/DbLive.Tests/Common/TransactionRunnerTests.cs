@@ -10,7 +10,21 @@ public class TransactionRunnerTests
 {
 	private static readonly TransactionTimeout ShortTimeout = new(TimeSpan.FromMilliseconds(200), "The deployment", "DeploymentTimeout");
 
-	private readonly TransactionRunner _runner = new();
+	private static readonly TransactionTimeout LongTimeout = new(TimeSpan.FromMinutes(1), "The deployment", "DeploymentTimeout");
+
+	private readonly IDbLiveDA _da = Substitute.For<IDbLiveDA>();
+
+	private readonly TransactionRunner _runner;
+
+	// the status of the transaction at each call of OnTransactionEnded, and whether its scope was still open.
+	private readonly List<(TransactionStatus Status, bool InScope)> _ended = [];
+
+	public TransactionRunnerTests()
+	{
+		_runner = new TransactionRunner(_da);
+		_da.When(da => da.OnTransactionEnded(Arg.Any<Transaction>()))
+			.Do(call => _ended.Add((call.Arg<Transaction>().TransactionInformation.Status, Transaction.Current is not null)));
+	}
 
 	[Fact]
 	public async Task Error_of_a_step_after_the_transaction_timed_out_is_the_timeout_of_the_transaction()
@@ -64,7 +78,7 @@ public class TransactionRunnerTests
 		InvalidOperationException stepError = new("step failed");
 
 		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
-			() => RunAsync(new TransactionTimeout(TimeSpan.FromMinutes(1), "The deployment", "DeploymentTimeout"), () => throw stepError)
+			() => RunAsync(LongTimeout, () => throw stepError)
 		);
 
 		Assert.Same(stepError, ex);
@@ -78,7 +92,7 @@ public class TransactionRunnerTests
 		InvalidOperationException stepError = new("step failed");
 
 		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
-			() => RunAsync(new TransactionTimeout(TimeSpan.FromMinutes(1), "The deployment", "DeploymentTimeout"), async () =>
+			() => RunAsync(LongTimeout, async () =>
 			{
 				await WaitUntilAbortedAsync();
 				throw stepError;
@@ -86,6 +100,57 @@ public class TransactionRunnerTests
 		);
 
 		Assert.Same(stepError, ex);
+	}
+
+	[Fact]
+	public async Task Data_access_is_told_once_after_the_scope_that_the_transaction_ended()
+	{
+		await RunAsync(LongTimeout, () =>
+		{
+			Assert.Empty(_ended);
+			return Task.CompletedTask;
+		});
+
+		Assert.Equal([(TransactionStatus.Committed, false)], _ended);
+	}
+
+	[Fact]
+	public async Task Data_access_is_told_that_the_transaction_ended_after_an_error()
+	{
+		InvalidOperationException stepError = new("step failed");
+
+		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(LongTimeout, () => throw stepError));
+
+		Assert.Same(stepError, ex);
+		Assert.Equal([(TransactionStatus.Aborted, false)], _ended);
+	}
+
+	[Fact]
+	public async Task Data_access_is_told_that_the_transaction_ended_after_its_timeout()
+	{
+		_ = await Assert.ThrowsAsync<ExecutionTimeoutException>(() => RunAsync(ShortTimeout, WaitUntilAbortedAsync));
+
+		Assert.Equal([(TransactionStatus.Aborted, false)], _ended);
+	}
+
+	[Fact]
+	public async Task Data_access_is_not_told_about_a_transaction_that_was_there_before()
+	{
+		using (TransactionScope outerScope = TransactionScopeManager.Create())
+		{
+			await RunAsync(LongTimeout, () => Task.CompletedTask);
+			outerScope.Complete();
+		}
+
+		Assert.Empty(_ended);
+	}
+
+	[Fact]
+	public async Task Data_access_is_not_told_without_a_transaction()
+	{
+		await _runner.ExecuteWithinTransactionAsync(false, TranIsolationLevel.ReadCommitted, LongTimeout, () => Task.CompletedTask);
+
+		Assert.Empty(_ended);
 	}
 
 	private Task RunAsync(TransactionTimeout timeout, Func<Task> action)

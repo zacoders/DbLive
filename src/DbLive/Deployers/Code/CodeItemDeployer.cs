@@ -102,8 +102,8 @@ internal class CodeItemDeployer(
 
 	/// <summary>
 	/// After a file failed in the deployment transaction: true when the transaction is still usable, so the file can be retried in it.
-	/// An exception here means it is not: the error broke the connection, or the transaction timed out, and the connection opened for
-	/// the check cannot enlist in it. That exception must not replace the error of the file, which is the result.
+	/// An exception here means it is not: the transaction timed out, or the error broke the connection. That exception must not replace
+	/// the error of the file, which is the result.
 	/// </summary>
 	private async Task<bool> CanRetryInTransactionAsync(string relativePath)
 	{

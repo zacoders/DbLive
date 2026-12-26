@@ -52,6 +52,14 @@ internal interface IDbLiveDA
 	Task OnDeployedAsync();
 
 	/// <summary>
+	/// Called when a transaction of DbLive has ended, after its <see cref="TransactionScope"/> was disposed, also after an error: the
+	/// provider closes the connection that it kept open for the transaction. Never throws: the transaction is over, and an error would hide
+	/// the one of the script. PostgreSQL: all calls in a transaction use one open connection. SQL Server: nothing, each call closes its own.
+	/// </summary>
+	/// <param name="transaction">The transaction that ended, or a clone of it.</param>
+	void OnTransactionEnded(Transaction transaction);
+
+	/// <summary>
 	/// Executes a script. In an ambient transaction it fails with <see cref="DbLiveTransactionEndedException"/> when the script ended that
 	/// transaction with COMMIT or ROLLBACK, and what the script ran after the end is rolled back; so do <see cref="ExecuteCodeItemAsync"/>
 	/// and <see cref="ExecuteQueryMultipleAsync"/>, and a code file in a transaction of its own. It also fails with
@@ -125,7 +133,7 @@ internal interface IDbLiveDA
 	/// and are committed at once, even when the deployment fails and is rolled back. A script can also end the transaction without
 	/// an error, with COMMIT or ROLLBACK: <see cref="ExecuteNonQueryAsync"/> fails then. On PostgreSQL the answer relies on the ID of
 	/// the transaction, which is assigned before every script in it: a transaction in which no script ran and nothing was written is
-	/// not usable by this answer.
+	/// not usable by this answer, and neither is one whose connection broke.
 	/// </summary>
 	Task<bool> IsTransactionUsableAsync();
 

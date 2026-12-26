@@ -350,6 +350,55 @@ public class UnitTestItemRunnerTests
 		Assert.Same(stepError, timeoutEx.InnerException);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task RunTest_DataAccessIsToldOnceAfterTheScopeThatTheTransactionEnded(bool testFails)
+	{
+		MockSet mockSet = CreateMockSet();
+		mockSet.UnitTestResultChecker.ValidateTestResult(Arg.Any<List<SqlResult>>())
+			.Returns(new ValidationResult { IsValid = true });
+		if (testFails)
+		{
+			mockSet.DbLiveDA.ExecuteQueryMultipleAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+				.Returns(Task.FromException<List<SqlResult>>(new InvalidOperationException("test error")));
+		}
+
+		List<(TransactionStatus Status, bool InScope)> ended = [];
+		mockSet.DbLiveDA.When(da => da.OnTransactionEnded(Arg.Any<Transaction>()))
+			.Do(call => ended.Add((call.Arg<Transaction>().TransactionInformation.Status, Transaction.Current is not null)));
+
+		TestRunResult result = await mockSet.CreateUsingMocks<UnitTestItemRunner>().RunTestAsync(new TestItem
+		{
+			Name = "test1",
+			FileData = GetFileData("/test/folder/test1.sql"),
+			SetupFileData = null
+		});
+
+		Assert.Equal(!testFails, result.IsSuccess);
+		Assert.Equal([(TransactionStatus.Aborted, false)], ended);
+	}
+
+	[Fact]
+	public async Task RunTest_DataAccessIsNotToldAboutATransactionThatWasThereBefore()
+	{
+		MockSet mockSet = CreateMockSet();
+		mockSet.UnitTestResultChecker.ValidateTestResult(Arg.Any<List<SqlResult>>())
+			.Returns(new ValidationResult { IsValid = true });
+
+		using TransactionScope outerScope = TransactionScopeManager.Create(TranIsolationLevel.Serializable, TimeSpan.FromMinutes(1));
+
+		TestRunResult result = await mockSet.CreateUsingMocks<UnitTestItemRunner>().RunTestAsync(new TestItem
+		{
+			Name = "test1",
+			FileData = GetFileData("/test/folder/test1.sql"),
+			SetupFileData = null
+		});
+
+		Assert.True(result.IsSuccess, result.ErrorMessage);
+		mockSet.DbLiveDA.DidNotReceive().OnTransactionEnded(Arg.Any<Transaction>());
+	}
+
 	[Fact]
 	public async Task RunTest_TimeoutTooLargeToDouble_TransactionGetsTheLargestTimeout()
 	{

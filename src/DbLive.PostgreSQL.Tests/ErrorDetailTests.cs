@@ -5,7 +5,8 @@ namespace DbLive.PostgreSQL.Tests;
 
 /// <summary>
 /// The error of a script has the <c>DETAIL</c> and the hint of the server, in a deployment and in a failed SQL test. Npgsql redacts the
-/// detail by default; DbLive turns it on for its own connections (0099-21).
+/// detail unless the connection string has <c>Include Error Detail=true</c>, which DbLive does not add: only the fixture builders do, to
+/// the string of a test database (0099-21, 0099-24).
 /// </summary>
 public class ErrorDetailTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
@@ -14,21 +15,23 @@ public class ErrorDetailTests(PostgreSqlFixture fixture, ITestOutputHelper outpu
 
 	private const string Dependents = "view v1 depends on table t1";
 
+	private string CnnStringWithDetail => DbCnnString + ";Include Error Detail=true";
+
 	[Fact]
 	public async Task Failed_migration_names_the_objects_that_depend_on_the_dropped_table()
 	{
-		string message = await DropTableAsync(DbCnnString);
+		string message = await DropTableAsync(CnnStringWithDetail);
 
 		Assert.Contains($"DETAIL: {Dependents}", message);
 		Assert.Contains("Hint: Use DROP ... CASCADE to drop the dependent objects too.", message);
 	}
 
 	[Fact]
-	public async Task Connection_string_that_turns_the_detail_off_keeps_it_out_of_the_error()
+	public async Task Connection_string_without_the_option_gives_an_error_that_says_how_to_turn_the_detail_on()
 	{
-		string message = await DropTableAsync(DbCnnString + ";Include Error Detail=false");
+		string message = await DropTableAsync(DbCnnString);
 
-		Assert.Contains("DETAIL: Detail redacted", message);
+		Assert.Contains("DETAIL: Detail redacted as it may contain sensitive data. Specify 'Include Error Detail' in the connection string", message);
 		Assert.DoesNotContain(Dependents, message);
 	}
 
@@ -40,7 +43,7 @@ public class ErrorDetailTests(PostgreSqlFixture fixture, ITestOutputHelper outpu
 			.AddFile("Tests/drop.sql", "drop table t1; select 'no-error' as assert;")
 			.AddFile("Tests/arguments.sql", "select abs(1, 2); select 'no-error' as assert;");
 
-		await using DbLiveBuilder builder = CreateBuilder(project);
+		await using DbLiveBuilder builder = CreateBuilder(project).SetDbConnection(CnnStringWithDetail);
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
 		IDbLiveTester tester = builder.CreateTester();
 
@@ -56,8 +59,7 @@ public class ErrorDetailTests(PostgreSqlFixture fixture, ITestOutputHelper outpu
 		Assert.Contains("No function ", arguments.ErrorMessage);
 	}
 
-	// Npgsql keeps the types of the database for a connection string from its first connection, and DbLive connects with another string
-	// than this connection.
+	// Npgsql keeps the types of the database for a connection string from its first connection, here one before the deployment.
 	[Fact]
 	public async Task Connection_string_used_before_the_deployment_reads_the_types_that_it_created()
 	{

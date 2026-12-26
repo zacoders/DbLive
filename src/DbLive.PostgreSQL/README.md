@@ -10,7 +10,7 @@ using System.Reflection;
 IDbLive deployer = new DbLiveBuilder()
     .LogToConsole()
     .PostgreSQL()
-    .SetDbConnection("Host=localhost;Database=mydb;Username=postgres;Password=...")
+    .SetDbConnection("Host=localhost;Database=mydb;Username=postgres;Password=...;Include Error Detail=true")
     .SetProject(Assembly.GetExecutingAssembly())
     .CreateDeployer();
 
@@ -18,6 +18,8 @@ await deployer.DeployAsync(DeployParameters.Default);
 ```
 
 Requires PostgreSQL 13 or later.
+
+`Include Error Detail=true` puts the detail of the server into the errors, for example the objects that depend on a table that a migration drops. The detail can have values of rows: leave the option out when they must not be in the log.
 
 Each script file is sent as one multi-statement command. `Snapshot` isolation is not supported. DbLive's own SQL scripts (the `dblive` schema) are embedded in `DbLive.PostgreSQL.dll`; nothing needs to be copied next to your deployer.
 

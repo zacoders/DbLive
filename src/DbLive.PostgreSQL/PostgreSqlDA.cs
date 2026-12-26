@@ -16,6 +16,8 @@ namespace DbLive.PostgreSQL;
 
 internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 {
+	private readonly PostgreSqlConnections _connections = new(_cnn);
+
 	public DbProvider Provider => DbProvider.PostgreSql;
 
 	// an error aborts the transaction: every later statement fails with 25P02 until the rollback to a savepoint or of the transaction.
@@ -24,10 +26,12 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// before every script in it.
 	public async Task<bool> IsTransactionUsableAsync()
 	{
-		using NpgsqlConnection cnn = CreateConnection();
+		if (_connections.IsTransactionConnectionBroken()) return false;
+
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
 		try
 		{
-			return await cnn.ExecuteScalarAsync<bool>("select pg_current_xact_id_if_assigned() is not null").ConfigureAwait(false);
+			return await lease.Connection.ExecuteScalarAsync<bool>("select pg_current_xact_id_if_assigned() is not null").ConfigureAwait(false);
 		}
 		catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InFailedSqlTransaction)
 		{
@@ -93,72 +97,29 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	}
 
 	// separate commands, not text added to the script: a script that ends with a '--' comment would swallow an added statement.
-	// Every connection opened in the scope gets the session of the transaction.
 	private async Task ExecuteInTransactionAsync(string sql)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(sql).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(sql).ConfigureAwait(false);
 	}
 
-	// Pooling=false works: Npgsql keeps the connection of a transaction for the next connection opened in it (verified).
+	// Pooling=false works: the connection of a transaction stays open until the transaction has ended (PostgreSqlConnections).
 	public void CheckConnectionString()
 	{
-		if (!new NpgsqlConnectionStringBuilder(_cnn.ConnectionString).Enlist) throw ConnectionStringNotSupported.Enlist();
+		if (!new NpgsqlConnectionStringBuilder(_connections.ConnectionString).Enlist) throw ConnectionStringNotSupported.Enlist();
 	}
 
-	private string? _connectionString;
-
-	// built at the first use, not in the constructor: a wrong connection string fails the deployment, not CreateDeployer().
-	private string ConnectionString => _connectionString ??= WithErrorDetail(_cnn.ConnectionString);
-
-	/// <summary>
-	/// The connection string with <c>Include Error Detail=true</c>, unless it sets the option itself. Without it Npgsql redacts the
-	/// <c>DETAIL</c> of an error, often the part that says what to fix: the objects that depend on a dropped table, the key of a duplicate
-	/// row, on PostgreSQL 19 why a function was not found.
-	/// </summary>
-	internal static string WithErrorDetail(string connectionString)
-	{
-		NpgsqlConnectionStringBuilder builder = new(connectionString);
-
-		// not ContainsKey: it is true for every keyword that Npgsql knows, also one that is not in the string (verified with Npgsql 10.0.1).
-		if (builder.ShouldSerialize("Include Error Detail")) return connectionString;
-
-		builder.IncludeErrorDetail = true;
-		return builder.ConnectionString;
-	}
-
-	private string? _transactionConnectionString;
-
-	// every call opens a connection, and the scripts of one transaction share its session: temporary tables, SET, the savepoint of a code
-	// file. Npgsql keeps the session for the next connection opened in the transaction, but since version 11 it resets a pooled one at each
-	// close (npgsql/npgsql#6424): a SET was lost without an error, and in a transaction with an error the rollback to the savepoint failed.
-	// A connection that is not pooled is not reset (No Reset On Close says so too), and nothing of the session is left after the
-	// transaction: Npgsql closes it. The price is a new session for each transaction.
-	private string TransactionConnectionString => _transactionConnectionString ??=
-		new NpgsqlConnectionStringBuilder(ConnectionString) { Pooling = false, NoResetOnClose = true }.ConnectionString;
-
-	private NpgsqlConnection CreateConnection() =>
-		new(System.Transactions.Transaction.Current is null ? ConnectionString : TransactionConnectionString);
+	public void OnTransactionEnded(System.Transactions.Transaction transaction) => _connections.OnTransactionEnded(transaction);
 
 	// Npgsql loads the types of the database when the first connection of the connection string opens, in a deployment before the
 	// migrations, and keeps them for the process, also with Pooling=false. A value of an enum or an array of them that the deployment
 	// created then failed to read with InvalidCastException (a domain comes as its base type). The reload on one connection reaches every
-	// later connection of the connection string, also a pooled one opened before it (all verified with Npgsql 10.0.1).
-	// Reloaded for both connection strings of DbLive, the SQL tests run in a transaction, and for the one of the user: the C# tests on the
-	// test database and an application in the same process connect with it.
+	// later connection of the connection string, also a pooled one opened before it (all verified with Npgsql 10.0.1): those of the SQL
+	// tests, of the C# tests on the test database and of an application in the same process.
 	public async Task OnDeployedAsync()
 	{
-		foreach (string connectionString in new HashSet<string> { ConnectionString, TransactionConnectionString, _cnn.ConnectionString })
-		{
-			await ReloadTypesAsync(connectionString).ConfigureAwait(false);
-		}
-	}
-
-	private static async Task ReloadTypesAsync(string connectionString)
-	{
-		using NpgsqlConnection cnn = new(connectionString);
-		await cnn.OpenAsync().ConfigureAwait(false);
-		await cnn.ReloadTypesAsync().ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		await lease.Connection.ReloadTypesAsync().ConfigureAwait(false);
 	}
 
 	public async Task<IReadOnlyCollection<MigrationItemDto>> GetMigrationsAsync()
@@ -176,8 +137,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			from dblive.migration
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		return (await cnn.QueryAsync<MigrationItemRow>(query).ConfigureAwait(false)).Select(r => r.ToDto()).ToList();
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return (await lease.Connection.QueryAsync<MigrationItemRow>(query).ConfigureAwait(false)).Select(r => r.ToDto()).ToList();
 	}
 
 	public async Task<bool> DbLiveInstalledAsync()
@@ -189,8 +150,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			  and table_name = 'version'
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		int? exists = await cnn.QueryFirstOrDefaultAsync<int?>(query).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		int? exists = await lease.Connection.QueryFirstOrDefaultAsync<int?>(query).ConfigureAwait(false);
 		return exists is not null;
 	}
 
@@ -203,15 +164,15 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			  and status = 'applied'
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		return (await cnn.QueryAsync<long>(query).ConfigureAwait(false)).ToList();
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return (await lease.Connection.QueryAsync<long>(query).ConfigureAwait(false)).ToList();
 	}
 
 	public async Task<long> GetSelfMigrationVersionAsync()
 	{
 		const string query = "select version from dblive.version;";
-		using NpgsqlConnection cnn = CreateConnection();
-		return await cnn.ExecuteScalarAsync<long?>(query).ConfigureAwait(false) ?? 0;
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return await lease.Connection.ExecuteScalarAsync<long?>(query).ConfigureAwait(false) ?? 0;
 	}
 
 	public async Task SetSelfMigrationVersionAsync(long version, DateTime migrationDateTime)
@@ -222,8 +183,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			    applied_utc = @applied_utc;
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(query, new
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(query, new
 		{
 			version,
 			applied_utc = migrationDateTime
@@ -235,8 +196,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	public async Task<Version?> GetMinDbLiveLibVersionAsync()
 	{
 		const string query = "select to_jsonb(v) ->> 'min_dblive_lib_version' from dblive.version as v;";
-		using NpgsqlConnection cnn = CreateConnection();
-		string? version = await cnn.ExecuteScalarAsync<string?>(query).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		string? version = await lease.Connection.ExecuteScalarAsync<string?>(query).ConfigureAwait(false);
 		return version is null ? null : Version.Parse(version);
 	}
 
@@ -247,8 +208,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			set min_dblive_lib_version = @min_dblive_lib_version;
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(query, new { min_dblive_lib_version = version.ToString() }).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(query, new { min_dblive_lib_version = version.ToString() }).ConfigureAwait(false);
 	}
 
 	// the column comes with self-migration 3, and the ProjectId is checked before the self-deployment: a database deployed
@@ -256,8 +217,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	public async Task<string?> GetProjectIdAsync()
 	{
 		const string query = "select to_jsonb(v) ->> 'project_id' from dblive.version as v;";
-		using NpgsqlConnection cnn = CreateConnection();
-		return await cnn.ExecuteScalarAsync<string?>(query).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return await lease.Connection.ExecuteScalarAsync<string?>(query).ConfigureAwait(false);
 	}
 
 	public async Task SetProjectIdAsync(string projectId)
@@ -267,8 +228,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			set project_id = @project_id;
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(query, new { project_id = ProjectIdTools.Normalize(projectId) }).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(query, new { project_id = ProjectIdTools.Normalize(projectId) }).ConfigureAwait(false);
 	}
 
 	public Task ExecuteNonQueryAsync(
@@ -293,8 +254,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		try
 		{
-			using NpgsqlConnection cnn = CreateConnection();
-			await cnn.OpenAsync().ConfigureAwait(false);
+			using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+			NpgsqlConnection cnn = lease.Connection;
 
 			if (System.Transactions.Transaction.Current is null)
 			{
@@ -528,8 +489,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		List<SqlResult> results = [];
 		try
 		{
-			using NpgsqlConnection cnn = CreateConnection();
-			await cnn.OpenAsync().ConfigureAwait(false);
+			using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+			NpgsqlConnection cnn = lease.Connection;
 
 			if (System.Transactions.Transaction.Current is null)
 			{
@@ -824,7 +785,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task CreateDBAsync(bool skipIfExists = true)
 	{
-		var builder = new NpgsqlConnectionStringBuilder(ConnectionString);
+		var builder = new NpgsqlConnectionStringBuilder(_connections.ConnectionString);
 		string? dbName = builder.Database;
 		builder.Database = "postgres"; // Connect to maintenance DB
 
@@ -870,13 +831,12 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		try
 		{
-			using NpgsqlConnection cnn = CreateConnection();
-			await cnn.OpenAsync().ConfigureAwait(false);
+			using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
 		}
 		// a login without access to the database gets 42501 (insufficient_privilege) instead.
 		catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InvalidCatalogName)
 		{
-			NpgsqlConnectionStringBuilder builder = new(ConnectionString);
+			NpgsqlConnectionStringBuilder builder = new(_connections.ConnectionString);
 			throw new DatabaseNotFoundException(builder.Database ?? "", builder.Host ?? "", e);
 		}
 	}
@@ -896,7 +856,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task<IAsyncDisposable> AcquireDeploymentLockAsync()
 	{
-		NpgsqlConnectionStringBuilder builder = new(ConnectionString) { Pooling = false, Enlist = false };
+		NpgsqlConnectionStringBuilder builder = new(_connections.ConnectionString) { Pooling = false, Enlist = false };
 
 		// the connection sends nothing between the lock and its release, for the whole deployment. A device on the way that drops an idle
 		// connection would leave the lock held on the server after the deployment, and idle_session_timeout would end the session in the
@@ -947,7 +907,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task DropDbAsync(bool skipIfNotExists = true)
 	{
-		NpgsqlConnectionStringBuilder builder = new(ConnectionString);
+		NpgsqlConnectionStringBuilder builder = new(_connections.ConnectionString);
 		string? dbName = builder.Database;
 		builder.Database = "postgres";
 
@@ -987,8 +947,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// relative_path is stored in lower case (ToStoredPath), so a file is identified ignoring case, the same way it is found in the project.
 	public async Task SaveCodeItemAsync(CodeItemDto item)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync("""
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync("""
 				insert into dblive.code (
 					relative_path, item_type, status, content_hash, applied_utc,
 					execution_time_ms, created_utc
@@ -1020,8 +980,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// the paths are sent as one text[] parameter.
 	public async Task MarkCodeAsVerifiedAsync(IReadOnlyCollection<string> relativePaths, DateTime verifiedUtc)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(
 			"""
 			update dblive.code
 			set verified_utc = @verified_utc
@@ -1034,8 +994,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// the paths are sent as one text[] parameter.
 	public async Task MarkCodeAsApplyingAsync(IReadOnlyCollection<string> relativePaths)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(
 			"""
 			update dblive.code
 			set status = 'applying'
@@ -1048,8 +1008,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task<IReadOnlyCollection<CodeItemDto>> GetCodeItemsAsync()
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		return (await cnn.QueryAsync<CodeItemDto>(
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return (await lease.Connection.QueryAsync<CodeItemDto>(
 			"""
 			select relative_path as RelativePath
 				 , item_type as ItemType
@@ -1067,8 +1027,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// the project paths are sent as one text[] parameter.
 	public async Task<IReadOnlyCollection<string>> MarkMissingCodeAsRemovedAsync(IReadOnlyCollection<string> projectRelativePaths, DateTime verifiedUtc)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		return (await cnn.QueryAsync<string>(
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return (await lease.Connection.QueryAsync<string>(
 			"""
 			update dblive.code
 			set status = 'removed'
@@ -1083,8 +1043,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task SaveMigrationItemAsync(MigrationItemSaveDto item)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync("""
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync("""
 			insert into dblive.migration (
 				version, name, item_type, relative_path,
 				status, content_hash, created_utc
@@ -1112,8 +1072,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task RepairMigrationChecksumAsync(MigrationChecksumRepairDto item)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		int rowsAffected = await cnn.ExecuteAsync("""
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		int rowsAffected = await lease.Connection.ExecuteAsync("""
 			update dblive.migration
 			set content_hash = @content_hash,
 				relative_path = @relative_path
@@ -1138,9 +1098,9 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task UpdateMigrationStateAsync(MigrationItemStateDto item)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
 
-		long? ver = await cnn.QueryFirstOrDefaultAsync<long?>("""
+		long? ver = await lease.Connection.QueryFirstOrDefaultAsync<long?>("""
 			update dblive.migration
 			set status = @status,
 				applied_utc = @applied_utc,
@@ -1168,8 +1128,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task<SchemaSnapshot> GetSchemaSnapshotAsync()
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		IEnumerable<SchemaObjectRow> rows = await cnn.QueryAsync<SchemaObjectRow>(PostgreSqlSchemaSnapshot.Query).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		IEnumerable<SchemaObjectRow> rows = await lease.Connection.QueryAsync<SchemaObjectRow>(PostgreSqlSchemaSnapshot.Query).ConfigureAwait(false);
 		return new SchemaSnapshot(rows.Select(r => PostgreSqlSchemaSnapshot.Normalize(r.ToSchemaObject())));
 	}
 
@@ -1182,8 +1142,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		long contentHash
 	)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync("""
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync("""
 			insert into dblive.folder_items (
 				folder_type, relative_path, created_utc,
 				started_utc, completed_utc, execution_time_ms, content_hash
@@ -1261,7 +1221,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	/// <summary>
 	/// The details of an error of the server. Npgsql writes <c>POSITION</c> and <c>DETAIL</c> into the message of the exception
-	/// (<c>DETAIL</c> redacted when the connection string has <c>Include Error Detail=false</c>), so they are not repeated;
+	/// (<c>DETAIL</c> redacted unless the connection string has <c>Include Error Detail=true</c>), so they are not repeated;
 	/// <see cref="PostgresException.Hint"/> is not in the message.
 	/// </summary>
 	internal static string GetSqlError(Exception ex)

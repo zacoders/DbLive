@@ -1,5 +1,4 @@
 using DbLive.Adapter;
-using System.Transactions;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -97,15 +96,16 @@ public class CodeRetryInDeploymentTransactionTests(PostgreSqlFixture fixture, IT
 	{
 		IDbLiveDA da = CreateBuilder().GetRequiredService<IDbLiveDA>();
 
-		using TransactionScope scope = TransactionScopeManager.Create();
+		await da.InTransactionAsync(commit: false, async () =>
+		{
+			// the question is asked after a script: a transaction of DbLive gets its ID before every script in it.
+			await da.ExecuteNonQueryAsync("select 1;", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30));
+			Assert.True(await da.IsTransactionUsableAsync());
 
-		// the question is asked after a script: a transaction of DbLive gets its ID before every script in it.
-		await da.ExecuteNonQueryAsync("select 1;", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30));
-		Assert.True(await da.IsTransactionUsableAsync());
+			_ = await Assert.ThrowsAsync<DbLiveSqlException>(() => da.ExecuteSqlAsync("select 1/0;"));
 
-		_ = await Assert.ThrowsAsync<DbLiveSqlException>(() => da.ExecuteSqlAsync("select 1/0;"));
-
-		Assert.False(await da.IsTransactionUsableAsync());
+			Assert.False(await da.IsTransactionUsableAsync());
+		});
 	}
 
 	[Fact]
@@ -113,16 +113,17 @@ public class CodeRetryInDeploymentTransactionTests(PostgreSqlFixture fixture, IT
 	{
 		IDbLiveDA da = CreateBuilder().GetRequiredService<IDbLiveDA>();
 
-		using TransactionScope scope = TransactionScopeManager.Create();
+		await da.InTransactionAsync(commit: false, async () =>
+		{
+			await da.ExecuteCodeItemAsync("create table a ( x int );", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30));
 
-		await da.ExecuteCodeItemAsync("create table a ( x int );", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30));
+			DbLiveSqlException ex = await Assert.ThrowsAsync<DbLiveSqlException>(() => da.ExecuteCodeItemAsync("create table c ( x int );\nselect 1/0;", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30)));
+			Assert.Contains("division by zero", ex.Message);
 
-		DbLiveSqlException ex = await Assert.ThrowsAsync<DbLiveSqlException>(() => da.ExecuteCodeItemAsync("create table c ( x int );\nselect 1/0;", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30)));
-		Assert.Contains("division by zero", ex.Message);
-
-		Assert.True(await da.IsTransactionUsableAsync());
-		// the file before it stays, the table of the failed file is gone.
-		Assert.Equal(["a"], await ObjectsAsync(da));
+			Assert.True(await da.IsTransactionUsableAsync());
+			// the file before it stays, the table of the failed file is gone.
+			Assert.Equal(["a"], await ObjectsAsync(da));
+		});
 	}
 
 	private static TempProject CreateProject(string fileA, string fileC)

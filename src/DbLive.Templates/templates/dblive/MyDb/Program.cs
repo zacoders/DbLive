@@ -10,7 +10,7 @@ using System.Reflection;
 #if (mssql)
 string connectionString = "Server=localhost;Database=MyDb;Trusted_Connection=True;TrustServerCertificate=True;";
 #else
-string connectionString = "Host=localhost;Database=mydb;Username=postgres;Password=postgres;";
+string connectionString = "Host=localhost;Database=mydb;Username=postgres;Password=postgres;Include Error Detail=true;";
 #endif
 
 await new DbLiveBuilder()

@@ -70,6 +70,10 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// result set (an alias type comes as its base type).
 	public Task OnDeployedAsync() => Task.CompletedTask;
 
+	// nothing to close: each call opens a connection and closes it, and the pool of SqlClient keeps the session of the transaction for the
+	// next one.
+	public void OnTransactionEnded(Transaction transaction) { }
+
 	/// <summary>
 	/// The parameters of a query from the properties of <paramref name="values"/>, a <see cref="DateTime"/> as <c>datetime2</c>: Dapper
 	/// sends it as <c>datetime</c>, rounded to 1/300 of a second, and the dates of the dblive tables are <c>datetime2(7)</c>. Every query

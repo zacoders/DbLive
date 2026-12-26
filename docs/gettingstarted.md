@@ -155,7 +155,7 @@ Copy the following code to the `Program.cs`
     using DbLive.PostgreSQL;
     using System.Reflection;
 
-    string dbCnnString = "Host=localhost;Database=mydb;Username=postgres;Password=postgres;";
+    string dbCnnString = "Host=localhost;Database=mydb;Username=postgres;Password=postgres;Include Error Detail=true;";
 
     var builder = new DbLiveBuilder()
     	.LogToConsole()

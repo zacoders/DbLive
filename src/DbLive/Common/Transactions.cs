@@ -1,6 +1,6 @@
 ﻿namespace DbLive.Common;
 
-internal class TransactionRunner : ITransactionRunner
+internal class TransactionRunner(IDbLiveDA _da) : ITransactionRunner
 {
 	public async Task ExecuteWithinTransactionAsync(
 		bool needTransaction,
@@ -15,21 +15,30 @@ internal class TransactionRunner : ITransactionRunner
 			return;
 		}
 
+		// a scope opened in a transaction joins it, and that transaction goes on after the scope.
+		bool joinsTransaction = Transaction.Current is not null;
+
 		long started = Stopwatch.GetTimestamp();
-		using TransactionScope transactionScope = TransactionScopeManager.Create(isolationLevel, timeout.Value);
-		// a clone of its own: the scope disposes its transaction, and the check below reads it also after the Dispose() of the scope.
+		TransactionScope transactionScope = TransactionScopeManager.Create(isolationLevel, timeout.Value);
+		// a clone of its own: the scope disposes its transaction, and it is used below also after the Dispose() of the scope.
 		using Transaction transaction = Transaction.Current!.Clone();
 
 		try
 		{
-			await action().ConfigureAwait(false);
-			transactionScope.Complete();
-			// inside the try: a transaction that ended after the action throws TransactionAbortedException here.
-			transactionScope.Dispose();
+			// disposed inside the try: a transaction that ended after the action throws TransactionAbortedException there.
+			using (transactionScope)
+			{
+				await action().ConfigureAwait(false);
+				transactionScope.Complete();
+			}
 		}
 		catch (Exception ex) when (timeout.IsCauseOf(transaction, started, ex))
 		{
 			throw timeout.Expired(ex);
+		}
+		finally
+		{
+			if (!joinsTransaction) _da.OnTransactionEnded(transaction);
 		}
 	}
 }

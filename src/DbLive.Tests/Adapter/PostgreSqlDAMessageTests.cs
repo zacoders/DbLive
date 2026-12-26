@@ -22,20 +22,6 @@ public class PostgreSqlDAMessageTests
 		Assert.Contains("DETAIL: view v1 depends on table t1", ex.Message);
 	}
 
-	[Theory]
-	[InlineData("Host=h;Database=d", true)]
-	[InlineData("Host=h;Database=d;Include Error Detail=true", true)]
-	[InlineData("Host=h;Database=d;Include Error Detail=false", false)]
-	[InlineData("Host=h;Database=d;includeerrordetail=False", false)]
-	public void Error_detail_is_on_unless_the_connection_string_turns_it_off(string connectionString, bool expected)
-	{
-		NpgsqlConnectionStringBuilder actual = new(PostgreSqlDA.WithErrorDetail(connectionString));
-
-		Assert.Equal(expected, actual.IncludeErrorDetail);
-		Assert.Equal("h", actual.Host);
-		Assert.Equal("d", actual.Database);
-	}
-
 	[Fact]
 	public void Sql_error_has_the_hint_and_the_position_once()
 	{
