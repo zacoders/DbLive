@@ -368,10 +368,13 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	internal const string LeftOpenWithoutTransaction =
 		"DbLive rolled it back: what the script ran after BEGIN TRANSACTION is gone, what it ran before stays.";
 
+	internal const string ShowPlanWithoutTransaction = "What the script committed before it stays: it ran without a transaction of DbLive.";
+
 	// a transaction that the script left open would go back to the pool with the connection: SQL Server rolls it back when the session
-	// is reused (sp_reset_connection), and until then it keeps its locks. Neither statement opens a transaction when the script turned
-	// IMPLICIT_TRANSACTIONS on: a select without a table does not.
-	private const string RollbackOpenTransactionSql = "if @@trancount = 0 select 0; else begin rollback; select 1; end;";
+	// is reused (sp_reset_connection), and until then it keeps its locks. Reads the state before the rollback. Neither statement opens a
+	// transaction when the script turned IMPLICIT_TRANSACTIONS on: a select without a table does not.
+	private const string RollbackOpenTransactionSql =
+		"select current_transaction_id() as Id, @@trancount as TranCount; if @@trancount > 0 rollback transaction;";
 
 	/// <summary>
 	/// Runs a script without a transaction of DbLive, and fails when the script left a transaction of its own open: <c>BEGIN TRANSACTION</c>
@@ -379,6 +382,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// is the error to throw then: what the script ran before it began the transaction stays, committed in autocommit mode.
 	/// </summary>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open.</exception>
+	/// <exception cref="DbLiveShowPlanLeftOnException">The script left SHOWPLAN on.</exception>
 	private static async Task ExecuteWithoutTransactionAsync(SqlConnection sqlConnection, IReadOnlyList<ScriptBatch> batches, TimeSpan timeout)
 	{
 		try
@@ -391,10 +395,84 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			throw;
 		}
 
-		if (await sqlConnection.ExecuteScalarAsync<int>(RollbackOpenTransactionSql).ConfigureAwait(false) == 1)
+		(TransactionGuardState end, bool showPlanLeftOn) = await ReadStateAfterScriptAsync(sqlConnection, RollbackOpenTransactionSql).ConfigureAwait(false);
+
+		// first: SQL Server did not run a COMMIT after SHOWPLAN, so it is the cause of the open transaction too.
+		if (showPlanLeftOn)
+		{
+			throw new DbLiveShowPlanLeftOnException(ShowPlanWithoutTransaction);
+		}
+
+		if (end.TranCount > 0)
 		{
 			throw new DbLiveTransactionLeftOpenException(LeftOpenCause, LeftOpenWithoutTransaction);
 		}
+	}
+
+	// SHOWPLAN first: with it on SQL Server does not run the other SET statements. SET SHOWPLAN must be the only statement of its batch.
+	private static readonly string[] RunStatementsAgainSql =
+	[
+		"set showplan_xml off;",
+		"set showplan_all off;",
+		"set showplan_text off;",
+		"set noexec off; set parseonly off; set fmtonly off;"
+	];
+
+	/// <summary>
+	/// Runs the first statements of DbLive after a script, which read the state of the transaction. A script can leave a setting on with
+	/// which SQL Server does not run statements, and raises no error: <c>NOEXEC</c>, <c>PARSEONLY</c> and <c>FMTONLY</c> give no row,
+	/// <c>SHOWPLAN_*</c> gives a query plan instead of it. Then this turns the settings off and runs the SQL again: nothing of it ran
+	/// before, a rollback in it neither (verified, 0099-22). The statements after it run too, so every statement of DbLive after a script
+	/// comes after this one. An answer with the row costs nothing more.
+	/// <para>
+	/// <c>NOEXEC</c> is a known way to skip the rest of a script (<c>if &lt;condition&gt; set noexec on</c>), so the script goes on as if
+	/// it had turned it off. PARSEONLY and FMTONLY give the same answer.
+	/// </para>
+	/// </summary>
+	/// <param name="sqlConnection">The connection that the script ran on.</param>
+	/// <param name="sql">Its first result set is the row of <see cref="TransactionGuardState"/>. Without parameters: with them SqlClient
+	/// runs it through sp_executesql.</param>
+	/// <returns>The row, and whether the script left <c>SHOWPLAN_*</c> on, which is the error of the script.</returns>
+	private static async Task<(TransactionGuardState State, bool ShowPlanLeftOn)> ReadStateAfterScriptAsync(SqlConnection sqlConnection, string sql)
+	{
+		(TransactionGuardState? state, bool isPlan) = await TryReadStateAsync(sqlConnection, sql).ConfigureAwait(false);
+
+		if (state is null)
+		{
+			foreach (string statement in RunStatementsAgainSql)
+			{
+				_ = await sqlConnection.ExecuteAsync(statement).ConfigureAwait(false);
+			}
+
+			(state, _) = await TryReadStateAsync(sqlConnection, sql).ConfigureAwait(false);
+		}
+
+		return (state ?? throw new InvalidOperationException("SQL Server does not run the statements of DbLive after the script."), isPlan);
+	}
+
+	// null when SQL Server did not run the SQL. A plan comes as a result set with columns of its own.
+	private static async Task<(TransactionGuardState? State, bool IsPlan)> TryReadStateAsync(SqlConnection sqlConnection, string sql)
+	{
+		using SqlCommand cmd = sqlConnection.CreateCommand();
+		cmd.CommandText = sql;
+		using SqlDataReader reader = await cmd.ExecuteReaderAsync().ConfigureAwait(false);
+
+		if (!await reader.ReadAsync().ConfigureAwait(false))
+		{
+			return (null, false);
+		}
+
+		if (reader.GetName(0) != nameof(TransactionGuardState.Id))
+		{
+			return (null, true);
+		}
+
+		TransactionGuardState state = new(reader.GetInt64(0), reader.GetInt32(1));
+
+		// an error of the statements after the select comes when they are read.
+		while (await reader.NextResultAsync().ConfigureAwait(false)) { }
+
+		return (state, false);
 	}
 
 	// the ID and the count of open transactions before the script, then IMPLICIT_TRANSACTIONS: with the setting on, the read itself
@@ -438,6 +516,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// the transaction and then raised an error. Without it the error of the script is thrown whatever happened to the transaction.</param>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the transaction.</exception>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open.</exception>
+	/// <exception cref="DbLiveShowPlanLeftOnException">The script left SHOWPLAN on. The caller rolls back the transaction.</exception>
 	private static async Task<T> ExecuteGuardedAsync<T>(SqlConnection sqlConnection, Func<Task<T>> script, bool findCommitBeforeError = false)
 	{
 		TransactionGuardState start = await sqlConnection.QuerySingleAsync<TransactionGuardState>(
@@ -476,15 +555,17 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			throw;
 		}
 
-		switch (await EndTransactionGuardAsync(sqlConnection, start).ConfigureAwait(false))
-		{
-			case TransactionGuardResult.Ended:
-				throw new DbLiveTransactionEndedException(TransactionEndedExample);
-			case TransactionGuardResult.LeftOpen:
-				throw new DbLiveTransactionLeftOpenException(LeftOpenCause, LeftOpenInTransaction);
-		}
+		(TransactionGuardResult endResult, bool showPlanLeftOn) = await EndTransactionGuardAsync(sqlConnection, start).ConfigureAwait(false);
 
-		return result;
+		// the end of the transaction first: what a COMMIT of the script committed stays. SHOWPLAN before a transaction left open: SQL
+		// Server did not run a COMMIT after it, so it is the cause of both.
+		return endResult switch
+		{
+			TransactionGuardResult.Ended => throw new DbLiveTransactionEndedException(TransactionEndedExample),
+			_ when showPlanLeftOn => throw new DbLiveShowPlanLeftOnException(LeftOpenInTransaction),
+			TransactionGuardResult.LeftOpen => throw new DbLiveTransactionLeftOpenException(LeftOpenCause, LeftOpenInTransaction),
+			_ => result
+		};
 	}
 
 	// another ID: the script ended the transaction of DbLive, and IMPLICIT_TRANSACTIONS made its statements after the end open a new one
@@ -493,9 +574,12 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// So nothing of it stays, and the caller finds no transaction on the connection.
 	// The states are compared here and not in SQL: with parameters SqlClient runs the SQL through sp_executesql, where a rollback raises
 	// Msg 266 and the SET ends with the call.
-	private static async Task<TransactionGuardResult> EndTransactionGuardAsync(SqlConnection sqlConnection, TransactionGuardState start)
+	private static async Task<(TransactionGuardResult Result, bool ShowPlanLeftOn)> EndTransactionGuardAsync(
+		SqlConnection sqlConnection,
+		TransactionGuardState start
+	)
 	{
-		TransactionGuardState end = await sqlConnection.QuerySingleAsync<TransactionGuardState>(EndTransactionGuardSql).ConfigureAwait(false);
+		(TransactionGuardState end, bool showPlanLeftOn) = await ReadStateAfterScriptAsync(sqlConnection, EndTransactionGuardSql).ConfigureAwait(false);
 
 		TransactionGuardResult result =
 			end.Id != start.Id ? TransactionGuardResult.Ended
@@ -507,7 +591,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			_ = await sqlConnection.ExecuteAsync("if @@trancount > 0 rollback transaction;").ConfigureAwait(false);
 		}
 
-		return result;
+		return (result, showPlanLeftOn);
 	}
 
 	private static Task<bool> ExecuteGuardedAsync(SqlConnection sqlConnection, Func<Task> script, bool findCommitBeforeError = false) =>
@@ -526,7 +610,8 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		try
 		{
-			return await EndTransactionGuardAsync(sqlConnection, start).ConfigureAwait(false);
+			(TransactionGuardResult result, _) = await EndTransactionGuardAsync(sqlConnection, start).ConfigureAwait(false);
+			return result;
 		}
 		catch (Exception)
 		{
@@ -554,7 +639,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		try
 		{
-			_ = await sqlConnection.ExecuteAsync("if @@trancount > 0 rollback transaction;").ConfigureAwait(false);
+			_ = await ReadStateAfterScriptAsync(sqlConnection, RollbackOpenTransactionSql).ConfigureAwait(false);
 		}
 		catch (Exception)
 		{

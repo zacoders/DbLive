@@ -238,6 +238,39 @@ public class CodeItemDeployerTests
 		await mockSet.DbLiveDA.DidNotReceiveWithAnyArgs().SaveCodeItemAsync(default!);
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Code_item_that_left_showplan_on_is_not_retried(bool inDeploymentTransaction)
+	{
+		// it leaves the setting on in every run. The deployment transaction may still be usable: it is not asked.
+		MockSet mockSet = new();
+		mockSet.DbLiveDA.IsTransactionUsableAsync().Returns(true);
+
+		DbLiveShowPlanLeftOnException scriptError = new("DbLive rolled back ...");
+		mockSet.DbLiveDA
+			.ExecuteCodeItemAsync(Arg.Any<string>(), Arg.Any<TranIsolationLevel>(), Arg.Any<TimeSpan>())
+			.Returns(Task.FromException(scriptError));
+
+		CodeItemDeployer deployer = mockSet.CreateUsingMocks<CodeItemDeployer>();
+
+		CodeItemDeployResult res;
+		using (TransactionScope? _ = inDeploymentTransaction ? TransactionScopeManager.Create() : null)
+		{
+			res = await deployer.DeployAsync(GetCodeItem(relativePath: "Code/dbo/GetUser.sql"));
+		}
+
+		Assert.False(res.IsSuccess);
+		Assert.False(res.CanRetry);
+		CodeDeploymentException ex = Assert.IsType<CodeDeploymentException>(res.Exception);
+		Assert.Equal(
+			Message("Deploy code file error. File path: Code/dbo/GetUser.sql. The file left SHOWPLAN on, so it is not retried.", scriptError.Message),
+			ex.Message
+		);
+		Assert.Same(scriptError, ex.InnerException);
+		await mockSet.DbLiveDA.DidNotReceiveWithAnyArgs().SaveCodeItemAsync(default!);
+	}
+
 	[Fact]
 	public async Task Code_item_that_failed_inside_its_own_transaction_is_not_retried_in_the_deployment_transaction()
 	{

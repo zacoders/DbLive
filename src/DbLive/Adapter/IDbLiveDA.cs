@@ -61,6 +61,8 @@ internal interface IDbLiveDA
 	/// rolled back also after an error of the script: on SQL Server the next session of the pool would roll it back, and until then it
 	/// keeps its locks. On SQL Server so is a transaction that the script left open with an error in a transaction of DbLive, with the
 	/// whole transaction; the error is thrown, with <see cref="DbLiveSqlException.RolledBackWithTransactionLeftOpen"/> set.
+	/// On SQL Server a script that left <c>SHOWPLAN_*</c> on fails with <see cref="DbLiveShowPlanLeftOnException"/>, and one that left
+	/// <c>NOEXEC</c> on does not: DbLive turns the setting off before its own statements.
 	/// </summary>
 	/// <param name="sqlStatement">The script; on SQL Server with <c>GO</c> batches.</param>
 	/// <param name="isolationLevel">The isolation level of the session when no ambient transaction runs; in one, the level of that transaction applies.</param>
@@ -68,6 +70,7 @@ internal interface IDbLiveDA
 	/// <exception cref="DbLiveSqlException"/>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the ambient transaction.</exception>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open: on PostgreSQL only without a transaction of DbLive.</exception>
+	/// <exception cref="DbLiveShowPlanLeftOnException">The script left SHOWPLAN on (SQL Server).</exception>
 	/// <exception cref="ExecutionTimeoutException">The script ran longer than <paramref name="timeout"/>.</exception>
 	Task ExecuteNonQueryAsync(
 		string sqlStatement,

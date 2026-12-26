@@ -43,6 +43,23 @@ On SQL Server a script must commit every transaction it begins, and so must ever
 
 On PostgreSQL `BEGIN` inside a transaction of DbLive is only a warning. A script without a transaction (`TransactionWrapLevel: None`; BeforeDeploy and AfterDeploy scripts and the breaking scripts of the Code folder, unless the project uses `TransactionWrapLevel: Deployment`) that runs `BEGIN` without `COMMIT` leaves its session in a transaction block, which Npgsql would roll back without an error when the connection goes back to the pool, also the statements before `BEGIN` in the same file. DbLive checks the session after the script and fails it with `The script left a transaction open: ...`; it rolls the block back at once, and only what the file committed before `BEGIN` stays. End such a `BEGIN` with `COMMIT` in the same file, or remove it: the file is one command, which runs in one implicit transaction.
 
+### NOEXEC and SHOWPLAN
+
+With some `SET` options SQL Server does not run the statements after them, and raises no error. DbLive turns them off after every script, so they do not reach the next one.
+
+`SET NOEXEC ON` skips the rest of a script that has several `GO` batches:
+
+```sql
+if exists (select * from dbo.Settings where Name = 'Migrated') set noexec on;
+go
+-- skipped when the condition is true
+insert into dbo.Settings (Name) values ('Migrated');
+```
+
+The migration is marked as applied, and `set noexec off` at the end is not needed. A `COMMIT` after `NOEXEC` is skipped too: a script that begins its own transaction before it fails with `The script left a transaction open: ...`.
+
+`SET SHOWPLAN_XML ON` (also `SHOWPLAN_ALL` and `SHOWPLAN_TEXT`) returns the query plans of the statements after it instead of running them. It is usually left in a script after a look at a plan, so the deployment fails with `The script left SHOWPLAN on: ...`, and the migration is not marked as applied. Remove the statement and deploy again.
+
 ## Checksums
 
 Before deploying, DbLive compares every **applied** migration and breaking script with the file in the project. The checksum covers the text, including whitespace and comments, but not line endings: a Windows checkout (CRLF) and a Linux checkout (LF) of the same file have the same checksum.
