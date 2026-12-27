@@ -4,7 +4,7 @@ created: 2026-12-25
 # EF Core owns the tables, DbLive deploys and tests the SQL code
 
 ## Idea
-A recipe for a project whose tables come from the migrations of EF Core and that also has procedures, functions and views: DbLive has no `Migrations` folder there, deploys `Code/` after the migrations of EF, and runs the SQL tests. A project without `Migrations` is valid today (`docs/llms-full.txt` §4).
+A recipe for a project whose tables come from the migrations of EF Core and that also has procedures, functions and views: DbLive has no `Migrations` folder there, deploys `Code/` after the migrations of EF, and runs the SQL tests. A project without `Migrations` is valid today (`docs/llms/files-and-settings.txt` §4).
 
 The test database is the only obstacle: it is built from the scripts of DbLive, so it has no tables of EF. A fixture builder of the user's own applies the migrations of EF first.
 
@@ -45,4 +45,4 @@ Not tried: PostgreSQL, `[SqlFact]` and `[SqlDeployFact]` with such a fixture, sc
 
 ## See also
 - `tasks/0099-05-database-on-its-own-verified.md`: the main message
-- `docs/llms-full.txt` §11.5 (`IDbLiveFixtureBuilder`), §11.6 (`DbLiveTestDatabase`)
+- `docs/llms/csharp-api.txt` §11.5 (`IDbLiveFixtureBuilder`), `docs/llms/test-frameworks.txt` §11.6 (`DbLiveTestDatabase`)

@@ -7,7 +7,7 @@ namespace DbLive.PostgreSQL.Tests;
 
 /// <summary>
 /// The recipe for the SQL tests without an xUnit adapter ("SQL tests in another test framework" in docs/unit-testing/index.md,
-/// Section 8.2 of docs/llms-full.txt), as it is there, on a server of your own: the deployment test in one test, and every SQL test
+/// Section 8.2 in docs/llms/running-tests.txt), as it is there, on a server of your own: the deployment test in one test, and every SQL test
 /// as a test case on the test database of a test class. The fixture builder of the recipe is wrapped to see the names of its databases.
 /// </summary>
 public class TestsWithoutXunitRecipeTests(PostgreSqlFixture _fixture, ITestOutputHelper _output)

@@ -10,7 +10,7 @@ Who needs it: a team without .NET. Today every project needs a deployer in C#, s
 
 ## What is there
 - `SetScriptsFolder` deploys a folder of scripts that are not built into an assembly. It was made mainly for this tool (`tasks/done/0096-31-embed-scripts-in-assembly.md`).
-- `src/DbLive.Console` is an empty stub (`Hello, World!`), not published. `docs/llms-full.txt` §1 and §19 and `docs/deployment/index.md` say that DbLive has no command-line tool.
+- `src/DbLive.Console` is an empty stub (`Hello, World!`), not published. `docs/llms.txt` ("What a DbLive project has", "Known limitations") and `docs/deployment/index.md` say that DbLive has no command-line tool.
 
 ## What it touches
 - **The tests.** `[SqlFact]` and `[SqlDeployFact]` are C#. Without a command that runs the SQL tests, such a team gets the deployment and not the check of it, and the check is what DbLive is for (0099-05).

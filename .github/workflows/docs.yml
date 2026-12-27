@@ -11,6 +11,8 @@ on:
       - 'mkdocs.yml'
       - 'requirements.txt'
       - '.github/workflows/docs.yml'
+      - '.github/scripts/llms-docs.cs'
+      - '.github/scripts/llms-docs/**'
 
 # Permissions for direct GitHub Pages access without branches
 permissions:
@@ -32,6 +34,15 @@ jobs:
 
       - name: Install dependencies
         run: pip install -r requirements.txt
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # The reference for AI agents: no file too long for an agent, no reference to a section that does not exist.
+      - name: Check llms.txt
+        run: dotnet run .github/scripts/llms-docs.cs
 
       # --strict turns warnings (a broken link, a missing anchor) into errors.
       - name: Build site

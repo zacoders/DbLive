@@ -10,7 +10,7 @@ MySQL has procedures, functions, views and triggers, so the model of DbLive with
 
 ## What is different in MySQL
 Known from its documentation, not verified with DbLive:
-- **DDL commits the transaction.** `create table` or `alter table` ends the open transaction, so a failed migration cannot be rolled back, and a deployment cannot be one transaction. DbLive runs a migration in a transaction by default and fails a script that ended it (§10 of `docs/llms-full.txt`). On MySQL that would be every migration with DDL, so this is the first thing to design.
+- **DDL commits the transaction.** `create table` or `alter table` ends the open transaction, so a failed migration cannot be rolled back, and a deployment cannot be one transaction. DbLive runs a migration in a transaction by default and fails a script that ended it (§10 in `docs/llms/deployment.txt`). On MySQL that would be every migration with DDL, so this is the first thing to design.
 - A SQL test with DDL in it is not rolled back either.
 - No `create or replace` for procedures: a code file is `drop ... if exists` and `create`, and between the two the procedure does not exist for the application.
 - `DELIMITER` is a command of the client, not of the server. Scripts from other tools have it.

@@ -1,6 +1,6 @@
 # Instructions for AI agents
 
-DbLive is a .NET library for database lifecycle management: migrations, code deployment, SQL unit tests and zero-downtime releases, for SQL Server and PostgreSQL. How DbLive behaves: [docs/llms-full.txt](docs/llms-full.txt). Build and CI: [Development.md](Development.md).
+DbLive is a .NET library for database lifecycle management: migrations, code deployment, SQL unit tests and zero-downtime releases, for SQL Server and PostgreSQL. How DbLive behaves: [docs/llms.txt](docs/llms.txt), with the details in `docs/llms/`. Build and CI: [Development.md](Development.md).
 
 Write everything in the repository in English.
 
@@ -12,7 +12,7 @@ Work items (features, bugs, chores) are Markdown files in `tasks/`, one file per
 - **Numbers.** A task takes the next free number, from `1000` on, across `tasks/`, `tasks/done/` and `tasks/rejected/`: `1000-<slug>.md`. So does a task found while working on another one; its `## Problem` starts with `Found while working on 1003.` Only a part split out of a task goes under its number: `1003-01-<slug>.md`. Write `1003`, not `#1003`, which GitHub links to an issue or a PR. Files numbered below `1000` follow an older scheme and keep their names.
 - **Before proposing.** Look in `tasks/rejected/` first. Do not propose again what was rejected unless something changed since, and then say what changed.
 - **Work.** Tick the checkboxes as you go. Findings, dead ends and decisions go to `## Notes`; mark facts confirmed by an experiment as verified. Write a decision of the maintainer with its date. Open questions are `- [ ] ...?` items, and the maintainer answers them.
-- **Same commit.** A task file changes in the same commit as the code it describes. A change in DbLive behavior updates `docs/llms-full.txt` (the reference for AI agents) and the matching page under `docs/` in that commit too; the task lists them under `## Docs to update`.
+- **Same commit.** A task file changes in the same commit as the code it describes. A change in DbLive behavior updates the reference for AI agents (the section in `docs/llms/`, and `docs/llms.txt` when a hard rule, a file name or a limitation changes) and the matching page under `docs/` in that commit too; the task lists them under `## Docs to update`.
 - **Close.** When everything under `## Done when` is ticked:
   1. Write `## Release note` right after the title. It is required: GitHub Releases are built from it. Write for users of the packages: what changed, and what they must do to upgrade. Write `None.` when they see no change. Preview the notes: `dotnet run .github/scripts/release-notes.cs`.
   2. Correct the notes of other tasks closed since the previous release that your change makes wrong: a setting or type they name is removed or moved, a behavior they describe changed again. A release describes the change from the previous release, not the steps between. Search the preview for the names your change touches.

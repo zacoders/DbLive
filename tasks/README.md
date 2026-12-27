@@ -60,7 +60,7 @@ What is wrong or missing, and why it matters. Mark facts confirmed by an experim
 Planned approach. Open questions as `- [ ] ...?` items.
 
 ## Docs to update
-- `docs/llms-full.txt` §N
+- `docs/llms/<file>.txt` §N
 - `docs/<page>.md` (section "...")
 
 ## Done when
@@ -83,7 +83,7 @@ The notes of a release describe the change from the previous release, not the st
 1. **Create.** One task per file. Something found while working on another task gets its own file and its own number. Steps of a single task stay a checklist inside its file.
 2. **Work.** Tick checkboxes and add notes under `## Notes` as you go.
 3. **Close.** When everything under "Done when" is ticked, write `## Release note` (and `breaking: true` when it applies), correct the notes of earlier tasks of the release that the change makes wrong, fill `## Result`, set `closed:`, and `git mv` the file to `done/` in the same commit as the final change.
-4. **Docs.** A change in DbLive behavior updates `docs/llms-full.txt` (the reference for AI agents) and the matching page under `docs/` in the same commit.
+4. **Docs.** A change in DbLive behavior updates the reference for AI agents (the section in `docs/llms/`, and `docs/llms.txt` when a hard rule, a file name or a limitation changes) and the matching page under `docs/` in the same commit.
 5. **Reject.** A task the maintainer decides not to do moves to `rejected/` (see [Rejected](#rejected)).
 
 Useful queries:

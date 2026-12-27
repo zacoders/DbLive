@@ -44,7 +44,7 @@ await deployer.DeployAsync(DeployParameters.Default);
 | [Unit Testing](unit-testing/index.md) | Test files, assertions, `setup.test.sql`, xUnit integration, [migration tests](unit-testing/migration-tests.md), [deployment tests](unit-testing/deployment-tests.md) |
 | [Features](features/index.md) | ProjectId, checksums and other features |
 | [Examples](examples/index.md) | Demo projects and walkthroughs |
-| [For AI agents](ai-agents.md) | `llms.txt` and the single-file reference for coding assistants |
+| [For AI agents](ai-agents.md) | `llms.txt`, the reference for coding assistants |
 
 ## Packages
 

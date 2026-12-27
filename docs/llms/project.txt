@@ -1,0 +1,209 @@
+# DbLive: project setup, packages and pipeline
+
+> One file of the DbLive reference for AI agents. Read https://zacoders.github.io/DbLive/llms.txt first: it has the hard rules ("rule 14") and says when to open which file.
+> Sections by file, https://zacoders.github.io/DbLive/llms/<file>: `code.txt` 6, 7, 18.6; `csharp-api.txt` 11.1, 11.2, 11.3, 11.4, 11.5; `database.txt` 15, 16; `deployment.txt` 10, 12, 18.8; `exceptions.txt` 17.1; `files-and-settings.txt` 4, 9; `migrations.txt` 5, 8.6, 18.3, 18.4, 18.5, 18.7, 18.9; `project.txt` 2, 3, 14, 18.1, 18.2, 18.10, 18.11; `running-tests.txt` 8.2; `test-failures.txt` 17.2; `test-frameworks.txt` 11.6, 13, 18.12; `writing-tests.txt` 8.1, 8.3, 8.4, 8.5.
+
+## 2. Packages and requirements
+
+| Package | Purpose | Key API |
+|---|---|---|
+| `DbLive` | Core engine. Pulled in automatically by the other packages. Embeds the scripts folder that the `.csproj` names in `DbLiveScriptsFolder` in the assembly (Section 3.1). SQL tests in any test framework (Section 11.6). | `DbLiveBuilder`, `DeployParameters`, `IDbLive`, `IDbLiveFixtureBuilder`, `DbLiveTestDatabase`, `DbLiveDeploymentTest` |
+| `DbLive.MSSQL` | SQL Server / Azure SQL provider (Microsoft.Data.SqlClient + SMO). | `.SqlServer()`, `MsSqlFixtureBuilder` |
+| `DbLive.PostgreSQL` | PostgreSQL provider (Npgsql). | `.PostgreSQL()`, `PostgreSqlFixtureBuilder` |
+| `DbLive.xunit.v3` | xUnit **v3** integration (`xunit.v3` 3.0.0 or later): SQL tests as test cases, deployment tests. There is no package for xUnit v2 (Section 13.4). | `[SqlFact]`, `[SqlDeployFact]`, `DbLiveTestFixture`, `DeploymentTest` |
+| `DbLive.Testcontainers.MSSQL` | Test database: SQL Server in Docker (Testcontainers). Brings `DbLive.MSSQL` and `Testcontainers.MsSql`; no xUnit dependency. | `MsSqlContainerFixtureBuilder` |
+| `DbLive.Testcontainers.PostgreSQL` | Test database: PostgreSQL in Docker (Testcontainers). Brings `DbLive.PostgreSQL` and `Testcontainers.PostgreSql`; no xUnit dependency. | `PostgreSqlContainerFixtureBuilder` |
+| `DbLive.Templates` | `dotnet new` template; installed with `dotnet new install`, never referenced by a project. Creates a new solution (Section 18.1). | `dotnet new dblive` |
+
+- Versions: all DbLive packages are released together with one version; use the same version of all of them. A project created by `DbLive.Templates` references the DbLive packages of the template's version. Semantic Versioning, breaking changes only in a major version (`docs/versioning.md`). Before upgrading to a new major version, read "Breaking changes" in the release notes (https://github.com/zacoders/DbLive/releases) and apply the upgrade steps there.
+- Target framework: `net10.0`. Every project that references a DbLive package or the SQL project targets `net10.0` or later: the SQL project, its deployer, the test project. On `net8.0` or `net9.0` the restore fails with `NU1202: Package DbLive.MSSQL <version> is not compatible with net8.0`; the last DbLive version for them is 2.0.0. An application that only calls the database references neither, so it can run on any .NET version. Native AOT and trimming are not supported (Dapper, the reflection-based JSON of the settings): an application published with `PublishAot=true` fails in `DeployAsync` (Section 3.3).
+- Database servers: SQL Server 2016 SP1 or later, Azure SQL Database and Azure SQL Managed Instance; PostgreSQL 13 or later. This is the one place that states the minimum versions; raising them is a breaking change (`docs/versioning.md`).
+  - Why: DbLive reads the ID of the transaction before and after every script that runs in a transaction (Section 10): `current_transaction_id()` came in SQL Server 2016, `pg_current_xact_id()` and the type `xid8` in PostgreSQL 13. SP1 brought `create or alter`, which code files use (Section 16). The deployment test and its schema check need nothing more (Section 13.3).
+  - On an older server the first script that DbLive runs in a transaction fails, the upgrade of DbLive's own schema included: PostgreSQL 12 and older with `42883: function pg_current_xact_id() does not exist`. Upgrade the server; no setting of DbLive avoids it.
+  - The tests of DbLive run on SQL Server 2025 and PostgreSQL 19, the default images of the container fixture builders.
+- Npgsql: `DbLive.PostgreSQL` references 10.0.1, the minimum version, and works with Npgsql 11 too (its tests run on 10.0.1 and 11.0.0). NuGet takes Npgsql 11 only when the project or another package asks for it, as the provider of EF Core 11 does. A project with EF Core 10 stays on Npgsql 10: `Npgsql.EntityFrameworkCore.PostgreSQL` 10 restores with Npgsql 11 without a warning, and then `EnsureCreated` and `Migrate` fail with `MissingMethodException: Method not found: 'Void Npgsql.NpgsqlConnectionStringBuilder.set_Multiplexing(Boolean)'` (verified with 10.0.4). DbLive 2.0.0 does not work with Npgsql 11: a `SET` of a script does not reach the next script of the deployment transaction, without an error (verified).
+- Logging: to the console, a delegate, a Serilog logger (`Serilog.ILogger`) or the `ILoggerFactory` of an application (`Microsoft.Extensions.Logging`), Section 11.1. Default is no logging. DbLive logs through Serilog inside, and brings `Serilog`, `Serilog.Sinks.Console` and `Microsoft.Extensions.Logging.Abstractions` (10.0.0 or later).
+- DI: Microsoft.Extensions.DependencyInjection (internal container, all services are singletons).
+- The provider package embeds DbLive's own SQL scripts (the `dblive` schema, Section 15) in its assembly as resources named `DbLive.Internal/...`. Nothing is copied next to the application. A `DbLive.MSSQL/` or `DbLive.PostgreSQL/` folder left in `bin/` by an older package version is not read and can be deleted.
+
+```bash
+dotnet add package DbLive.MSSQL                  # or: dotnet add package DbLive.PostgreSQL
+dotnet add package DbLive.xunit.v3               # only in the test project, on xUnit v3
+dotnet add package DbLive.Testcontainers.MSSQL   # only in the test project, for a test database in Docker; or DbLive.Testcontainers.PostgreSQL
+dotnet add package DbLive                        # only in a SQL project without the provider (layout B, Section 3.2)
+dotnet new install DbLive.Templates              # the template for a new solution (Section 18.1), not a project reference
+```
+
+## 3. Project setup
+
+### 3.1 How the scripts get into the assembly
+
+The `DbLive` package embeds the scripts. The `.csproj` of the SQL project names their folder, relative to the project, and references a DbLive package:
+
+```xml
+<PropertyGroup>
+  <DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>
+</PropertyGroup>
+```
+
+NuGet imports the package's `buildTransitive/DbLive.props` into every project that has `DbLive` in its graph: a direct `PackageReference`, a provider package, `DbLive.xunit.v3`, or a `ProjectReference` to a project with one of them. A project that sets `DbLiveScriptsFolder` gets these items; do not write them into the `.csproj`:
+
+```xml
+<EmbeddedResource Include="Scripts\**\*" LogicalName="DbLive/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
+<AssemblyAttribute Include="System.Reflection.AssemblyMetadata"><_Parameter1>ProjectDir</_Parameter1><_Parameter2>$(ProjectDir)</_Parameter2></AssemblyAttribute>
+<AssemblyAttribute Include="System.Reflection.AssemblyMetadata"><_Parameter1>DbLiveScriptsFolder</_Parameter1><_Parameter2>Scripts</_Parameter2></AssemblyAttribute>
+```
+
+A project without the property gets nothing, not even the metadata, whatever folders it has: the deployer and the test project of layout B, a test project of the application with its own `Scripts` folder. `DbLiveScriptsFolder` has no default; any folder works (`Db`, `Database/Scripts`). Resource names stay relative to it (`DbLive/Migrations/001.migration.sql`), so the relative paths stored in the database do not depend on the folder name.
+
+- Resource names: every file under the folder becomes `DbLive/<path relative to the folder>`. Only resources starting with `DbLive/` are read; `\` in names (from `%(RecursiveDir)` on Windows) is treated as `/`. A file such as `name.fr.sql` or `name.de-DE.sql` stays in the assembly (`WithCulture="false"`); MSBuild would otherwise treat it as a localized resource and move it to a satellite assembly.
+- `ProjectDir` and `DbLiveScriptsFolder` are used only by `[SqlFact]` discovery for "go to source" (Section 13.2).
+- A `.csproj` that sets `DbLiveScriptsFolder` and embeds the scripts itself as well (an `EmbeddedResource` with `LogicalName="DbLive/..."`, or any `EmbeddedResource` of the same files) fails the build: "The DbLive package embeds the scripts of the 'Scripts' folder named by <DbLiveScriptsFolder> in the assembly, and <project>.csproj embeds N DbLive script(s) too. Remove the DbLive block from <project>.csproj ...". Remove the `EmbeddedResource` and the `ProjectDir` `AssemblyAttribute`. A leftover `ProjectDir` item alone does not fail the build; remove it too. To embed the scripts in the `.csproj` yourself, leave out `DbLiveScriptsFolder` and write the items above.
+- Upgrading a project from a version that copied the scripts to the output folder (1.5.0 and earlier): remove the `ClearOutput` target, the `None` items with `TargetPath` that copy `Scripts`, and the `ProjectDir` `AssemblyAttribute` from the `.csproj`, and add `<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>`. A SQL project with only scripts adds a `DbLive` package reference.
+- A project that references the DbLive projects from source by `ProjectReference` (not the packages) does not get the file from NuGet; it imports `src/DbLive/buildTransitive/DbLive.props` itself, as the demos do in `src/Demo/Directory.Build.props`, and sets `DbLiveScriptsFolder`.
+- Nothing is copied to `bin/`, so there is nothing to clean: a deleted or renamed script is gone from the next build, and projects that reference the SQL project do not get copies of the scripts.
+- The scripts are read from the dll with the same relative paths and the same text (UTF-8, BOM detected) as from the folder, so switching an existing database from copied scripts to embedded scripts changes no checksums and redeploys no code.
+
+### 3.2 Layouts
+
+**A. One project** (scripts and deployer together; this is what `dotnet new dblive`, DemoMSSQL and Demo.PostgreSQL.Chinook do):
+
+```
+MyDb/
+  MyDb.csproj          <- OutputType Exe, <DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>, references DbLive.MSSQL, which embeds Scripts/ (3.1)
+  Program.cs           <- deployer
+  Scripts/
+    settings.json      <- optional
+    Migrations/        <- all folders are optional
+    Code/
+    Tests/
+    BeforeDeploy/
+    AfterDeploy/
+```
+
+**B. Separate projects** (recommended for larger solutions):
+
+```
+MyDb/            class library: Scripts/ + an empty marker class; <DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>, references DbLive, which embeds Scripts/ (3.1)
+MyDb.Deploy/     console app: references MyDb and DbLive.MSSQL; Program.cs
+MyDb.Tests/      xUnit v3 test project: references MyDb, DbLive.xunit.v3, DbLive.Testcontainers.MSSQL (brings DbLive.MSSQL)
+```
+
+Get the SQL project's assembly through a type in it, for example `public sealed class MyDbMarker { }` and `typeof(MyDbMarker).Assembly`. `Assembly.Load("MyDb")` also works when the project is referenced.
+
+### 3.3 Deployer (`Program.cs`)
+
+```csharp
+using DbLive;
+using DbLive.MSSQL;          // DbLive.PostgreSQL for PostgreSQL
+using System.Reflection;
+
+string connectionString = Environment.GetEnvironmentVariable("MYDB_CONNECTION_STRING")
+    ?? "Server=localhost;Database=MyDb;Trusted_Connection=True;TrustServerCertificate=True;";
+
+bool breaking = args.Contains("--breaking");
+
+IDbLive deployer = new DbLiveBuilder()
+    .LogToConsole()
+    .SqlServer()                                   // or .PostgreSQL()
+    .SetDbConnection(connectionString)
+    .SetProject(Assembly.GetExecutingAssembly())   // layout B: typeof(MyDbMarker).Assembly; reads the scripts embedded in it, see 3.4
+    .CreateDeployer();
+
+await deployer.DeployAsync(breaking
+    ? DeployParameters.Breaking
+    : DeployParameters.Default);
+```
+
+A deployer written as a file-based app of .NET 10 (`dotnet run deploy.cs` with `#:package DbLive.MSSQL@<version>`) needs `#:property PublishAot=false`: a file-based app sets `PublishAot=true` by default, which turns off dynamic code and the reflection of `System.Text.Json`, and `DeployAsync` fails with `PlatformNotSupportedException: Dynamic code generation is not supported on this platform.` or `InvalidOperationException: Reflection-based serialization has been disabled for this application.` (verified with the .NET 10.0.404 SDK).
+
+An unhandled exception gives a non-zero exit code, so CI steps fail correctly. The deployer does not run the SQL tests: a deployment never runs them, and a production deployer must not (rule 12). They run in the test project (Section 13; another test framework than xUnit: Section 8.2); do not add `RunAllTestsAsync()` to the deployer.
+
+`DeployParameters.Default` does not create the database (`CreateDbIfNotExists` is off), so the database must exist; otherwise `DatabaseNotFoundException`. For a local or test database deploy with `DeployParameters.Default with { CreateDbIfNotExists = true }`; never in a production deployer (rule 18).
+
+### 3.4 Where DbLive reads scripts from (`SetProject`, `SetScriptsFolder`)
+
+| Call | Scripts are read from | Typical use |
+|---|---|---|
+| `SetProject(Assembly projectAssembly)` | the resources of `projectAssembly` named `DbLive/...` (Section 3.1) | Deployers and test projects |
+| `SetScriptsFolder(string scriptsPath)` | the folder; a relative path is resolved against the current directory | Scripts that are not built into an assembly |
+
+Notes:
+- `SetProject` does not depend on the current working directory or on files next to the application: the dll you build is what gets deployed, also after `dotnet publish` or in a Docker image. A script change needs a build; Visual Studio, `dotnet run` and `dotnet test` build first.
+- Test projects reference the SQL project and call `SetProject` with its assembly, so they deploy and test the same scripts as the deployer.
+- `SetProject` throws `ScriptsNotEmbeddedException` (it names the assembly and lists what to check: `DbLiveScriptsFolder` in the `.csproj`, a DbLive package reference, the folder) when the assembly has no `DbLive/` resources, instead of deploying an empty project. A provider assembly (`DbLive.MSSQL`, `DbLive.PostgreSQL`) passed by mistake throws it too: its own scripts are named `DbLive.Internal/...`.
+- `SetScriptsFolder` throws `DirectoryNotFoundException` when the folder does not exist. A builder reads the project once, on first use: the list of files, each file and `settings.json`. A later deployment from the same builder does not see files added, deleted or changed since; create a new builder for each build to deploy. A failed read is not kept: after an I/O error (a file locked for a moment by an antivirus or an editor) the next deployment from the same builder reads that file or `settings.json` again.
+- Both calls give the same scripts: DbLive works only with relative paths (`Migrations/001.migration.sql`, `/` on every OS). Logs, exception messages and Test Explorer show them with the real names of the files and folders, not the casing of the folder names in `settings.json`; only the log of code files removed from the project shows the stored lower-case paths (Section 15). The database stores them in lower case (Section 15), so a file is identified ignoring case; two files whose paths differ only by case fail the deployment (Section 4). After `Starting deployment.` and the deployment of DbLive's own schema, the log names the source: `Starting project deploy from MyDb.dll.` or the folder path.
+- "Go to source" of `[SqlFact]` tests does not depend on these calls: discovery reads the `ProjectDir` and `DbLiveScriptsFolder` metadata of the fixture builder's assembly (Section 13.2).
+
+## 14. ProjectId
+
+- Optional but recommended (rule 17) `"ProjectId"` in `settings.json`, max 128 characters (a longer one is an error of `settings.json`: every deployment and test run fails with `InvalidProjectSettingsException`, Section 9.1), case-insensitive: stored in lower case (.NET `ToLowerInvariant()`) in `dblive.version.project_id`, and compared in that form.
+- Not set, empty or whitespace: no validation, and every deployment logs a warning: `ProjectId is not set in settings.json, so nothing stops this project from being deployed to the database of another project. ...` `RunAllTestsAsync` does not log it.
+- Set, and the database has no stored value: the value is stored right after the self-deployment (first deployment binds the database).
+- Set, and the stored value differs: `ProjectIdMismatchException`, nothing is deployed. The check runs before the self-deployment, so a newer DbLive pointed at the database of another project does not upgrade its `dblive` tables either.
+- Before the SQL tests (`RunAllTestsAsync`, Section 8.2) the value is only compared, never stored: a database with another value or with none fails with `ProjectIdMismatchException` and no test runs. A deployment of the project stores the value, so this stops only tests run against a database the project was not deployed to.
+- `settings.json` is the same file for every environment, so the value identifies the **project**, not the environment. It protects against pointing project A's deployer at project B's database (a common mistake when several services share one server). It does not distinguish staging from production.
+- A database holds one DbLive project. Another project deployed to it fails before any of its scripts runs: with `ProjectIdMismatchException` when the database is bound to another `ProjectId`, otherwise with `DatabaseAheadOfProjectException` (Section 5.2) once the database has migration versions that the project does not have.
+- To rebind a database on purpose: `update dblive.version set project_id = null;` then deploy.
+
+### 18.1 Add DbLive to a new solution
+With the template, one command does steps 1-4:
+
+```bash
+dotnet new install DbLive.Templates
+dotnet new dblive -n MyDb --provider mssql       # or --provider postgresql; default mssql
+```
+
+It creates the folder `MyDb/` (or the `-o` folder) with:
+
+| Created | Content |
+|---|---|
+| `MyDb.slnx` | Both projects. |
+| `MyDb/` | Layout A (Section 3.2), `net10.0`, `<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>`, references the provider package. `Program.cs`: the deployer for a local database, `DeployParameters.Default with { CreateDbIfNotExists = true }` (remove `CreateDbIfNotExists` before deploying to production, rule 18). `Scripts/settings.json`: `ProjectId` = the name in lower case. `Scripts/Migrations/<yyyyMMddHHmmss>.users.sql` (UTC time of creation): a users table with a check constraint on the name. `Scripts/Code/`: SQL Server `dbo.GetUser.sql` + `dbo.GetUser.test.sql`, PostgreSQL `get_user.sql` (a function) + `get_user.test.sql`. `Scripts/Tests/user-name-is-required.sql`: a test of a data rule, which expects the error of the check constraint (`expect`, Section 8.3). |
+| `MyDb.Tests/` | xUnit v3 (`xunit.v3.mtp-off`, so `dotnet test` needs no `global.json`), `net10.0`, references `MyDb`, `DbLive.xunit.v3` and `DbLive.Testcontainers.MSSQL` (or `.PostgreSQL`). `SqlTests.cs`: `SqlTestFixture` on the container builder (13.1) and the `[SqlFact]` class (13.2). `DeploymentTests.cs`: the `[SqlDeployFact]` class (13.3). |
+
+- `-n` is used as it is for the folders, project files, `Assembly.Load("<name>")` and the SQL Server database name in `Program.cs`; the PostgreSQL database name and the `ProjectId` take it in lower case; namespaces take the identifier form (`Contoso.Billing-Db` → `Contoso.Billing_Db.Tests`). Without `-n`, the name of the output folder.
+- `dotnet test` in the solution folder runs 3 tests (2 SQL test files and the deployment test); Docker must be running. `dotnet run --project MyDb` deploys to the local database of `Program.cs`.
+- The example scripts can be changed or deleted until a migration is deployed to a database that is kept (rule 1); the test databases are dropped. Version new migrations with timestamps too (Section 5.1): a lower version such as `002` would run before the example migration on a new database.
+
+Without the template:
+1. Create the SQL project (class library or console app) with a `Scripts` folder. Its `.csproj` sets `<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>` and references the provider (layout A) or `DbLive` (layout B), which embeds the folder (3.1); add no other DbLive items to the `.csproj`.
+2. Create `Scripts/Migrations/<yyyyMMddHHmmss>.<name>.sql` with the first change, and `Scripts/settings.json` with `ProjectId` (rule 17), optionally `"EnforceTimestampVersion": true`.
+3. Create the deployer (3.3).
+4. Create the xUnit v3 test project (packages: Section 13) that references the SQL project, `DbLive.xunit.v3`, and `DbLive.Testcontainers.MSSQL` (or `DbLive.Testcontainers.PostgreSQL`), with a one-line fixture on `MsSqlContainerFixtureBuilder` (13.1) and the `[SqlFact]` and `[SqlDeployFact]` classes (Section 13). On MSTest: Section 18.12.
+
+### 18.2 Add DbLive to an existing database (brownfield)
+DbLive has no baseline command. Recommended approach:
+1. First migration = a baseline that is safe on the existing database **and** builds a new empty one: guard every object (`if object_id('dbo.Users','U') is null create table ...` / `create table if not exists ...`).
+2. Script existing procedures, functions and views into `Code/` as `create or alter` / `create or replace`. They are re-applied on the first deployment. PostgreSQL: rewrite a function or procedure scripted with a `begin atomic ... end` body (`pg_dump`, `pg_get_functiondef` of one created so) as `as $$ ... $$`: DbLive cannot deploy that body (Section 6).
+3. Save every file as UTF-8 (Section 4). Scripts written in an old editor or taken from samples are often in the ANSI code page of the machine (Windows-1252, Windows-1251) and fail with `FileNotUtf8Exception`. Convert each from the encoding it was written in (`iconv -f WINDOWS-1252 -t UTF-8`, or "Reopen with Encoding" and then "Save with Encoding" in VS Code), and check its non-ASCII characters afterwards.
+4. Deploy to a copy of production first, then to production. The `dblive` schema is added; existing tables are untouched.
+
+A file that is not UTF-8 and that DbLive 1.x deployed fails with `FileNotUtf8Exception` after the upgrade. DbLive 1.x read each of its non-ASCII characters as `�` (`U+FFFD`) and deployed that text:
+- A code file, a BeforeDeploy or AfterDeploy script, a test, a settings file, or a migration not applied yet: convert it to UTF-8. A code file then has a new hash and is deployed again, with the right text.
+- A migration or breaking script that is applied: converting it changes its text (`�` becomes `é`), so the next deployment fails with `MigrationChecksumMismatchException` (Section 5.4). Either save it as UTF-8 with the text DbLive 1.x read, which keeps the hash: `pwsh -c '$p = "Scripts/Migrations/001.status.sql"; [IO.File]::WriteAllText($p, [IO.File]::ReadAllText($p))'` (PowerShell 7 decodes like DbLive and writes UTF-8 without a BOM; the `�` characters stay in the file). Or convert it properly and deploy once with `RepairMigrationChecksums = true`. Either way, the rows the migration wrote hold `�`: fix them with a new migration.
+
+### 18.10 CI/CD pipeline
+1. Build.
+2. `dotnet test` (Testcontainers): runs `[SqlDeployFact]` (release, breaking phase, breaking phase again with the schema check, all SQL tests) and `[SqlFact]` tests.
+3. Deploy the database: `dotnet MyDb.Deploy.dll` with `DeployParameters.Default`. The deployer does not run the SQL tests (step 2 did).
+4. Deploy the application; old and new versions run side by side.
+5. Remove the old application.
+6. Deploy breaking changes: `dotnet MyDb.Deploy.dll --breaking` (`DeployParameters.Breaking`), with the same build as step 3, once the release is confirmed. Run it only when step 3 succeeded for this build: if step 3 did not complete, it fails with `CodeNotDeployedException` only when the build added or changed a code file (Section 5.5). Up to this step a rollback is a rollback of the application (steps 4–5); after it, fix forward (Section 18.8).
+
+Steps 3 and 6 of one database never overlap, also across pipeline runs: a deployment that starts while another one runs fails with `DeploymentInProgressException` (Section 12.1). In GitHub Actions put every job that deploys the database into one `concurrency` group with `cancel-in-progress: false` (`concurrency: { group: deploy-mydb-production, cancel-in-progress: false }`): a later run waits for the running one, and cancelling a running deployment would stop it halfway.
+
+Production settings (the defaults are the safe values, except `ProjectId`):
+- `ProjectId` set in `settings.json` (rule 17, Section 14).
+- `CreateDbIfNotExists = false` (default): the production database is created outside DbLive, and the deployer's login needs no permission to create databases (rule 18). With `true` a typo in the database name of the connection string creates an empty database and deploys the whole schema into it.
+- `RepairMigrationChecksums = false` (default); `true` only for one deployment after checking that the database matches the files (Section 18.9).
+- `MigrationChecksumMode: Strict` (default).
+- `TransactionWrapLevel: Migration` (default); `None` in the item settings of a script that cannot run in a transaction (Section 18.7). Not `Deployment`: it holds locks for the whole deployment and deploys code single-threaded (Section 10).
+- `MigrationTimeout` (default 12 hours) and `CodeItemTimeout` (default 30 seconds) as the release window allows; `Timeout` in the item settings of a longer migration script (Section 9.3).
+- No `RunAllTestsAsync()` in the deployer (rule 12).
+
+### 18.11 Local development loop
+Run the xUnit tests: each `[SqlFact]` test can be run and debugged from Test Explorer, against a new database the fixture deploys. To work with a local database, run the deployer against it (`CreateDbIfNotExists = true`); it does not run the tests. The scripts are read from the SQL project's dll; Test Explorer, `dotnet test` and `dotnet run` build first, so edits are picked up on the next run.
+
+While you change one object, run only its tests: `dotnet test --filter "DisplayName~get_user"` (MSTest: `Name~get_user`), without `--no-build`, and check that the output counts them (Section 13.2). Run all tests at the end.

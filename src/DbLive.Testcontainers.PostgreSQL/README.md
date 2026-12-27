@@ -16,6 +16,6 @@ public class MyDbTestFixture()
 - Without Docker, use `PostgreSqlFixtureBuilder` from `DbLive.PostgreSQL` with a connection string to your server.
 
 - Unit testing guide: https://zacoders.github.io/DbLive/unit-testing/
-- Complete reference for AI coding agents: https://zacoders.github.io/DbLive/llms-full.txt
+- Reference for AI coding agents: https://zacoders.github.io/DbLive/llms.txt
 - Release notes with the upgrade steps: https://github.com/zacoders/DbLive/releases (versioning policy: https://zacoders.github.io/DbLive/versioning/)
 - License: MIT, https://github.com/zacoders/DbLive/blob/main/LICENSE

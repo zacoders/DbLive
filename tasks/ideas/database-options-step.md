@@ -39,7 +39,7 @@ Decision of the maintainer, 2026-11-26: not needed in 2.0.0. Adding it later bre
 - SQL Server: `collate Latin1_General_100_CS_AS with catalog_collation = SQL_Latin1_General_CP1_CI_AS`
 - PostgreSQL: `encoding 'UTF8' locale_provider icu icu_locale 'und' template template0`
 
-A production database is created by a DBA, not by DbLive (rule 18 of §0). The options folder checks it then, and a database created wrong fails the deployment before the migrations:
+A production database is created by a DBA, not by DbLive (rule 18 of `docs/llms.txt`). The options folder checks it then, and a database created wrong fails the deployment before the migrations:
 
 ```sql
 if convert(sysname, databasepropertyex(db_name(), 'Collation')) <> N'Latin1_General_100_CS_AS'

@@ -4,13 +4,13 @@ created: 2026-11-21
 # Simulated users: agents that build DbLive projects from the documentation
 
 ## Idea
-Agents play the users DbLive does not have yet. Each one reads only the published documentation (`llms-full.txt` and the pages under `docs/`) and takes the published packages. It builds a DbLive project for a scenario, deploys it, runs its tests, changes it over several releases, and checks the result. When something fails, or does not do what the documentation says, the agent writes a finding. A finding confirmed as a bug or as a gap in the docs becomes a task.
+Agents play the users DbLive does not have yet. Each one reads only the published documentation (`llms.txt`, `llms/` and the pages under `docs/`) and takes the published packages. It builds a DbLive project for a scenario, deploys it, runs its tests, changes it over several releases, and checks the result. When something fails, or does not do what the documentation says, the agent writes a finding. A finding confirmed as a bug or as a gap in the docs becomes a task.
 
 Came up 2026-11-21, from the maintainer: while DbLive has few users, bugs are reported rarely, and agents can stand in for users.
 
 ## Why
 - Every check today is written by someone who knows the code: unit tests, integration tests, `package-tests.cs`, the demos. A user knows only the docs. Only someone who has not seen the code finds the gap between the two: a behavior the docs do not state, or a sentence the code does not keep.
-- `docs/ai-agents.md` says that assistants increasingly write the migrations, procedures and tests in a project, and `llms-full.txt` is written for them. So an agent is more than a stand-in for a user: it is one of the real kinds of user.
+- `docs/ai-agents.md` says that assistants increasingly write the migrations, procedures and tests in a project, and `llms.txt` is written for them. So an agent is more than a stand-in for a user: it is one of the real kinds of user.
 - Real projects break on the second deployment, the tenth release, or an upgrade of DbLive, not on the first `dotnet new`. The demos and the template cover the first deployment.
 
 ## Two roles
@@ -31,7 +31,7 @@ A scenario is a combination of axes, chosen by a seed so that the runs cover the
 - SQL tests, `[SqlFact]`, `[SqlDeployFact]`, the CI pipeline of §18.10;
 - environment: Windows or Linux, a path with spaces or non-ASCII letters, each supported .NET SDK.
 
-The persona is an axis too. A careful user follows the recipes. A careless user breaks the hard rules of §0: edits an applied migration, writes a code file that cannot run twice, puts `GO` in a test file. For the careless user, the error is what gets checked: does it name the file and point to the fix (§17)?
+The persona is an axis too. A careful user follows the recipes. A careless user breaks the hard rules of `docs/llms.txt`: edits an applied migration, writes a code file that cannot run twice, puts `GO` in a test file. For the careless user, the error is what gets checked: does it name the file and point to the fix (§17)?
 
 Real schemas as input: the agent ports a public schema into DbLive (WideWorldImporters, Northwind, Sakila or Pagila, the schema of an open-source application) instead of inventing `Users` and `Orders`. Left alone, agents write the same simple SQL every time.
 
@@ -58,6 +58,6 @@ Real schemas as input: the agent ports a public schema into DbLive (WideWorldImp
 - [ ] Start with one scenario by hand, and write down what it found, before building the matrix?
 
 ## Sources
-- `docs/llms-full.txt`, `docs/ai-agents.md`
+- `docs/llms.txt`, `docs/llms/`, `docs/ai-agents.md`
 - `.github/scripts/package-tests.cs` (builds projects from the packages, the way a user does)
 - `tasks/ideas/large-generated-project-for-performance.md`

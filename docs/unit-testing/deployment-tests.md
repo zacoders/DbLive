@@ -46,7 +46,7 @@ The [`[SqlFact]` tests](index.md#2-sql-tests-sqlfact) run on a database where mi
 
 A script that runs without an error can still be wrong: a breaking script whose second run drops more than the first one runs fine. So the deployment test also reads the schema of the database from its catalog before and after the last deployment, `DeployParameters.Breaking`, and the two must be equal.
 
-The comparison covers tables, columns (type, nullability, default, identity, computed expression, collation), keys, foreign keys, check constraints, indexes, views, functions, procedures, triggers, user types and sequences. It ignores DbLive's own `dblive` schema, data, column order, the names SQL Server generates for unnamed constraints, and current identity and sequence values. The full list is in the [agent reference](https://zacoders.github.io/DbLive/llms-full.txt), Section 13.3.
+The comparison covers tables, columns (type, nullability, default, identity, computed expression, collation), keys, foreign keys, check constraints, indexes, views, functions, procedures, triggers, user types and sequences. It ignores DbLive's own `dblive` schema, data, column order, the names SQL Server generates for unnamed constraints, and current identity and sequence values. The full list is in the [agent reference](https://zacoders.github.io/DbLive/llms/test-frameworks.txt), Section 13.3.
 
 A difference fails the test case with `SchemaChangedException`, which lists what differs. A typical cause is a condition on an object that the script itself drops later (see [In tests](../deployment/breaking-changes.md#in-tests)):
 

@@ -22,6 +22,6 @@ The template creates a solution with two projects:
 The projects target .NET 10 and reference the DbLive packages of the same version as the template: update the template (`dotnet new install DbLive.Templates`) to create projects on the latest DbLive.
 
 - Getting started: https://zacoders.github.io/DbLive/gettingstarted/
-- Complete reference for AI coding agents: https://zacoders.github.io/DbLive/llms-full.txt
+- Reference for AI coding agents: https://zacoders.github.io/DbLive/llms.txt
 - Release notes with the upgrade steps: https://github.com/zacoders/DbLive/releases (versioning policy: https://zacoders.github.io/DbLive/versioning/)
 - License: MIT, https://github.com/zacoders/DbLive/blob/main/LICENSE

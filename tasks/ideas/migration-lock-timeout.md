@@ -6,7 +6,7 @@ created: 2026-11-27
 ## Idea
 A DDL statement takes an exclusive lock on its table: `ACCESS EXCLUSIVE` on PostgreSQL, `Sch-M` on SQL Server (`alter table`, `drop column`, an index build without `online`/`concurrently`). When a long query or an open transaction of the application holds a lock that conflicts, the DDL waits. While it waits, the requests that come after it queue behind it, reads too: on both engines a new request waits when an incompatible request waits before it. So a statement that itself takes milliseconds makes the table unavailable for as long as the slowest query on it runs. The deployment test runs on an empty database without other sessions, so it never shows this.
 
-DbLive has nothing for it. `MigrationTimeout` (12 hours) and `Timeout` of the item settings limit the whole script, not the wait for a lock. Retries are for code files only, and only for the order of dependencies (Section 6 of `docs/llms-full.txt`). A rerun of the failed deployment is the only retry of a migration: with `TransactionWrapLevel: Migration` its transaction was rolled back, so a rerun is safe. The deployment lock (`sp_getapplock ... @LockTimeout = 0`, `pg_try_advisory_lock`) is a different thing.
+DbLive has nothing for it. `MigrationTimeout` (12 hours) and `Timeout` of the item settings limit the whole script, not the wait for a lock. Retries are for code files only, and only for the order of dependencies (Section 6 in `docs/llms/code.txt`). A rerun of the failed deployment is the only retry of a migration: with `TransactionWrapLevel: Migration` its transaction was rolled back, so a rerun is safe. The deployment lock (`sp_getapplock ... @LockTimeout = 0`, `pg_try_advisory_lock`) is a different thing.
 
 Two steps:
 1. A recipe in Section 18, maybe a hard rule: set the lock timeout at the top of a migration or breaking script that changes a busy table.
@@ -26,7 +26,7 @@ Came up 2026-11-27, from a review of DbLive by an agent that was asked what woul
 - [ ] How the timeout error reads: the message should say that the script waited for a lock and that a rerun is safe, or not.
 
 ## Docs to update
-- `docs/llms-full.txt` Section 0 (if a hard rule), §9, §9.1, §10, §18.7 or a new recipe, Section 17 if a new exception
+- `docs/llms.txt` (if a hard rule), `docs/llms/files-and-settings.txt` §9, §9.1, `docs/llms/deployment.txt` §10, `docs/llms/migrations.txt` §18.7 or a new recipe, `docs/llms/exceptions.txt` if a new exception
 - `docs/deployment/zero-downtime.md`, `docs/project/configuration.md`
 
 ## See also

@@ -1,48 +1,110 @@
 # DbLive
 
-> DbLive is a .NET library (NuGet: DbLive, DbLive.MSSQL, DbLive.PostgreSQL, DbLive.xunit.v3, DbLive.Testcontainers.MSSQL, DbLive.Testcontainers.PostgreSQL; the `dotnet new dblive` template: DbLive.Templates) for database lifecycle management on SQL Server and PostgreSQL: versioned SQL migrations, re-runnable code objects (procedures, functions, views), SQL unit tests that run in rolled-back transactions, also as xUnit tests against a temporary database built from the scripts (Docker or a local server), and a separate "breaking changes" phase for zero-downtime releases.
+> DbLive is a .NET library for database lifecycle management on SQL Server and PostgreSQL. It deploys a folder of SQL scripts: versioned migrations, re-runnable code objects (procedures, functions, views, triggers), and a separate breaking phase for zero-downtime releases. SQL unit tests run in rolled-back transactions against a temporary database built from the same scripts.
 
-Start with `llms-full.txt`: it is a complete, self-contained reference written for AI coding agents (setup, file naming grammar, settings, transactions, test assertions, exceptions, recipes). The pages below are the human documentation; they cover the same facts in narrative form.
+**How to read this.** This page is the main part of the reference for AI agents: read all of it. The details are in the files listed under "Reference" at the end, one topic each. Before you write a file or fix an error, open the files that the list names for that task; the other ones can wait. "Section 5.2" is a heading in one of them, and the list says in which. The rules come from the source code of DbLive (`main` branch). If the installed package behaves differently, the source wins: `src/DbLive/`.
 
-Key facts an agent must not get wrong:
-- Scripts live in a `Scripts/` folder of a .NET project that references a DbLive package; the `.csproj` names the folder (`<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>`), and the package embeds it in the assembly as resources named `DbLive/<path>` when the project builds; `SetProject(assembly)` reads them from the dll. `Scripts/` holds only `settings.json` and the folders `Migrations`, `Code`, `Tests`, `BeforeDeploy`, `AfterDeploy`: any other file or folder stops the deployment.
-- A migration that moves or changes existing rows needs a migration test: `<version>.setup.test.sql` next to it with rows in the old schema, and `<version>.<name>.test.sql` with the check after it. `[SqlFact]` runs each in a new database (MSTest: the same recipe), a deployment never does. In every other test the migration runs on empty tables and passes, whatever it loses.
-- File names: `[<version>.][<name>.]<type>.sql` in every folder, the type last and a full word. `Migrations`: `007.phones.sql` or `007.migration.sql` (a migration), `007.breaking.sql` or `007.drop-phone.breaking.sql`; the settings of a script have its name: `007.phones.settings.json`, never `007.settings.json`. `Code`: `GetUser.sql`, `GetUser.breaking.sql`, `GetUser.test.sql`, `setup.test.sql`. An unknown type (`007.phones.up.sql`), a short form (`007.b.sql`) or the type first (`breaking.GetUser.sql`) fails with `InvalidScriptNamesException`, which lists all wrong names with the right ones. Applied migrations must never be edited or deleted: a build without an applied version fails with `DatabaseAheadOfProjectException`.
-- There are no undo scripts: DbLive does not roll back a database. Roll back the application before the breaking phase (the database serves both versions), fix a wrong migration with a new one. An `undo`/`u` file in `Migrations` fails with `UndoNotSupportedException`.
-- Code files are re-executed when they change, so they must be re-runnable (`create or alter`).
-- Breaking (destructive) scripts run only with `DeployParameters.DeployBreaking = true`, after the old application is gone: `<version>.breaking.sql` for tables, `Code/**/<name>.breaking.sql` (run on every breaking deployment, so idempotent) to drop an old procedure version.
-- SQL tests assert through a result set whose first column is named `assert` (`rows`, `rows-with-schema`, `rows-unordered`, `rows-with-schema-unordered`, `has-rows`, `row-count=N`, `empty`, `single-row`, `no-error`). One that checks with `throw` ends with `select 'no-error' as assert`. A test of an error has `select 'error' as expect, 'a part of its text' as message` before the act instead, and does not catch the error. A test with neither fails. A deployment never runs them: they run as xUnit v3 tests (`DbLive.xunit.v3`, `dotnet test`) against a disposable database; on MSTest with the recipe of `llms-full.txt` (Section 18.12); in another test framework, `DbLiveTestDatabase`, `DbLiveSqlTests` and `DbLiveDeploymentTest` (namespace `DbLive.Testing`) give the same; `builder.CreateTester().RunAllTestsAsync()` runs them all against a deployed database. Never in a production deployer. `DeployParameters` has no `RunTests`.
-- Every code object needs a SQL test that calls it: both engines create a procedure that reads a missing table, so a successful deployment does not show that the code works. Run one test: `dotnet test --filter "DisplayName~<part of its path>"` (MSTest: `Name~`); a filter that matches nothing exits with 0.
-- The "database as a service" model (versioned procedure names `_v1`/`_v2`, breaking scripts) is optional. Follow the way the project already uses DbLive; do not introduce the model into a project that does not use it.
-- Set `ProjectId` in `Scripts/settings.json`: without it nothing stops a deployment into another project's database, and every deployment logs a warning. `DeployParameters.Default` does not create the database (`CreateDbIfNotExists` is off); turn it on only for local and test databases, never in a production deployer.
+**What a DbLive project has**
 
-## Docs
+- **Migrations**: versioned, applied once per database, in order. A version can have a breaking script, which drops what the previous application used.
+- **Code**: one file per procedure, function, view, trigger or schema. A file runs again when it changes. DbLive never drops an object by itself.
+- **SQL tests**: `.sql` files, Arrange / Act / Assert. `dotnet test` deploys the project to a new database (Docker, or a local server), runs each file as a test case, and drops the database. A deployment never runs them.
+- **The deployer**: a small console application of the project that calls `DeployAsync`. DbLive has no command line tool.
+- **The breaking phase**: a second deployment of the same build, after the previous application is gone. Until then a release is rolled back by rolling back the application: the database stays and serves both versions.
 
-- [Complete reference for AI agents](https://zacoders.github.io/DbLive/llms-full.txt): everything in one file; read this first
-- [Getting started](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/gettingstarted.md): create a project, first migration, first deployment
-- [Project structure](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/project/structure.md): folders and file naming rules
-- [Project configuration](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/project/configuration.md): `settings.json` keys, item settings (per migration or breaking script), transactions
-- [Deployment](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/deployment/index.md): pipeline order, `DeployParameters`, presets, production settings
-- [Migrations](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/deployment/migrations.md): versions, checksums, rolling back a release
-- [Code deployment](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/deployment/code.md): re-runnable objects, ordering, retries
-- [Breaking changes](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/deployment/breaking-changes.md): the contract phase
-- [Zero-downtime deployment](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/deployment/zero-downtime.md): step-by-step runbook
-- [SQL unit testing](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/unit-testing/index.md): assertions, `setup.test.sql`, replacing dependencies in plain SQL, xUnit integration
-- [Migration tests](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/unit-testing/migration-tests.md): a data move tested on prepared rows, `<version>.setup.test.sql` and `<version>.<name>.test.sql`
-- [Deployment tests](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/unit-testing/deployment-tests.md): `[SqlDeployFact]`, the breaking phase run twice, schema check
-- [Database as a Service](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/database-as-service.md): the idea behind DbLive, ways to use it (classic, zero downtime, full model), versioned procedure interface, expand/contract
+A new solution: `dotnet new install DbLive.Templates`, then `dotnet new dblive -n MyDb` (`--provider postgresql` for PostgreSQL). All tests: `dotnet test`. One test: `dotnet test --filter "DisplayName~<part of its path>"` (MSTest: `Name~`); a filter that matches nothing exits with 0, so check that the output counts the test.
 
-## Examples
+**Find out first how the project uses DbLive**, and follow it (rule 14). Each way adds to the one before; SQL tests, checksums and `ProjectId` are in all of them.
 
-- [DemoMSSQL](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL): SQL Server project with migrations, breaking scripts, code, tests, BeforeDeploy/AfterDeploy
-- [DemoMSSQL.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.Tests): xUnit v3 with `[SqlFact]`, `[SqlDeployFact]` and Testcontainers
-- [DemoMSSQL.MSTest.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.MSTest.Tests): the same SQL tests on MSTest, without a DbLive package for it
-- [Demo.PostgreSQL.Chinook](https://github.com/zacoders/DbLive/tree/main/src/Demo/Demo.PostgreSQL.Chinook): PostgreSQL project with timestamp versions
-- [Table split example](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/examples/table-split.md): expand/contract walkthrough
+| Way | What the project uses | How to recognize it |
+|---|---|---|
+| Classic | Migrations and code | No breaking scripts, no `_vN` names in `Code/` |
+| Zero downtime | Plus migrations that only add, and breaking scripts | `<version>.breaking.sql` files, sync triggers, settings files with `"TransactionWrapLevel": "None"` |
+| Database as a service | Plus a versioned interface: applications call procedures, functions and views, not tables | `_v1`, `_v2` (or `Name2`) in the names of objects, breaking scripts in `Code/` that drop old versions |
+
+The last way is the model DbLive is built around, recommended and not enforced. The database is a service with its own interface, tests and releases, and migrations change the tables behind that interface. A table that applications read directly is a part of the interface, and hard to change without downtime.
+
+**Hard rules**
+
+The arrow names what happens when a rule is broken.
+
+1. **Never edit an applied migration or breaking script.** Create a new version. Whitespace and comments count, line endings do not. → `MigrationChecksumMismatchException` (Section 5.4)
+2. **Never delete an applied migration, and never change its version number.** → `DatabaseAheadOfProjectException` (Section 5.2)
+3. **A code file can run again at any time.** Write `create or alter` on SQL Server, `create or replace` or `drop ... if exists` and `create` on PostgreSQL. (Section 6)
+4. **A migration only adds.** What breaks the running application goes into a breaking script: a dropped column, table or sync trigger into `<version>.breaking.sql`, an old version of a code object into `Code/**/<name>.breaking.sql`. They run only with `DeployBreaking = true`, after the previous application is gone. (Sections 5.5, 6.1)
+5. **Write no undo scripts.** Before the breaking phase roll back the application, not the database; fix a wrong migration with a new one. → `UndoNotSupportedException` (Section 18.8)
+6. **BeforeDeploy and AfterDeploy scripts run on every deployment.** A second run must not fail and must not change the schema. (Section 7)
+7. **No `GO` in a SQL Server test file.** It is fine in every other script, also in `setup.test.sql`. (Section 8.2)
+8. **Every SQL test has an assert**: after the act, a result set whose first column is named `assert`, such as `select 'rows' as assert;`, and then the expected rows. The values: `rows`, `rows-unordered`, `rows-with-schema`, `rows-with-schema-unordered`, `has-rows`, `row-count=N`, `empty`, `single-row`, `no-error`. A test that checks with `throw` or `raise exception` ends with `select 'no-error' as assert;`. A test of an error has `select 'error' as expect, 'a part of its text' as message;` **before** the act instead, and does not catch the error. (Section 8.3)
+9. **A build has every migration that the database has**, and DbLive packages not older than the version the database requires. An older build changes nothing. → `DatabaseAheadOfProjectException`, `DatabaseRequiresNewerDbLiveException` (Sections 5.2, 15)
+10. **The `.csproj` of the SQL project names the scripts folder**, `<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>`, and references a DbLive package, which embeds the folder in the dll. Add no `EmbeddedResource` for the scripts, and do not copy them to the output folder. → a build error, or `ScriptsNotEmbeddedException` (Section 3.1)
+11. **Create nothing in the `dblive` schema.** DbLive owns it. (Section 15)
+12. **Do not run SQL tests against production.** A production deployer does not call `RunAllTestsAsync()`. (Section 8.2)
+13. **A settings file belongs to one script and has its name**: `007.phones.settings.json` for `007.phones.sql`, `007.breaking.settings.json` for `007.breaking.sql`. Its keys: `TransactionWrapLevel` (`Migration` or `None`), `TransactionIsolationLevel`, `Timeout`. → `InvalidScriptNamesException`, `InvalidMigrationItemSettingsException` (Section 9.3)
+14. **Follow the way the project uses DbLive.** In a classic project change a procedure in place, without versioned names or breaking scripts, unless you are asked for them. In a project with a versioned interface a changed contract (a new required parameter, other result columns, another meaning) gives the object its next version in the same file, `GetUser_v1` → `GetUser_v2`, and a breaking script drops the old one; when only the body changes, the name stays. Read Section 18.6 before you do it. → applications that still call the old name fail
+15. **Breaking scripts of the Code folder run on every breaking deployment**: `drop proc if exists`. A second run must not drop more than the first one. → `SchemaChangedException` in the deployment test (Section 6.1)
+16. **The scripts folder has only `Migrations`, `Code`, `Tests`, `BeforeDeploy`, `AfterDeploy` and `settings.json`.** Notes (`.md`, `.txt`) may be inside these folders, not next to them. → `FilesOutsideProjectFoldersException` (Section 4)
+17. **Every project has a `ProjectId`** in `Scripts/settings.json`, unique to the project and the same in every environment: `"ProjectId": "billing-api-db"`. Without it nothing stops a deployment into the database of another project. (Section 14)
+18. **`CreateDbIfNotExists` stays off in a production deployer.** With it a typo in the name of the database creates a new one. It is for local and test databases. (Section 18.10)
+19. **A SQL test does not end its transaction, and neither does the code it calls**: no `COMMIT`, no `ROLLBACK`. A procedure that rolls back in its error handler is fine when the test states the error with `expect`. → `The transaction of the test ended before the test did` (Section 8.2)
+20. **One deployment of a database at a time.** Limit the pipeline job to one run, and do not call `DeployAsync` at the startup of an application that runs in several instances. → `DeploymentInProgressException` (Section 12.1)
+21. **A deployed script does not end the transaction that DbLive runs it in**: no `COMMIT` or `ROLLBACK`, no `BEGIN; ... COMMIT;` around a PostgreSQL script, no `CATCH` that rolls back and does not rethrow. A migration that has to commit by itself gets `"TransactionWrapLevel": "None"` in its settings file. → `The script ended the transaction that DbLive runs it in` (Section 10)
+22. **A script commits every transaction it begins**, on every path, and on SQL Server so does every procedure it calls. No `SET IMPLICIT_TRANSACTIONS ON`. → `The script left a transaction open` (Section 10)
+23. **Every code object has a SQL test that calls it.** Write or extend one for each object you create or change, and run it. A successful deployment does not show that the code works: both servers create a procedure that reads a missing table, and the first call fails in production. (Section 8.1)
+24. **A migration that moves or changes existing rows has a migration test**: `<version>.setup.test.sql` with rows in the old schema, and `<version>.<name>.test.sql` with the check. Every test database is new, so in all other tests the migration runs on empty tables and passes, whatever it loses. (Section 8.6)
+25. **The type is the last part of a file name, and a full word.** Take no names from other tools (`up`, `down`, `spec`, `tests`). → `InvalidScriptNamesException`, whose message has the right name of every file. One mistake is not caught: `008.drop-phone-breaking.sql`, with a dash, is a migration and drops the column with the release. (Section 4.1)
+
+**File names**: `[<version>.][<name>.]<type>.sql`, in every folder. These are all of them.
+
+| Folder | File | Names |
+|---|---|---|
+| `Migrations/` | migration | `007.phones.sql`, `007.migration.sql` |
+| | breaking script | `007.breaking.sql`, `007.phones.breaking.sql` |
+| | test of the migration | `007.phones-moved.test.sql` |
+| | data of its tests | `007.setup.test.sql` |
+| | settings of a script | its name with `.settings.json`: `007.phones.settings.json` |
+| `Code/` | object | `GetUser.sql`, `dbo.GetUser.sql` |
+| | breaking script | `GetUser.breaking.sql`, `breaking.sql` |
+| | test | `GetUser.test.sql`, `AddOrder.rejects-zero.test.sql` |
+| | data of the tests in this folder | `setup.test.sql` |
+| `Tests/` | test, data of the tests in this folder | any `*.sql`, `setup.test.sql` |
+| `BeforeDeploy/`, `AfterDeploy/` | script | any `*.sql` |
+| the scripts folder | settings of the project | `settings.json` |
+
+A version is a number (`007`, `7`) or a timestamp (`20260808104925`): take what the project uses. A name in `Migrations/` has no dots: `005.dbo-Users.sql`.
+
+**Known limitations**
+
+- No command line tool: deployments are started from your own C# code.
+- With `SetProject` the scripts are read from the dll, so a changed script takes effect after a build. `SetScriptsFolder` deploys a folder without a build. (Section 3.4)
+- Ready-made test cases and fixtures are for xUnit v3 only, 3.0.0 or later. In another framework, xUnit v2 included, the test class calls the types of `DbLive.Testing` itself (Sections 8.2, 11.6); a recipe for MSTest is in Section 18.12.
+- Code objects are never dropped automatically, and changes made directly in the database are not found.
+- A migration runs on rows in a test only when it has a migration test. There is no test of a breaking script on rows.
+- No server lets DbLive forbid a `COMMIT` or `ROLLBACK` in a script. DbLive fails the script and rolls back what ran after it, but what the `COMMIT` committed stays. (Section 10)
+- PostgreSQL: a function or procedure with the body `begin atomic ... end` cannot be deployed, `42601: syntax error at end of input`. Write `as $$ ... $$`, or `return <expression>`. (Section 6)
+- SQL Server 2016 SP1 or later, Azure SQL, PostgreSQL 13 or later; .NET 10 or later. (Section 2)
+
+## Reference
+
+- [project.txt](https://zacoders.github.io/DbLive/llms/project.txt): Sections 2, 3, 14, 18.1, 18.2, 18.10, 18.11. Open it to create a project, add DbLive to an existing database, write the deployer or the CI/CD pipeline. Packages, versions, the `.csproj`, `Program.cs`, `ProjectId`, production settings
+- [files-and-settings.txt](https://zacoders.github.io/DbLive/llms/files-and-settings.txt): Sections 4, 9. Open it before you change `settings.json` or write a settings file of a script, and when a file is not found, not run or has a wrong name. Every key with its default
+- [migrations.txt](https://zacoders.github.io/DbLive/llms/migrations.txt): Sections 5, 8.6, 18.3, 18.4, 18.5, 18.7, 18.9. Open it before you write a migration, a breaking script or a migration test. Recipes: a table, a column, a renamed or moved column, a long index build or backfill, an edited migration
+- [code.txt](https://zacoders.github.io/DbLive/llms/code.txt): Sections 6, 7, 18.6. Open it before you change the parameters or the result of a procedure, function or view, drop one, or write a BeforeDeploy or AfterDeploy script. How code files run, their order and retries
+- [writing-tests.txt](https://zacoders.github.io/DbLive/llms/writing-tests.txt): Sections 8.1, 8.3, 8.4, 8.5. Open it before you write a SQL test. Every assert value, `expect`, examples for both servers, how to replace a dependency
+- [running-tests.txt](https://zacoders.github.io/DbLive/llms/running-tests.txt): Section 8.2. Open it when a test depends on transactions, sessions or other tests, to run tests in parallel or against a deployed database, and to write a C# test that connects to the test database
+- [test-frameworks.txt](https://zacoders.github.io/DbLive/llms/test-frameworks.txt): Sections 11.6, 13, 18.12. Open it to set up the test project: `[SqlFact]`, `[SqlDeployFact]` and the fixture in xUnit v3, the recipe for MSTest, other frameworks, running one test, moving from xUnit v2
+- [deployment.txt](https://zacoders.github.io/DbLive/llms/deployment.txt): Sections 10, 12, 18.8. Open it when a script needs `COMMIT`, runs without a transaction or runs out of time, and to roll back a release. How each kind of script runs, the exact order of `DeployAsync`, the deployment lock
+- [csharp-api.txt](https://zacoders.github.io/DbLive/llms/csharp-api.txt): Sections 11.1, 11.2, 11.3, 11.4, 11.5. Open it before you write C# that calls DbLive: `DbLiveBuilder`, connection strings, logging, `DeployParameters`, `IDbLiveTester`, the fixture builders, the properties of the exceptions
+- [database.txt](https://zacoders.github.io/DbLive/llms/database.txt): Sections 15, 16. Open it to see what is deployed (the `dblive` tables), to give the deployment login its permissions, and for what differs between SQL Server and PostgreSQL
+- [exceptions.txt](https://zacoders.github.io/DbLive/llms/exceptions.txt): Section 17.1. Open it when the build, a deployment or the start of a test run fails with an exception: each message with its cause and fix
+- [test-failures.txt](https://zacoders.github.io/DbLive/llms/test-failures.txt): Section 17.2. Open it when a SQL test fails: each message with its cause and fix
 
 ## Optional
 
-- [Source code](https://github.com/zacoders/DbLive/tree/main/src): the source of truth when docs and behavior disagree
-- [Release notes](https://github.com/zacoders/DbLive/releases): what changed in each version; read "Breaking changes" before upgrading to a new major version
-- [Versioning policy](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/versioning.md): SemVer, breaking changes only in a major version, what counts as public API
-- [ProjectId](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/features/project-id.md): bind a project to a database
+- [Documentation for people](https://zacoders.github.io/DbLive/): the same facts as a narrative, with tutorials
+- [Database as a Service](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/database-as-service.md): the idea behind DbLive and the ways to use it
+- [Zero-downtime deployment](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/deployment/zero-downtime.md): a step-by-step runbook
+- [Table split example](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/examples/table-split.md): expand/contract on a real table
+- [DemoMSSQL](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL): a SQL Server project with migrations, breaking scripts, code, tests, BeforeDeploy and AfterDeploy; its tests in [DemoMSSQL.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.Tests) (xUnit v3) and [DemoMSSQL.MSTest.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.MSTest.Tests)
+- [Demo.PostgreSQL.Chinook](https://github.com/zacoders/DbLive/tree/main/src/Demo/Demo.PostgreSQL.Chinook): a PostgreSQL project with timestamp versions
+- [Source code](https://github.com/zacoders/DbLive/tree/main/src), [release notes](https://github.com/zacoders/DbLive/releases) (read "Breaking changes" before a new major version), [versioning policy](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/versioning.md)

@@ -26,6 +26,6 @@ Each script file is sent as one multi-statement command. `Snapshot` isolation is
 For the SQL tests, `PostgreSqlFixtureBuilder` gives every test fixture (`DbLive.xunit.v3`) a new database on your server; `DbLive.Testcontainers.PostgreSQL` runs the server in Docker instead.
 
 - Documentation: https://zacoders.github.io/DbLive/
-- Complete reference for AI coding agents: https://zacoders.github.io/DbLive/llms-full.txt
+- Reference for AI coding agents: https://zacoders.github.io/DbLive/llms.txt
 - Release notes with the upgrade steps: https://github.com/zacoders/DbLive/releases (versioning policy: https://zacoders.github.io/DbLive/versioning/)
 - License: MIT, https://github.com/zacoders/DbLive/blob/main/LICENSE

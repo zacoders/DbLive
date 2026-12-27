@@ -24,19 +24,19 @@ Draft agreed in the chat of 2026-12-25:
 >
 > For SQL Server and PostgreSQL, one DbLive project per database.
 
-- "Every change" includes a migration that moves existing data since 0099-16 (2026-12-27): it is tested on rows prepared for it, and the block can say so. The limit that stays is in §19: only a migration with a test of its own runs on rows.
-- No list of cases where DbLive does not fit: the last line has the two that decide. The rest are limitations with a price, and belong to §19.
+- "Every change" includes a migration that moves existing data since 0099-16 (2026-12-27): it is tested on rows prepared for it, and the block can say so. The limit that stays is under "Known limitations": only a migration with a test of its own runs on rows.
+- No list of cases where DbLive does not fit: the last line has the two that decide. The rest are limitations with a price, and belong to "Known limitations".
 
 ## Plan
-- [ ] The block first in `README.md` (NuGet shows it as the page of the packages), `docs/index.md` and `docs/llms-full.txt` §1; a short form in `docs/llms.txt`. Merge it with the paragraph about the separate service, do not put it on top of it.
-- [ ] `docs/llms-full.txt` §19, the limitations that are missing there, one line each with a link to its section:
+- [ ] The block first in `README.md` (NuGet shows it as the page of the packages), `docs/index.md` and `docs/llms.txt`. Merge it with the paragraph about the separate service, do not put it on top of it.
+- [ ] `docs/llms.txt`, "Known limitations": the limitations that are missing there, one line each with a link to its section:
   - (there since 0099-16) a migration runs on rows only when it has a test of its own, and nothing tests a breaking script on rows;
   - no baseline command for an existing database (§18.2);
   - one DbLive project per database (§14);
   - no undo scripts (§18.8), and no plan of a deployment before it runs: its dry run is the deployment test (`rejected/0096-27-deployment-plan-dry-run.md`);
   - `DeployAsync` at the startup of an application that runs in several instances: all but one fail (§12.1);
   - no variables in scripts (none found by a search in `src`, 2026-12-25; check once more).
-- [ ] Check with a new agent that has only the published files (`README.md`, `llms.txt`, `llms-full.txt`), not the repository and not this task. Write the expected answers down before the run:
+- [ ] Check with a new agent that has only the published files (`README.md`, `llms.txt`, `llms/`), not the repository and not this task. Write the expected answers down before the run:
 
 | Project | Expected answer |
 |---|---|
@@ -49,11 +49,11 @@ Draft agreed in the chat of 2026-12-25:
 
 ## Docs to update
 - `README.md`, `docs/index.md`
-- `docs/llms.txt`, `docs/llms-full.txt` §1 and §19
+- `docs/llms.txt`
 
 ## Done when
-- [ ] The block is in the four files, and they say the same
-- [ ] §19 has the limitations above
+- [ ] The block is in the three files, and they say the same
+- [ ] "Known limitations" has the limitations above
 - [ ] The new agent gave the expected answers, or the text was corrected and the check repeated
 - [ ] `mkdocs build --strict` passes
 
@@ -66,4 +66,4 @@ Draft agreed in the chat of 2026-12-25:
 - 2026-12-27, maintainer: 1004 goes first. The block and the limitations then go into the files it leaves.
 
 ## See also
-- `1004-llms-full-core-and-reference.md`: splits `llms-full.txt` into a core and a reference
+- `done/1004-llms-full-core-and-reference.md`: splits `llms-full.txt` into a main part and files by topic

@@ -1,0 +1,343 @@
+# DbLive: writing SQL tests
+
+> One file of the DbLive reference for AI agents. Read https://zacoders.github.io/DbLive/llms.txt first: it has the hard rules ("rule 14") and says when to open which file.
+> Sections by file, https://zacoders.github.io/DbLive/llms/<file>: `code.txt` 6, 7, 18.6; `csharp-api.txt` 11.1, 11.2, 11.3, 11.4, 11.5; `database.txt` 15, 16; `deployment.txt` 10, 12, 18.8; `exceptions.txt` 17.1; `files-and-settings.txt` 4, 9; `migrations.txt` 5, 8.6, 18.3, 18.4, 18.5, 18.7, 18.9; `project.txt` 2, 3, 14, 18.1, 18.2, 18.10, 18.11; `running-tests.txt` 8.2; `test-failures.txt` 17.2; `test-frameworks.txt` 11.6, 13, 18.12; `writing-tests.txt` 8.1, 8.3, 8.4, 8.5.
+
+### 8.1 Discovery
+
+- `Tests/` and all of its subfolders: every `*.sql` except `setup.test.sql` is a test. Names do not matter.
+- `Code/` and all of its subfolders: only `*.test.sql`, except `setup.test.sql`. Convention: put `GetUser.test.sql` next to `GetUser.sql`, at least one test per code object that calls it (a view: select from it; a trigger: a statement that fires it). A deployment does not show that the code works (rule 23): SQL Server creates a procedure that reads a missing table without a message and one that calls a missing procedure with only a warning, and PostgreSQL creates a `plpgsql` function that reads a missing table or column (all verified; the body of a function in `language sql` is checked when it is created). Without a test the deployment and the deployment test (Section 13.3) pass, and the first call fails in production. Several tests of one object: `<object>.<case>.test.sql`, `AddOrder.rejects-zero.test.sql` next to `AddOrder.sql` and `AddOrder.test.sql`. A test under another name (`GetUser.tests.sql`, `test.GetUser.sql`) is an error (Section 4.1), but `get_user_test.sql` and `GetUserTests.sql` are code objects: they run as code, and the next rule finds them.
+- **A deployed script that is a SQL test stops the deployment.** A name does not always show a test (`get_blood_test.sql` can be a function), its result set does. A code file, a migration, a breaking script of either folder, a BeforeDeploy or an AfterDeploy script that returns a result set whose first column is `assert` or `expect` (case does not matter) fails: `The script is a SQL test: it returns a result set whose first column is 'assert'. DbLive does not deploy tests. Name the file '<name>.test.sql', or move it to the Tests folder, ...`, a `DbLiveSqlException` inside `MigrationDeploymentException`, `CodeDeploymentException` or `FolderDeploymentException`, which name the file. Its inner exception is the error that the script raised after that result set, if any: for a test with `expect`, the one it expects.
+  - The script runs to its end first. In a transaction of DbLive nothing of it stays. Without one (BeforeDeploy and AfterDeploy and the breaking scripts of the Code folder without `Deployment`, `None`, a SQL Server code file with In-Memory OLTP DDL) what it committed stays. A migration is not marked `applied`, and a code file is not retried.
+  - `[SqlFact]` and `[SqlDeployFact]` deploy the project to a test database first, so the first `dotnet test` finds such a file, before the release.
+  - Not found: a test that fails before its assert, for example without the rows of its `setup.test.sql` (the deployment fails with that error); a test without `assert` and `expect`; test data under a wrong name; a column `assert` that a called procedure or function names. DbLive looks at the result sets of a script (on SQL Server of a `GO` batch) only when its text has the word `assert` or `expect`.
+  - The word in a comment, in another column or in the body of a procedure that the script creates is fine. On SQL Server, when such a batch fails after a result set, the message has the first error only, without the errors after it.
+  - An `assert` in `setup.test.sql` is ignored, as its other result sets are.
+- `setup.test.sql` in a folder (in `Tests/` or `Code/`) runs before **each** test in that same folder, in the same transaction. It is not inherited by subfolders.
+- `Migrations/` and all of its subfolders: `<version>.<name>.test.sql` is a test of a migration. It does not run as the sections 8.2 to 8.5 say: Section 8.6.
+- A test is identified by its relative path, ignoring case (for example `Tests/Orders/select-order.test.sql`).
+
+### 8.3 Assertions: exact semantics
+
+The test script returns result sets. One of them is the **assert result set**: a result set whose first column is named `assert` (case-insensitive). Its first row holds the assertion type; an assert result set without rows fails the test. Every test needs one: it says what the test checks. A test whose assert column is misspelled (`asstert`), has no alias (`select 'rows'`) or is not the first one (`select count(*) as n, 'row-count=3' as assert`) has none and fails; the message names that column. A test of an error has an `expect` result set instead (below).
+
+```
+[actual result sets ...]   select ... assert ...   [expected result sets ...]
+```
+
+- Result sets before the assert result set are **actual**; result sets after it are **expected**.
+- Exactly one assert result set: a test with neither `assert` nor `expect` fails (below), and so does a test with a second assert.
+- Statements that return no result set (insert, update without `output`, `set`, `declare`) are ignored.
+- Custom checks: raise an error, and end the test with `select 'no-error' as assert;`. SQL Server: `throw 50000, 'message', 0;`. On PostgreSQL `raise` works only in PL/pgSQL, so wrap it in a `do` block: `do $$ begin if (select count(*) from users) = 0 then raise exception 'message'; end if; end $$;`. `no-error` checks nothing by itself. Not for an expected error: use `expect` (below).
+- A test without an assert or `expect` result set fails: `The test has no assert result set. Add one, for example: select 'rows' as assert; a test that checks with throw: select 'no-error' as assert; a test of an error, before the act: select 'error' as expect, 'a part of its text' as message.` So does an empty test file, and a script that ends before its assert (`return` on SQL Server). When a result set looks like a misplaced or misnamed assert, the message goes on with a hint: `A result set has a column 'assert', but it is column 2. It must be the first column of its result set.`, or, for a first column whose first value is an assert value, whatever its name: `A result set with the value 'rows' looks like an assert result set, but its first column is named 'text'. If it is the assert, name the column 'assert': select 'rows' as assert.` PostgreSQL names a column without an alias after its type, function or keyword (`'rows'::text` → `text`, `lower('ROWS')` → `lower`, `case`), and a bare literal `?column?`. The hint can be wrong: the act may return such a value itself, for example a status `empty`. A misspelled or misplaced `expect` gets the same hints.
+- Only `rows` and its variants (`rows-with-schema`, `rows-unordered`, `rows-with-schema-unordered`) take expected result sets. The other asserts compare no rows, so a result set after them fails the test: `The assert 'has-rows' compares no rows, but a result set comes after it. To compare rows use select 'rows' as assert, or remove the result set.` When no result set comes before the assert, it probably stands before the act: `No result set comes before the assert 'has-rows', but one comes after it. Put the assert after the act.`
+
+| Assert value | Passes when |
+|---|---|
+| `rows` | There are as many actual result sets as expected ones (at least one), and for each expected result set *i*: actual result set *i* has the same column count and the same column names (ordinal: case-sensitive, character by character, so a zero-width space counts; same order), the same number of rows, and for each row *j* equal values. |
+| `rows-with-schema` | Like `rows`, and the column SQL types are equal too (for example `nvarchar(255)`, `nvarchar(max)`, `decimal(10, 2)`, `datetime2(7)`, `time(3)` on SQL Server; `integer`, `bigint`, `numeric(12,2)`, `text`, `varchar(200)`, `timestamptz`, `timestamp(0)`, `time(3)` on PostgreSQL). Other types by their name alone: `json`, `vector` (without its dimension), `geography`, `hierarchyid` on SQL Server. On PostgreSQL `timestamp(6)` equals `timestamp` (also `timestamptz`, `time`, `timetz`, `interval`): 6 is the largest precision, and a type without one keeps microseconds too, as `datetime2` is `datetime2(7)` on SQL Server. The fields of an `interval` (`interval year`) are not compared. PostgreSQL drops the length and precision of the columns a function returns: `returns table (name varchar(50), at timestamp(0), total numeric(10,2))` gives `text`, `timestamp` and `numeric` (verified), so cast the expected values of a function without them: `cast('2026-01-01' as timestamp)`. A PostgreSQL domain is compared as its base type, with the length or precision of the domain, as the server sends it for a column and an expression alike: a column of `create domain ts0 as timestamp(0)` is `timestamp(0)` (also a domain over `ts0`), a domain over an enum is the enum (`public.mood`), an array of `ts0` is `timestamp without time zone[]` (verified). So the expected value may be `cast(... as ts0)` or `cast(... as timestamp(0))`. A SQL Server alias type is compared as its base type too. The column types are those of the transaction of the test: a column whose type the test changed (`alter table ... alter column ... type`) has the new type. |
+| `rows-unordered` | Like `rows`, but the rows of a result set may come in any order. They are compared as a multiset: each expected row must have an actual row of its own, so a row expected twice must come twice. The result sets are still compared by position. |
+| `rows-with-schema-unordered` | `rows-unordered`, and the column SQL types are equal too, as in `rows-with-schema`. |
+| `has-rows` | The first actual result set has at least one row. |
+| `row-count=N` | There is exactly one actual result set and it has exactly N rows. |
+| `empty` | Same as `row-count=0`. |
+| `single-row` | Same as `row-count=1`. |
+| `no-error` | The script ran without an error. Result sets before the assert are ignored. For a test that checks with an error of its own, and for a test that only runs its script (`select * from dbo.Orders;`). |
+
+Assert values are case-insensitive, and spaces around them and around `=` are ignored (`Row-Count = 3` works). An unknown value fails the test with a list of supported values; `row-count` without a number of digits (`row-count`, `row-count=abc`, also a sign: `row-count=-1`, `row-count=+3`) fails with `Please use row-count=[Number] to assert row count. Example: row-count=10.`
+
+**A test of an error: the `expect` result set.** A test that a procedure rejects bad input, or that a constraint holds, states the error **before the act** and has no assert, because nothing after the error runs:
+
+```sql
+-- Arrange
+insert into dbo.Customers (CustomerId) values (1);
+
+-- Expect
+select 'error' as expect, 'Id must be positive.' as message;
+
+-- Act: the last statement of the test
+exec dbo.AddOrder @CustomerId = 1, @Id = -1;
+```
+
+- The first column is named `expect` (case-insensitive), its only value is `error`. Then `message`, `code` or both, in one row. Every one given must match; `NULL` and white space count as not given.
+- `message`: a part of the text of the error, case-sensitive, character by character. On PostgreSQL the text is the message alone, without the SQLSTATE that Npgsql puts before it and without `DETAIL` and `HINT`. For a violated constraint or unique index give its name: `select 'error' as expect, 'CK_Users_Name' as message;`. Do not give the whole text of a constraint violation: on SQL Server the text of 547 has the name of the database, and a test database has a random one, so it never matches again. Text with non-ASCII characters on SQL Server: `N'...'`.
+- `message` is not a `LIKE` pattern: `%`, `_` and `[ ]` are ordinary characters, and `'%must be%'` matches only a text with these percent signs. It needs no `%` around it, because it is a part of the text. To skip a middle that changes from run to run (a generated ID), give `message` more than once: `select 'error' as expect, 'Customer 5 already has order' as message, 'in progress' as message;` matches `Customer 5 already has order 1234 in progress.` The text must contain every part, in any order.
+- `code`: the error number on SQL Server (`50001`, a number or a text), the SQLSTATE on PostgreSQL (`'23514'`). Alone it is too coarse for a constraint: a `CHECK` and a `FOREIGN KEY` violation are both 547 on SQL Server.
+- Neither of them (`select 'error' as expect;`): the test fails, because it would pass on any error, also on a typo in the name of the procedure. The message gives the error that the act raised and the line to paste: `To expect it, write:` / `select 'error' as expect, 'CK_Users_Name' as message;`. So an unknown text needs one run: write the bare line, run the test, check that it is the error you mean, and paste. The line has the part of the text that is the same in every database. When that is not the whole text, the message says so before the line (`The line below has only a part of the text: ...`): paste the line as it is, do not replace it with the whole text. When the error comes from the call itself (a wrong name, a wrong or missing parameter, a value of a wrong type), there is no line, and the message says to check the call.
+- It does not matter what the code does with the transaction after the error: a handler with `rollback`, `XACT_ABORT ON`, a failed conversion, a procedure that leaves its transaction open on the error (verified on SQL Server 2025). Only a `COMMIT` of the test's transaction before the error fails the test (8.2). Do not catch the error in the test.
+- An error before the `expect` result set fails the test: an error in the Arrange part does not pass for the expected one. On SQL Server also one after which the batch goes on (a constraint violation).
+- No error: `Expected an error, but the test ran without one.` Another error: `The test raised another error than the expected one:` with the expected and the actual message and code.
+- Result sets that the act returns before its error are ignored.
+- Only an error of a statement counts. A timeout, a broken connection and an error that ends the session (SQL Server severity 20 and higher, PostgreSQL `FATAL`) fail the test.
+- `expect` and `assert` in one test: `The test has both 'expect' and 'assert'. ...` This is found only when the act raises no error: an assert after an act that raised it never runs.
+- An unknown column (`'...' as mesage`), a second `expect` result set, one with several rows or without rows, and another value than `error` fail the test. A column of the act that is first in its result set and is named `expect` needs another alias.
+- `expect` in `setup.test.sql` does nothing: its result sets are ignored.
+
+Limits of `expect`:
+- One error per test, and nothing after it is checked.
+- SQL Server: when the act raises several errors (`raiserror`, then `throw`), only the first one is compared (verified).
+- PostgreSQL: a deferred constraint is checked at the commit, which a test never reaches. End the act with `set constraints all immediate;` (verified).
+
+Value comparison in `rows`, the same in `rows-with-schema`, `rows-unordered` and `rows-with-schema-unordered`: each value is written as JSON (`System.Text.Json`) and the texts are compared. A failed test prints these texts, whatever the culture of the machine: `null, 150.00, "test-user", "2026-01-01T00:00:00"` (a string in double quotes, `NULL` as `null`).
+- `int` 10 equals `bigint` 10. `decimal` 150.00 does **not** equal `int` 150 or `decimal` 150.0; the scale must match. Cast expected values: `cast(150 as decimal(10,2))`.
+- Strings are compared exactly (case- and whitespace-sensitive).
+- Dates: compare dates with dates of the same type; cast the expected value to the column's type: `cast('2026-01-01' as date)`. The text of a `date` differs by provider. On SQL Server SqlClient reads it as `DateTime`, so it serializes as `"2026-01-01T00:00:00"` and `'2026-01-01'` never equals it. On PostgreSQL Npgsql reads `date` as `DateOnly` and `time` as `TimeOnly`: a `date` serializes as `"2026-01-01"`, so it equals the string `'2026-01-01'` and never a `timestamp` at midnight (`"2026-01-01T00:00:00"`) (verified). A `time` is `"10:00:00"` on both. On PostgreSQL a `timestamptz` value is read as UTC (`...Z`), so it equals only a `timestamptz`: `cast('2026-01-01 00:00:00+00' as timestamptz)`.
+- `NULL` equals `NULL` and nothing else.
+- An array is compared as the JSON array of its elements, with `null` for a NULL element: `array_agg` of a nullable column is `[10,null,30]` and equals `array[10, null, 30]`, not `array[10, 30]` or `array[null, 10, 30]`. On PostgreSQL Npgsql alone cannot read an array of numbers, dates, ranges, `uuid` or points with a NULL element ("Cannot read a non-nullable collection of elements because the returned array contains nulls"); DbLive reads it, and its elements have the same text as in an array without NULL (verified with Npgsql 10.0.1). Not a multidimensional array: one with a NULL element cannot be read, one without it cannot be compared (`Cannot compare ...`). `Array Nullability Mode` in the connection string changes no text, but with `PerInstance` Npgsql 10.0.1 cannot read an array of `timestamp`, `timestamptz`, `tsrange` or `tstzrange` at all, also without NULL: the test fails with `A CLR type 'System.Object' was passed but the resolved PgTypeInfo does not have an equal Type: System.Array.`, which names no column (verified). Npgsql 10.0.2 and later read them (verified with 10.0.2, 10.0.3, 10.0.4 and 11.0.0). Remove the setting from the connection string of the tests, reference a later Npgsql, or select the value as text.
+- Values whose JSON would not show the value are compared by their .NET text (`ToString()`): PostgreSQL `macaddr` and `macaddr8` (`"08002B010203"`), `inet` with its netmask (`"192.168.0.1/24"`; `"192.168.0.1"` for a single host, `/32` or `/128`), `pg_lsn` (`"16/B374D848"`), `tsquery` (`"'a' & 'b'"`), `tsvector` with its positions and weights (`"'a':1A,2 'b':3"`) and `path`, open or closed (`"[(0,0),(1,1)]"`, `"((0,0),(1,1))"`), these three also in a one-dimensional array; SQL Server `geography`, `geometry` and `hierarchyid` read with `Microsoft.SqlServer.Types` (the text of `.ToString()` in T-SQL: `"/1/"`, `"POINT (2 1)"`, which has no SRID). As `rows` compares no types, such a value also equals a string with that text. The text of a `tsquery` and a `path` is the one of Npgsql and can differ from `::text` in PostgreSQL: a `tsquery` with nested operators has its parentheses in other places (`"'a' <-> 'b' & 'c'"` for `'a' <-> ( 'b' & 'c' )`), and a `path` point writes `1E+20` for `1e+20`.
+- A value that `rows` can write neither as JSON nor as text fails the test: `Cannot compare the actual value of the column 'v' in row 1, of the type <type>: <reason>`, then `Select the value as text in the test.`
+- A value that Npgsql or SqlClient cannot read fails the test, with any assert, also with `no-error`: DbLive reads every value of every result set. The error names the value, then gives the error of the provider: `Cannot read the value of the column 'p' in row 1 of result set 1, of the type public.pair: Reading as 'System.Object' is not supported for fields having DataTypeName 'public.pair'`, then `Select the value as text in the test.` The result sets are counted in the order the script returns them, from 1, the assert result set included. PostgreSQL values that Npgsql cannot read (verified with Npgsql 10.0.1; with 11.0.0 the same except the `reg*` types): a composite type (a column, a function that returns one called as `select f()`, an array of it, one inside `row(...)`); the row of a table (`select u from users u`, of the type `-.-`: Npgsql does not load the row types of tables); a value of a type that the test or its `setup.test.sql` creates: an enum, a range type, a composite type, an array of one, a domain over one (of the type `-.-`: Npgsql knows the types of the database from before the test, and the transaction of the test is not committed; a domain over a built-in type is read, the server sends its base type; create the type in a migration, Section 11.1); `regclass`, `regproc`, `regprocedure`, `regoper`, `regoperator`, `regnamespace`, `regrole`, `regdictionary`, `regcollation`, `pg_snapshot`, `txid_snapshot` and their arrays; a `numeric` `NaN`, infinity or one beyond `decimal` (`1e40`); an `interval` with months or years; a `date` before the year 1 or after 9999, a `timestamp` after 9999; an array of `tid` or `pg_lsn` (a single value is read); a multidimensional array with a NULL element (`array[[1, null], [3, 4]]`); an array with a NULL element of a range type created in the database (`create type floatrange as range (subtype = float8)`). Select such a value as text: `p::text` (the text of PostgreSQL, `"(1,x)"`), `'pg_class'::regclass::text`. A composite value also as its fields, `(p).*` or `select * from f()`, or as an anonymous record of them, `row((p).*)`: `rows` compares a record as the array of its fields (`[1,"x"]`), and `rows-with-schema` names it `record`, without the types of its fields. An `aclitem` fails in the server already, with `42883: no binary output function available for type aclitem`: select it as text too. `regtype` and `regconfig`, with Npgsql 11 all the `reg*` types and their arrays, are read as their OID, a number: `pg_typeof(x)` equals `'integer'::regtype` and not the text `'integer'`, and a failed test prints `23`; select them as text to compare their names. `'infinity'` is read as the largest value of .NET: `'infinity'::date` equals `'9999-12-31'::date`.
+- `NaN`, `Infinity` and `-Infinity` (PostgreSQL `real` and `double precision`, also inside arrays) each equal themselves. They serialize as the strings `"NaN"`, `"Infinity"`, `"-Infinity"`, so in `rows` a `float8` `NaN` also equals the text `'NaN'`; `rows-with-schema` tells them apart. A `numeric` `NaN` or infinity cannot be read (above): the error ends with `Numeric NaN not supported by System.Decimal` or `Numeric value does not fit in a System.Decimal`; cast the value to `float8` or `text` in the test.
+- A PostgreSQL `interval` with months or years cannot be read either (above): Npgsql reads `interval` as `TimeSpan`, and the error ends with `Cannot read interval values with non-zero months as TimeSpan, since that type doesn't support months. ...` (verified). Cast the value to `text` in the test, or select `extract(epoch from ...)`. An `interval` of days and less is read as a `TimeSpan` and compared by it: `interval '1 day 02:00'` equals `interval '26 hours'`.
+- SQL Server values that SqlClient cannot read (the same error, verified with Microsoft.Data.SqlClient 6.1.8): `geography`, `geometry` and `hierarchyid` without the `Microsoft.SqlServer.Types` package in the test project (`... of the type geography: Could not load file or assembly 'Microsoft.SqlServer.Types, Version=10.0.0.0, ...'`), and a CLR type of the user without its assembly; a `decimal` that does not fit the .NET `decimal`, also in a `sql_variant` (`... of the type decimal(38, 0): Conversion overflows.`): more than 28 or 29 significant digits (the largest is `79228162514264337593543950335`), or more than 28 digits after the point. Trailing zeros of the fraction do not count: SqlClient reads a scale above 28 as 28, so `cast(0.5 as decimal(38, 38))` is read and written as `0.5000000000000000000000000000`, and equals `cast(0.5 as decimal(38, 28))`. Select such a value as text: `.ToString()` of a CLR value (`"POINT (2 1)"`, `"/"`), `cast(v as varchar(40))` of a `decimal`. Or add the `Microsoft.SqlServer.Types` package to the test project: `geography`, `geometry` and `hierarchyid` are then read, and compared by the same text (above).
+- Column names must match exactly. SQL Server gives unnamed expressions an empty name, so `select dbo.F(1)` against `select cast('x' as nvarchar(10))` compares fine. PostgreSQL names them (`?column?`, or the function name), so alias both sides explicitly.
+- Row order matters in `rows` and `rows-with-schema`. When the tested code promises an order (its last `select` has `order by`), use them: they check it. When it does not, the server may return the rows in any order, and the order can change with an index or a plan (verified on SQL Server 2025: a new index reversed the rows of a procedure without `order by`). Use `rows-unordered` then, or add `order by` to the act (`select * from get_orders() order by order_id` on PostgreSQL). A SQL Server procedure takes no `order by`; do not capture its output with `insert into #t exec ...` to sort it: the names and types of its columns are lost, and it fails when the procedure itself uses `insert ... exec` (Msg 8164), returns result sets with other columns (Msg 213) or runs `rollback` (Msg 3915) (verified).
+- When `rows` or `rows-with-schema` fails and the rows are the same in another order, the message shows the first row that differs and ends with `The rows are the same, in another order. If the tested code does not promise an order, use the assert 'rows-unordered'.` (`'rows-with-schema-unordered'` for `rows-with-schema`). When the code does promise the order, it is a bug in the code: keep `rows`.
+- Counts are checked before values: the number of result sets, then per result set the columns, then the number of rows, then the values. No result set after the assert result set: `No expected result set after the 'assert' result set.`
+- Every result set returned before the assert result set is actual, including output from the Arrange part (`update ... output`, a `select` used for debugging). Remove such output, or move data setup into `setup.test.sql`, whose result sets are ignored. On PostgreSQL that includes a function called with `select` in the Arrange part, also a `void` one: `select add_user('x');` returns one row with a column `add_user` and `NULL`. Then `rows` fails with `Expected 1 result set(s), but 2 received.`, and `row-count=N`, `empty` and `single-row` with `Only one result set is expected, but multiple received.`; `has-rows` checks that row and passes whatever the act returns (verified). Call such a function with `perform` in a `do` block, which returns no result set: `do $$ begin perform add_user('x'); end $$;`, or in `setup.test.sql`.
+
+**The message of a failed test** has what one run can tell; read it whole before you change anything and run again. It states what came and what differs, not which side is wrong: do not copy the actual rows into the expected ones without checking that the code is right. Every list shows its first 10 rows (or result sets), then `... and N more`.
+
+`rows` and `rows-with-schema`, other values: one line per row that differs, with each column that differs. The SQL types stand next to the values only when they explain the difference (`int` against `decimal`); a column without a name, or with a name that occurs twice, has its number (`column 2`, `Id (column 4)`):
+
+```
+Data for one or more rows does not match: 2 of 3 rows.
+[Row 2] Status: expected "Paid", actual "Cancelled"
+[Row 3] Amount: expected 150 (int), actual 150.00 (decimal(10, 2)); Note: expected null, actual "x"
+```
+
+`rows` and `rows-with-schema`, when fewer rows have no equal row on the other side than differ by position: one missing or extra row has shifted the others, and the rows without a pair are listed. The first line has both numbers: 4 rows are not at their place, and 1 is not there at all.
+
+```
+Data for one or more rows does not match: 4 of 4 rows by position, 1 in any order.
+Columns: Code: varchar(10)
+Expected rows not found: 1
+[Row 1]> "A"
+Actual rows not expected: 1
+[Row 4]> "E"
+```
+
+`rows-unordered` and `rows-with-schema-unordered`, other values: `Data for one or more rows does not match, in any order:`, then the same lists.
+
+`rows` and its variants, another number of rows: the same lists; one without rows is left out. The columns are the expected ones.
+
+```
+Expected 2 row(s), but 3 received.
+Columns: CustomerId: int,Status: nvarchar(20)
+Expected rows not found: 1
+[Row 2]> 2, "Paid"
+Actual rows not expected: 2
+[Row 2]> 2, "Cancelled"
+[Row 3]> 3, "New"
+```
+
+With `rows` and `rows-with-schema`, when the rows outside these lists are not in the expected order either, both messages with the lists (another number of rows, `... by position, ... in any order`) end with `The other rows are the same, in another order. If the tested code does not promise an order, use the assert 'rows-unordered'.` Without that line their order is right, as far as it can be told: rows that one side has more often than the other are not checked, because any of the equal rows can be the missing one (expected `A, B, A`, received `B, A`).
+
+`rows` and its variants, other columns: the values are not compared, the actual rows are shown (`Actual rows: none` when there are none).
+
+```
+Columns does not match:
+Expected columns: CustomerId: int, Status: nvarchar(20)
+Actual columns:   CustomerId: int, State: nvarchar(20)
+Actual rows:
+[Row 1]> 1, "New"
+```
+
+`row-count=N`, `empty` and `single-row`, another number of rows: the actual rows.
+
+```
+Expected 0 row(s), but 2 received.
+Columns: CustomerId: int,Status: nvarchar(20)
+Actual rows:
+[Row 1]> 1, "New"
+[Row 2]> 2, "Paid"
+```
+
+Another number of result sets: each one that came, with its columns. With `row-count=N`, `empty` and `single-row` the first line is `Only one result set is expected, but multiple received.`
+
+```
+Expected 1 result set(s), but 2 received.
+Actual result sets:
+[Result set 1] 1 row(s), columns: OrderId: int
+[Result set 2] 3 row(s), columns: CustomerId: int,Status: nvarchar(20)
+```
+
+Several expected result sets: every one that fails, each under its line `Result set N:`.
+
+Long values, whose printed text has more than 200 characters:
+- In a line by column, the place of the first difference and the 40 characters on each side of it. The position and the length are those of the text itself, as `substring` counts them, without the quotes and escapes of JSON; of a value that is not a string (an array, `varbinary`), those of the printed text. A long value against `NULL` is cut as in the next point.
+  ```
+  [Row 1] Body: differs from character 1532
+    expected (3000 characters): ...", please pay on time. The amount is 150 EUR, to be paid within 14 days of the in"...
+    actual (3000 characters):   ...", please pay on time. The amount is 150 USD, to be paid within 14 days of the in"...
+  ```
+- Under `Actual rows:`, the first 200 characters and the length: `"..."... (3000 characters)`.
+- Under `Expected rows not found` and `Actual rows not expected`, whole.
+
+A value that can be written neither as JSON nor as text: with `rows` and its variants `Cannot compare the ...` (above) stands in place of the lists, after the line about the number of rows if that is wrong too; under `Actual rows:` the value is `<cannot be printed: <type>>`.
+
+### 8.4 Examples
+
+SQL Server, exact values:
+
+```sql
+-- Arrange
+set identity_insert dbo.Users on;
+insert into dbo.Users (UserId, Name) values (10, 'TestUser10');
+
+-- Act
+exec dbo.GetUser_v2 @UserId = 10;
+
+-- Assert
+select assert = 'rows';
+select 10 as UserId, 'TestUser10' as Name;
+```
+
+SQL Server, a procedure that promises no order of its rows:
+
+```sql
+exec dbo.GetOrdersByStatus @Status = 'Pending';
+
+select assert = 'rows-unordered';
+select OrderId, CustomerId from (values (3, 103), (1, 101)) as t (OrderId, CustomerId);
+```
+
+SQL Server, row count and types:
+
+```sql
+exec dbo.GetUser_v2 @UserId = -999;
+select assert = 'row-count=0';
+```
+
+```sql
+select dbo.GetFullName('first', 'last');
+select assert = 'rows-with-schema';
+select cast('first last' as nvarchar(255));
+```
+
+SQL Server, custom check:
+
+```sql
+declare @cnt int = (select count(*) from dbo.Users where Name = 'Admin');
+if @cnt != 1 throw 50000, 'Expected one admin user.', 0;
+
+select assert = 'no-error';
+```
+
+A violated constraint (SQL Server and PostgreSQL alike; Section 8.3, `expect`):
+
+```sql
+insert into users (email, name) values ('a@example.com', 'A');
+
+select 'error' as expect, 'uq_users_email' as message;
+
+insert into users (email, name) values ('a@example.com', 'B');
+```
+
+SQL Server, several result sets in one test: what the procedure returns and what it wrote to the tables. `rows` and its variants compare as many result sets as you expect, by position:
+
+```sql
+exec dbo.CreateOrder @CustomerId = 7;
+select CustomerId, Status from dbo.Orders;
+select Event from dbo.OrderLog;
+
+select assert = 'rows';
+
+select 7 as CustomerId, 'New' as Status;   -- what the procedure returned
+select 7 as CustomerId, 'New' as Status;   -- dbo.Orders
+select 'Created' as Event;                 -- dbo.OrderLog
+```
+
+To expect no rows in one of them, select its columns with a condition that is never true: `select 0 as CustomerId where 1 = 0;` (both engines). The assertion is the same for all result sets of a test: `rows-unordered` for one and `rows` for another take two tests, with the arrange in a shared `setup.test.sql`.
+
+Folder setup shared by several tests (`Tests/Orders/setup.test.sql` inserts three orders):
+
+```sql
+-- Tests/Orders/select-orders.test.sql
+select OrderId from dbo.Orders;
+select assert = 'row-count=3';
+```
+
+(`select count(*) ...` returns one row, so pairing it with `row-count=3` would fail. Count rows, not counts.)
+
+PostgreSQL:
+
+```sql
+select * from get_album_summary(1);
+
+select 'rows-with-schema' as assert;
+
+select 1 as album_id
+     , 'For Those About To Rock We Salute You' as album_title
+     , 'AC/DC' as artist_name
+     , cast(10 as bigint) as tracks_count
+     , cast(10 as bigint) as sold_quantity
+     , cast(9.90 as numeric) as total_amount
+```
+
+```sql
+select * from genre;
+select 'has-rows' as assert;
+```
+
+### 8.5 Replacing dependencies (fakes, mocks, spies)
+
+To test an object without the tables and procedures it depends on, replace them in `setup.test.sql`: DDL runs in the transaction of the test, and the rollback restores the original objects. Put the tests that need the replacements in a folder of their own: the setup applies to every test of its folder. The examples and the error messages below are verified on SQL Server 2022 and PostgreSQL 18.
+
+`PlaceOrder` inserts into `Orders` (foreign key to `Customers`) and calls `SendEmail`. SQL Server:
+
+```sql
+-- Tests/PlaceOrder/setup.test.sql
+alter table dbo.Orders nocheck constraint all;
+
+create table dbo.EmailLog (Recipient nvarchar(200));
+go
+
+create or alter procedure dbo.SendEmail
+    @To nvarchar(200)
+as
+    insert into dbo.EmailLog (Recipient) values (@To);
+```
+
+```sql
+-- Tests/PlaceOrder/sends-email.test.sql
+exec dbo.PlaceOrder @CustomerId = 1;
+
+select Recipient from dbo.EmailLog;
+select 'rows' as assert;
+select 'customer1@example.com' as Recipient;
+```
+
+PostgreSQL:
+
+```sql
+-- Tests/PlaceOrder/setup.test.sql
+set local session_replication_role = replica;
+
+create table email_log (recipient text);
+
+create or replace procedure send_email(recipient text)
+language sql
+as $$
+    insert into email_log (recipient) values (recipient);
+$$;
+```
+
+```sql
+-- Tests/PlaceOrder/sends-email.test.sql
+call place_order(1);
+
+select recipient from email_log;
+select 'rows' as assert;
+select 'customer1@example.com' as recipient;
+```
+
+SQL Server:
+- `nocheck constraint all` switches off the foreign keys and check constraints of that table only. `NOT NULL`, primary keys and unique constraints stay: give those columns a value.
+- Without a setup file, in the test itself: `exec('create or alter procedure ...')`, because a test file is one batch. A function is replaced the same way with `create or alter function`.
+- A function used by a `WITH SCHEMABINDING` object cannot be replaced: `Cannot ALTER 'dbo.Tax' because it is being referenced by object 'vTax'.`
+- No other test sees the replaced objects: tests run one at a time by default, and with `NumberOfThreadsForTestsRun` above 1 a test that replaces objects still runs alone (Section 8.2). No lock is needed. Isolation levels would not do it: while a transaction that replaced a procedure and called it is open, SQL Server runs the replacement in the other sessions too, also in a `Serializable` transaction, when their batch begins with the `exec` (verified on SQL Server 2022 and 2025).
+
+PostgreSQL:
+- `session_replication_role = replica` switches off the foreign keys and the ordinary triggers of all tables until the end of the transaction. Check constraints and `NOT NULL` stay. It needs a superuser (the user of the test container is one). Without one: `alter table orders drop constraint orders_customer_id_fkey;` in the setup, which locks both tables until the rollback.
+- Repeat the argument types exactly: with other types `create or replace` creates an overload, and the code under test may still call the original. Another parameter name fails with `42P13: cannot change name of input parameter "recipient"`, another return type with `42P13: cannot change return type of existing function`.

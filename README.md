@@ -12,7 +12,7 @@ DbLive is built around one idea: the database is a **separate service** with its
 
 > **The idea:** [Database as a Service](docs/database-as-service.md) explains the model, zero-downtime releases and the ways to use DbLive.
 >
-> **Using an AI coding assistant?** Give it [llms-full.txt](https://zacoders.github.io/DbLive/llms-full.txt): the complete reference in one file, written for agents (index: [llms.txt](https://zacoders.github.io/DbLive/llms.txt)).
+> **Using an AI coding assistant?** Give it [llms.txt](https://zacoders.github.io/DbLive/llms.txt), the reference written for agents: the hard rules on one page, and a list of files with the details, one topic each.
 
 ---
 

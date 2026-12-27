@@ -12,9 +12,9 @@ What it touches:
 - CI: `dotnet-version: 10.0.x` in `.github/workflows/cicd.yml` and `release-notes.yml`. Building `net11.0` needs the .NET 11 SDK; the maintainer's machine has SDK 11.0.101 (2026-12-25), and the solution builds with it without warnings.
 - The test projects (`DbLive.Tests`, `DbLive.MSSQL.Tests`, `DbLive.PostgreSQL.Tests`, `DbLive.xunit.v3.Tests`, `DbLive.Tests.Common`) and the demos target one framework, `net10.0`.
 - `src/Directory.Packages.props`: `Microsoft.Extensions.*`, `System.IO.Hashing` are on 10.0.x.
-- Docs: `docs/llms-full.txt` Section 2 ("Target framework"), Section 3.3 (the file-based app of .NET 10 sets `PublishAot=true` by default, verified with the .NET 10.0.404 SDK; check the .NET 11 SDK).
+- Docs: `docs/llms/project.txt` Section 2 ("Target framework"), Section 3.3 (the file-based app of .NET 10 sets `PublishAot=true` by default, verified with the .NET 10.0.404 SDK; check the .NET 11 SDK).
 
-The template (`DbLive.Templates`, `MyDb`, `MyDb.Tests`) stays on `net10.0`, so `docs/llms-full.txt` Section 18.1 and `docs/gettingstarted.md` "With the template" do not change.
+The template (`DbLive.Templates`, `MyDb`, `MyDb.Tests`) stays on `net10.0`, so `docs/llms/project.txt` Section 18.1 and `docs/gettingstarted.md` "With the template" do not change.
 
 ## First step: tests on .NET 11 in CI
 Proposed on 2026-12-25, not decided. No `net11.0` target: CI runs the `net10.0` build of the tests on the .NET 11 runtime too. A difference between runtimes is found without a second build of the packages, and an application on .NET 11 takes the `net10.0` build anyway.
