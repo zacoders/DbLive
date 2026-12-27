@@ -2,8 +2,17 @@
 type: docs
 priority: medium
 created: 2026-12-27
+closed: 2026-12-27
 ---
 # The recipe for renaming a column leaves out what a real column needs
+
+## Release note
+**Docs: renaming or moving a column without downtime.** The page "Zero-Downtime Deployment" left out two things. Check them if a release of yours follows it:
+
+- When the copy of the rows is a version of its own, drop the sync triggers and the old column in the breaking script of that version (`008.breaking.sql`), not in the one of the version that adds the triggers. Otherwise a breaking deployment between the two drops the column before its rows are copied.
+- SQL Server: a statement with `OUTPUT` and without `INTO` fails on a table with a trigger (Msg 334), so the migration that adds a sync trigger can break the running application. EF Core 7 and later writes such statements unless its model has `HasTrigger`. Change the application in a release before the trigger.
+
+The reference for AI agents has a whole example for a renamed column on SQL Server and on PostgreSQL, with the sync trigger, the copy in batches, the migration tests and the breaking script: https://zacoders.github.io/DbLive/llms/rename-column.txt
 
 ## Problem
 Found while working on 1004.
@@ -49,3 +58,10 @@ Not a problem: the agent dropped the check constraint of the old column around `
 - 2026-12-27: the tests of the example fail when the copy stops after the first batch, when any of the three branches of the trigger is missing, and with `002.breaking.sql`. With the trigger on in the setup they pass without any copy, as on SQL Server (verified).
 - 2026-12-27: the trigger for PostgreSQL compares values, so with `citext` or a nondeterministic collation a change of case only is lost. The cast to `text` and `collate "C"` see it (verified with `select`, not in the trigger).
 - 2026-12-27: the trigger of `docs/deployment/zero-downtime.md` loses what the new application writes: 1007.
+
+## Result
+Docs only, no change in DbLive.
+- Section 18.5 is a file of its own, `docs/llms/rename-column.txt`, and `docs/llms.txt` says when to open it. The steps are corrected: the copy of the rows in a version of its own, and the breaking script in the version of the copy. New are an example for SQL Server and one for PostgreSQL, each with the trigger in both directions, the copy in batches, two migration tests and the breaking script, and a list of what to keep when the example is changed.
+- `docs/deployment/zero-downtime.md`: a warning about `OUTPUT` without `INTO`, and the drop in `008.breaking.sql` instead of the breaking script of 007.
+- Verified with DbLive on SQL Server 2017 and 2025 and on PostgreSQL 13 and 19: the migration tests, the deployment test, and a release while applications write: the old one on SQL Server, the old and the new one on PostgreSQL. Details in Notes.
+- Found on the way: 1007 (the trigger of `zero-downtime.md` loses what the new application writes).

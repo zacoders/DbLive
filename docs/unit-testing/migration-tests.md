@@ -84,9 +84,14 @@ A deployment never runs these tests. `RunAllTestsAsync` and the [deployment test
 - **The tables that a foreign key points to need their rows too.** Insert them in the setup, or switch the key off there (`alter table dbo.Orders nocheck constraint all` on SQL Server).
 - **Edit or delete the tests at any time**, also after the migration was applied: they have no checksum, and DbLive writes nothing about them to the database. Once every production database has the migration, the test can be deleted.
 
-## Test the sync trigger
+## Test the sync triggers
 
-An [expand/contract](../deployment/zero-downtime.md) migration has a trigger that copies what the previous application still writes to the old column. A migration test is the place to check it: the test writes the old column and reads the new table. A SQL test in `Tests` cannot, because it also runs after the breaking phase, where the old column is gone. See [007.old-app-writes-are-synced.test.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.old-app-writes-are-synced.test.sql) of DemoMSSQL.
+An [expand/contract](../deployment/zero-downtime.md) migration has triggers that keep the old column and the new table equal while the previous and the new application run. A migration test is the place to check them. A SQL test in `Tests` cannot, because it also runs after the breaking phase, where the old column is gone. Write a test for each direction, as DemoMSSQL does:
+
+- The previous application writes the old column, the test reads the new table: [007.old-app-writes-are-synced.test.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.old-app-writes-are-synced.test.sql).
+- The new application writes the new table, the test reads the old column: [007.new-app-writes-are-synced.test.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.new-app-writes-are-synced.test.sql). Without this direction the previous application does not see the new phones, also after a rollback.
+
+On SQL Server a trigger runs with the permissions of the application, and a test with those of the owner of the database. When the application may only execute procedures, write as such a user in one more test: [007.execute-permission-is-enough.test.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.execute-permission-is-enough.test.sql).
 
 ## When a test fails
 

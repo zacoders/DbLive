@@ -10,4 +10,5 @@ select PersonId, PhoneNumber, cast(IsPrimary as bit) as IsPrimary
 from ( values
 	  ( 1001, '+1-202-555-0101', 1 )
 	, ( 1003, '+1-202-555-0101', 1 )
+	, ( 1004, '+1-202-555-0104', 1 )
 ) v ( PersonId, PhoneNumber, IsPrimary );

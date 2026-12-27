@@ -172,6 +172,50 @@ What to keep when you change the example:
 - **`check ( FullName is not null )` instead of `alter column ... not null`.** Both read the whole table under a lock, but the check is much faster: 0.3 s against 5.4 s on 2 million rows. The column stays nullable in the metadata. On a small table use `alter column`.
 - **Check constraints, indexes and foreign keys** of the old column: create them on the new column too, indexes in a version of their own (Section 18.7), and drop the old ones in the breaking script before the column.
 
+**A column that moves to another table, SQL Server** (verified on SQL Server 2017 and 2025): `dbo.Person.PhoneNumber` becomes a row of `dbo.PersonPhones`. The versions, the tests and the breaking script are as above, and the sync needs a trigger on each table:
+
+```sql
+create table dbo.PersonPhones
+(
+    PersonPhoneId int not null identity(1, 1) constraint PK_PersonPhones primary key,
+    PersonId int not null,
+    PhoneNumber varchar(32) not null,
+    IsPrimary bit not null
+);
+create unique index UX_PersonPhones_Primary on dbo.PersonPhones ( PersonId ) where IsPrimary = 1;
+go
+create trigger dbo.TMP_Person_To_PersonPhones on dbo.Person after insert, update
+as
+    set nocount on;
+    if trigger_nestlevel(@@procid) > 1 return; -- the two triggers fire each other
+    if not update(PhoneNumber) return;
+
+    with s as ( select PersonId, PhoneNumber from inserted where PhoneNumber is not null ),
+         t as ( select * from dbo.PersonPhones where IsPrimary = 1 and PersonId in ( select PersonId from inserted ) )
+    merge into t using s on s.PersonId = t.PersonId
+    when matched then update set PhoneNumber = s.PhoneNumber
+    when not matched then insert ( PersonId, PhoneNumber, IsPrimary ) values ( s.PersonId, s.PhoneNumber, 1 )
+    when not matched by source then delete; -- PhoneNumber is null now
+go
+create trigger dbo.TMP_PersonPhones_To_Person on dbo.PersonPhones after insert, update, delete
+as
+    set nocount on;
+    if trigger_nestlevel(@@procid) > 1 return;
+
+    update p
+    set PhoneNumber = pp.PhoneNumber -- null when no primary phone is left
+    from dbo.Person p
+        left join dbo.PersonPhones pp on pp.PersonId = p.PersonId and pp.IsPrimary = 1
+    where p.PersonId in ( select PersonId from inserted where IsPrimary = 1 union select PersonId from deleted where IsPrimary = 1 );
+```
+
+- **Both directions.** With the first trigger alone the old application does not see what the new one writes, neither side by side nor after a rollback.
+- **Each trigger stops its own second call, with `@@procid`.** Not `trigger_nestlevel(object_id('<the other trigger>'))`: `object_id` is null for a user that has only `execute` on the procedures, so every write fails with Msg 217. As the owner it works, and tests run as the owner: write one that does `execute as user`.
+- **The unique index**: one row of the new table for the old column. Without it the triggers write one value over the other. The new application switches the primary row in one `update`, or clears the old one first.
+- **The copy sets the old column**, `set PhoneNumber = PhoneNumber`: an `update` of another column copies nothing, without an error.
+- **`OUTPUT` without `INTO`** (Msg 334) now fails on the new table too: the new application needs `HasTrigger` in its model for `dbo.PersonPhones`.
+- **The breaking script drops both triggers** before the column. One that is left fails every write of the new table (Msg 207).
+
 **Example, PostgreSQL** (verified on PostgreSQL 13 and 19): `users.name` becomes `full_name`, in the same files as on SQL Server. The table before:
 
 ```sql

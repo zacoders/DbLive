@@ -13,13 +13,16 @@ A breaking script of a migration belongs to its version and is named `<version>.
 
 ```
 Migrations/
-  20260812090000.split-phones.sql       expand: new table, sync trigger
-  20260812090000.breaking.sql           contract: drop trigger and old column
+  20260812090000.split-phones.sql       expand: new table, sync triggers
+  20260812090000.breaking.sql           contract: drop triggers and old column
 ```
 
 ```sql
 -- 20260812090000.breaking.sql
 drop trigger if exists dbo.TMP_DataMigration_Person_To_PersonPhones;
+go
+
+drop trigger if exists dbo.TMP_DataMigration_PersonPhones_To_Person;
 go
 
 alter table dbo.Person drop column if exists PhoneNumber;

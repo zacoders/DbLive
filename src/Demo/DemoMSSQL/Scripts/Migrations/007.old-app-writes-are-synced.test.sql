@@ -1,5 +1,5 @@
 /*
-	The previous version of the application still runs after the migration and writes the old column: the sync trigger copies its changes
+	The previous version of the application still runs after the migration and writes the old column: the sync trigger of dbo.Person copies its changes
 	to the new table. A test in Tests/ or Code/ cannot check it: it also runs after 007.breaking.sql, which drops the column.
 */
 
@@ -24,4 +24,5 @@ from ( values
 	  ( 1001, '+1-202-555-0102', 0 )
 	, ( 1001, '+1-202-555-0111', 1 )
 	, ( 1002, '+1-202-555-0112', 1 )
+	, ( 1004, '+1-202-555-0104', 1 )
 ) v ( PersonId, PhoneNumber, IsPrimary );

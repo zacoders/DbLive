@@ -22,9 +22,9 @@ Follow these six steps for any change you want to ship without downtime.
 
 ### Step 1 - Write a backward-compatible migration
 
-Migrations may only **expand**. Add tables, columns (nullable or with a default), and indexes. When reshaping storage, add the new structure alongside the old, keep them in sync with a temporary trigger, and copy the existing rows. Do **not** drop or rename anything a running application still reads.
+Migrations may only **expand**. Add tables, columns (nullable or with a default), and indexes. When reshaping storage, add the new structure alongside the old, keep them in sync with temporary triggers, and copy the existing rows. Do **not** drop or rename anything a running application still reads.
 
-The example moves phone numbers from `dbo.Person.PhoneNumber` to a new table `dbo.PersonPhones`. The table and the trigger are migration 007 of DemoMSSQL ([007.migration.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql)); the index is added here for a large table.
+The example moves phone numbers from `dbo.Person.PhoneNumber` to a new table `dbo.PersonPhones`. The table and the triggers are migration 007 of DemoMSSQL ([007.migration.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql)); the index on `PersonId` is added here for a large table.
 
 ```sql
 -- Migrations/007.migration.sql
@@ -33,7 +33,7 @@ create table dbo.PersonPhones
 (
     PersonPhoneId int identity not null
   , PersonId int not null
-  , PhoneNumber varchar(32) null
+  , PhoneNumber varchar(32) not null
   , IsPrimary bit not null constraint DEF_PersonPhones_IsPrimary default 0
   , CreatedUtc datetime2(2) not null
   , ModifiedUtc datetime2(2) not null
@@ -41,16 +41,27 @@ create table dbo.PersonPhones
 )
 go
 
--- The sync trigger and the new application find the phones of a person by PersonId
+-- The new application finds the phones of a person by PersonId
 create index IX_PersonPhones_PersonId on dbo.PersonPhones ( PersonId )
 go
 
--- Temporary sync so old and new storage stay consistent during the transition
+-- One primary phone per person: dbo.Person.PhoneNumber has room for one.
+-- To switch it, update both rows in one statement, or clear the old one first.
+create unique index UX_PersonPhones_Primary on dbo.PersonPhones ( PersonId ) where IsPrimary = 1
+go
+
+-- Temporary: what the old application writes goes to the new table
 create trigger dbo.TMP_DataMigration_Person_To_PersonPhones
 on dbo.Person
 after insert, update
 as
     set nocount on;
+
+    -- the two triggers fire each other: stop at the second call
+    if trigger_nestlevel(@@procid) > 1 return;
+
+    -- an update of another column does not touch the phones
+    if not update(PhoneNumber) return;
 
     -- only the primary phone is synced: Person.PhoneNumber knows nothing about
     -- other phones, they are added by the new application and must not be touched.
@@ -80,10 +91,43 @@ as
         -- the phone number was removed from dbo.Person
         delete;
 go
+
+-- Temporary: what the new application writes goes back to the old column.
+-- The old application reads it, also after a rollback of the new one.
+create trigger dbo.TMP_DataMigration_PersonPhones_To_Person
+on dbo.PersonPhones
+after insert, update, delete
+as
+    set nocount on;
+
+    -- the two triggers fire each other: stop at the second call
+    if trigger_nestlevel(@@procid) > 1 return;
+
+    -- PhoneNumber gets null when the person has no primary phone any more
+    update p
+    set PhoneNumber = pp.PhoneNumber
+    from dbo.Person p
+        left join dbo.PersonPhones pp on pp.PersonId = p.PersonId and pp.IsPrimary = 1
+    where p.PersonId in
+    (
+        select PersonId from Inserted where IsPrimary = 1
+        union
+        select PersonId from Deleted where IsPrimary = 1
+    );
+go
 ```
+
+What to keep when you change the example:
+
+- **A trigger in each direction.** The old application does not see what the new one writes without the second trigger, neither while both run nor after a rollback of the new one.
+- **`update(PhoneNumber)`.** Without it every update of a person, of the name too, writes the phone again: more locks, and more deadlocks with the new application.
+- **`trigger_nestlevel(@@procid)`.** Do not look for the other trigger by its name: `object_id()` of a trigger is `null` for an application that may only execute procedures. The check is then skipped, and every write of a phone fails with Msg 217, but not when you test it as the owner of the database.
+- **The unique index.** With two primary phones of one person the triggers write one number over the other. The index makes the insert of the second one fail.
 
 !!! warning "SQL Server: `OUTPUT` without `INTO`"
     A statement with `OUTPUT` and without `INTO` fails on a table with an enabled trigger (Msg 334). So the migration that creates the sync trigger breaks a running application, or a procedure, that has such a statement for that table. Remove these statements in an earlier release. EF Core 7 and later writes them by default: declare the trigger in the model of that earlier release, `modelBuilder.Entity<Person>().ToTable(t => t.HasTrigger("TMP_DataMigration_Person_To_PersonPhones"))`.
+
+    The new table has a trigger too, until the breaking phase. So the same goes for the statements of the new application for `dbo.PersonPhones`, and its model declares `TMP_DataMigration_PersonPhones_To_Person`.
 
 Then copy the existing rows. One `update` of a large table, in the transaction of its migration, would lock the table until the whole copy is committed. So the copy is a migration of its own that runs without a transaction and updates the rows in small batches, each committed on its own:
 
@@ -114,9 +158,10 @@ begin
     if @ToPersonId is null break;
 
     -- A no-op update: it changes no data, but fires the sync trigger,
-    -- which copies the phones of the batch to dbo.PersonPhones
+    -- which copies the phones of the batch to dbo.PersonPhones.
+    -- It has to set PhoneNumber, the trigger ignores an update of other columns.
     update dbo.Person
-    set ModifiedUtc = ModifiedUtc
+    set PhoneNumber = PhoneNumber
     where PersonId > @PersonId
       and PersonId <= @ToPersonId;
 
@@ -127,7 +172,7 @@ go
 
 If the copy fails halfway, the next deployment runs it again from the first row: the no-op update is safe to repeat. DemoMSSQL has few rows and copies them with one `update` at the end of migration 007.
 
-The test database is new, so the copy runs on an empty table there and passes, whatever it leaves out. Test the copy and the trigger on prepared rows with [migration tests](../unit-testing/migration-tests.md), as DemoMSSQL does: after the breaking phase the new table has the only copy of the phones.
+The test database is new, so the copy runs on an empty table there and passes, whatever it leaves out. Test the copy and the triggers on prepared rows with [migration tests](../unit-testing/migration-tests.md), as DemoMSSQL does: after the breaking phase the new table has the only copy of the phones.
 
 An index on a large, live table is built the same way: in a migration of its own without a transaction - see [Transactions](#transactions) below.
 
@@ -195,7 +240,20 @@ await deployer.DeployAsync(DeployParameters.Breaking);
 drop proc if exists dbo.GetUsers_v1
 ```
 
-The old procedure version is dropped by a breaking script of the Code folder, next to its file; legacy columns and sync triggers by the breaking script of the migration that uses them last (`<version>.breaking.sql`). In the example it is the copy, so the script is `008.breaking.sql`. With `007.breaking.sql` the trigger and the column could be gone before the copy runs: see [With and without the earlier breaking scripts](breaking-changes.md#with-and-without-the-earlier-breaking-scripts). Code breaking scripts run on every breaking deployment, so write them with `if exists`. See [Dropping an old procedure version](breaking-changes.md#dropping-an-old-procedure-version).
+```sql
+-- Migrations/008.breaking.sql
+-- Both triggers: one that is left fails every write of a phone once the column is gone
+drop trigger if exists dbo.TMP_DataMigration_Person_To_PersonPhones
+go
+
+drop trigger if exists dbo.TMP_DataMigration_PersonPhones_To_Person
+go
+
+alter table dbo.Person drop column if exists PhoneNumber
+go
+```
+
+The old procedure version is dropped by a breaking script of the Code folder, next to its file; legacy columns and sync triggers by the breaking script of the migration that uses them last (`<version>.breaking.sql`). In the example it is the copy, so the script is `008.breaking.sql`. With `007.breaking.sql` the triggers and the column could be gone before the copy runs: see [With and without the earlier breaking scripts](breaking-changes.md#with-and-without-the-earlier-breaking-scripts). Code breaking scripts run on every breaking deployment, so write them with `if exists`. See [Dropping an old procedure version](breaking-changes.md#dropping-an-old-procedure-version).
 
 The breaking deployment fails with `CodeNotDeployedException` if the code of this build is not deployed yet (step 3 failed or was skipped), so a breaking stage started too early cannot drop `GetUsers_v1` under the running old application.
 
@@ -214,7 +272,7 @@ Moving phone numbers out of `Person` into a dedicated `PersonPhones` table is a 
 Before you deploy, confirm each of these - DbLive provides the rails, but backward-compatibility discipline is a team responsibility:
 
 - [ ] The migration only **expands** (no dropped or renamed columns/tables that a running app uses).
-- [ ] Reshaped storage has a **sync trigger** keeping old and new in step during the transition.
+- [ ] Reshaped storage has **sync triggers** in both directions, keeping old and new in step during the transition.
 - [ ] A migration that moves or changes rows has a [migration test](../unit-testing/migration-tests.md): in every other test it runs on empty tables.
 - [ ] Interface contract changes add a **new procedure version** rather than mutating the old one; implementation-only changes keep the name.
 - [ ] Procedures stay **thin** - data access and atomic DB operations, not application business logic.

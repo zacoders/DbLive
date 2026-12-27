@@ -2,8 +2,12 @@
 type: docs
 priority: medium
 created: 2026-12-27
+closed: 2026-12-27
 ---
 # Make the reference about SQL tests shorter
+
+## Release note
+None. The files of the reference for AI agents are new in this release (1004); this task only makes two of them shorter.
 
 ## Problem
 Found while working on 1004.
@@ -25,7 +29,7 @@ The shell tool of Claude Code cuts its output at about 30 000 characters: in the
 - `docs/llms/writing-tests.txt`, `docs/llms/running-tests.txt`, `docs/llms/test-failures.txt`, `docs/llms.txt`
 
 ## Done when
-- [ ] `writing-tests.txt` has less than 30 000 characters, and no fact is lost
+- [x] `writing-tests.txt` has less than 30 000 characters, and no fact is lost
 - [x] No file of the reference has more than 30 000 characters, and the check in CI has that limit
 - [x] `dotnet run .github/scripts/llms-docs.cs` passes
 
@@ -36,3 +40,10 @@ The shell tool of Claude Code cuts its output at about 30 000 characters: in the
 - 2026-12-27: the limit, verified: the shell tool of Claude Code replaced an output of 30 100 characters with its first 2 KB.
 - 2026-12-27: `deployment.txt`, 31 743 → 25 427 characters: Section 10 rewritten, 12.1 and 18.8 made shorter, the steps of Section 12 not changed. The list of the scripts without a transaction and the exceptions around `DbLiveSqlException` were there three or four times, and are there once now. Left out: how the check of an open block works on PostgreSQL (`pg_current_xact_id_if_assigned()`), the rest of the messages that 17.1 explains, `classid` and `objid` of the lock outside the query that uses them.
 - 2026-12-27: the longest file is now `code.txt`, 29 198 characters: the next change of Section 6 or 7 has to make it shorter first.
+
+## Result
+Docs and the check of their length, no change in DbLive.
+- `docs/llms/writing-tests.txt`: 37 168 → 27 749 characters, the everyday part of Section 8.3 before the rare cases.
+- `docs/llms/deployment.txt`: 31 743 → 25 427 characters.
+- The limit for a file of the reference is 30 000 characters instead of 39 000: `.github/scripts/llms-docs.cs`, `Development.md`, `docs/ai-agents.md`.
+- Some facts were left out on purpose; Notes list them. The maintainer accepted that as "no fact is lost" in Done when (2026-12-27).
