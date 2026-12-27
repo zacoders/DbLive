@@ -1847,4 +1847,4 @@ public class DeploymentTests
 - Code objects are never dropped automatically; drift made directly in the database is not detected.
 - A script that runs in a transaction can end it with `COMMIT` or `ROLLBACK`: no server lets DbLive forbid it. DbLive fails the script and rolls back what it ran after the end, but what its `COMMIT` committed stays (Section 10).
 - PostgreSQL: a function or procedure with the SQL-standard body `begin atomic ... end` cannot be deployed: Npgsql splits the script at the `;` inside it, and the script fails with `42601: syntax error at end of input` (Section 6). Write the body as `as $$ ... $$`, or as `return <expression>` for one expression.
-- Supported engines: SQL Server 2016 SP1 or later / Azure SQL and PostgreSQL 13 or later (Section 2). SQLite and MySQL are planned.
+- Supported engines: SQL Server 2016 SP1 or later / Azure SQL and PostgreSQL 13 or later (Section 2).

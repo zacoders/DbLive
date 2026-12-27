@@ -13,4 +13,4 @@
 | **Timestamp versions** | `EnforceTimestampVersion` requires `yyyyMMddHHmmss` versions, so team branches do not collide. | [Version numbers](../deployment/migrations.md#version-numbers) |
 | **Item settings** | Transaction level, isolation level and timeout per migration or breaking script, for example for online index builds. | [Item settings](../project/configuration.md#item-settings) |
 | **BeforeDeploy / AfterDeploy** | Idempotent scripts that run around every deployment. | [Project Structure](../project/structure.md#beforedeploy-and-afterdeploy) |
-| **Two engines** | SQL Server / Azure SQL (`DbLive.MSSQL`) and PostgreSQL (`DbLive.PostgreSQL`). SQLite and MySQL are planned. | [Project](../project/index.md) |
+| **Two engines** | SQL Server / Azure SQL (`DbLive.MSSQL`) and PostgreSQL (`DbLive.PostgreSQL`). | [Project](../project/index.md) |

@@ -6,10 +6,10 @@ Write everything in the repository in English.
 
 ## Tasks
 
-Work items (features, bugs, chores) are Markdown files in `tasks/`, one file per task, not GitHub Issues. Format, numbering and the template: [tasks/README.md](tasks/README.md). Read it before you create or close a task.
+Work items (features, bugs, chores) are Markdown files in `tasks/`, one file per task. GitHub Issues are only for reports of users: do not open one for our own work. Format, numbering and the template: [tasks/README.md](tasks/README.md). Read it before you create or close a task.
 
 - **Folders.** Open tasks are in `tasks/`, finished ones in `tasks/done/`, rejected tasks and ideas in `tasks/rejected/`: the folder is the status. An idea that is not decided yet goes to `tasks/ideas/`, without a number.
-- **Numbers.** A top-level task takes its GitHub issue number: `0096-documentation.md` for #96. Something found while working on a task gets its own file under that task's number, with the next free number across `tasks/`, `tasks/done/` and `tasks/rejected/`: two digits up to 99 (`0096-34-<slug>.md`), then `0096-100-<slug>.md`. Do not open a GitHub issue for it.
+- **Numbers.** A task takes the next free number, from `1000` on, across `tasks/`, `tasks/done/` and `tasks/rejected/`: `1000-<slug>.md`. So does a task found while working on another one; its `## Problem` starts with `Found while working on 1003.` Only a part split out of a task goes under its number: `1003-01-<slug>.md`. Write `1003`, not `#1003`, which GitHub links to an issue or a PR. Files numbered below `1000` follow an older scheme and keep their names.
 - **Before proposing.** Look in `tasks/rejected/` first. Do not propose again what was rejected unless something changed since, and then say what changed.
 - **Work.** Tick the checkboxes as you go. Findings, dead ends and decisions go to `## Notes`; mark facts confirmed by an experiment as verified. Write a decision of the maintainer with its date. Open questions are `- [ ] ...?` items, and the maintainer answers them.
 - **Same commit.** A task file changes in the same commit as the code it describes. A change in DbLive behavior updates `docs/llms-full.txt` (the reference for AI agents) and the matching page under `docs/` in that commit too; the task lists them under `## Docs to update`.

@@ -50,7 +50,8 @@ Real schemas as input: the agent ports a public schema into DbLive (WideWorldImp
 ## Open questions
 - [ ] How is the user agent kept away from the source: a separate repository with the packages and a copy of the docs, a sandbox without the DbLive repository, or only the published docs site?
 - [ ] Which packages: the latest release from NuGet (what users get), or the packages of the current build (finds bugs before the release)? Both, at different stages?
-- [ ] Where do findings wait for triage, and which number do their tasks take: an umbrella GitHub issue for simulated users, with the findings numbered under it (`NNNN-01-...`)?
+- [ ] Where do findings wait for triage?
+- [x] Which number do their tasks take? The next free one, like every task (`tasks/README.md`, 2026-12-27). No umbrella GitHub issue.
 - [ ] What runs it, and how often: Claude Code by hand, a scheduled cloud agent, or a workflow started by hand? What budget per run?
 - [ ] Several models and tools as different users (Claude Code, Copilot, Cursor, a small model)? A weaker model may find the docs that are ambiguous.
 - [ ] One generator for this idea and for the large project, or two?

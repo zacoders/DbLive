@@ -357,8 +357,6 @@ The settings of a production deployment (`ProjectId`, database creation, transac
 |--------|---------|--------|
 | Microsoft SQL Server / Azure SQL | `DbLive.MSSQL` | Supported: SQL Server 2016 SP1 or later, Azure SQL Database, Azure SQL Managed Instance |
 | PostgreSQL | `DbLive.PostgreSQL` | Supported: PostgreSQL 13 or later |
-| SQLite | — | Planned |
-| MySQL | — | Planned |
 
 ---
 

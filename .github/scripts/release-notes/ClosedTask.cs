@@ -6,14 +6,19 @@ using System.Text.RegularExpressions;
 /// </summary>
 record ClosedTask(string Path, string Type, bool Breaking, string? Note)
 {
-	/// <summary>The task number: 0096-13 from 0096-13-item-transaction-settings.md, 0096-100 from 0096-100-....md.</summary>
+	/// <summary>The task number: 1000 from 1000-tasks-without-github-issues.md, 0096-100 from 0096-100-....md.</summary>
 	public string Id => Regex.Match(System.IO.Path.GetFileName(Path), @"^\d{4}(-\d{2,})*").Value;
 
 	/// <summary>The number with each part padded, so an ordinal sort puts 0096-99 before 0096-100 (and not 0096-100 before 0096-11).</summary>
 	string SortKey => string.Join('-', Id.Split('-').Select(part => part.PadLeft(4, '0')));
 
-	/// <summary>The GitHub issue of the top-level task: #96 for 0096-13.</summary>
-	public string? Issue => Regex.Match(System.IO.Path.GetFileName(Path), @"^\d{4}") is { Success: true } m ? $"#{int.Parse(m.Value)}" : null;
+	/// <summary>
+	/// The Markdown link to the task file in the release: [0099-12](https://github.com/.../blob/3.0.0/tasks/done/0099-12-....md).
+	/// It names the tag of the release, so it stays right when the file changes later. The tag exists once the version is
+	/// released: in a preview the link does not open yet.
+	/// </summary>
+	public string Link(string version)
+		=> $"[{(Id.Length > 0 ? Id : System.IO.Path.GetFileNameWithoutExtension(Path))}]({Git.RepositoryUrl()}/blob/{version}/{Path})";
 
 	/// <summary>"None." means the users see no change; a reason may follow.</summary>
 	public bool IsNone => Note is not null && Note.StartsWith("None.", StringComparison.Ordinal);
