@@ -862,6 +862,9 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	// adds each result set to results when it is read. The reader is closed when it returns: the connection takes no other command while
 	// a reader is open.
+	// Every call of the reader takes the token, which limits the script to its time: SqlClient starts the command timeout again in every
+	// call, so for every result set and every row (verified with Microsoft.Data.SqlClient 6.1.8, 1003). The end of the transaction of the
+	// test does not stop the script either. The command timeout stays as a second limit, if the cancel does not end the command.
 	private static async Task QueryMultipleAsync(SqlConnection cnn, string sqlStatement, TimeSpan timeout, List<SqlResult> results)
 	{
 		// SqlCommand fails on an empty text, as in ExecuteBatchesAsync: a test of white space returns no result sets, as on PostgreSQL,
@@ -874,6 +877,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		// before the script, which can change it with USE.
 		string database = cnn.Database;
 		ScriptTimeout scriptTimeout = ScriptTimeout.Start(timeout);
+		using CancellationTokenSource cancellation = scriptTimeout.CreateCancellation();
 
 		using SqlCommand cmd = cnn.CreateCommand();
 		cmd.CommandTimeout = scriptTimeout.GetCommandTimeoutSeconds();
@@ -882,17 +886,22 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		try
 		{
 			// no CommandBehavior.KeyInfo: it turns on browse mode, and SQL Server adds the key columns of the base table as hidden columns.
-			using SqlDataReader reader = await cmd.ExecuteReaderAsync().ConfigureAwait(false);
+			using SqlDataReader reader = await cmd.ExecuteReaderAsync(cancellation.Token).ConfigureAwait(false);
 
 			do
 			{
-				SqlResult? sqlResult = await ReadResultAsync(reader, results.Count + 1).ConfigureAwait(false);
+				SqlResult? sqlResult = await ReadResultAsync(reader, results.Count + 1, cancellation.Token).ConfigureAwait(false);
 				if (sqlResult is not null)
 				{
 					results.Add(sqlResult);
 				}
 			}
-			while (await reader.NextResultAsync().ConfigureAwait(false));
+			while (await reader.NextResultAsync(cancellation.Token).ConfigureAwait(false));
+		}
+		// as in ExecuteUnlessTestAsync: a SqlException or an OperationCanceledException.
+		catch (Exception e) when (cancellation.IsCancellationRequested)
+		{
+			throw scriptTimeout.Expired(e);
 		}
 		catch (SqlException e) when (IsCommandTimeout(e))
 		{
@@ -909,9 +918,9 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	}
 
 	// resultSetNumber: the number of the result set among those of the script, from 1, for the error of a value.
-	private static async Task<SqlResult?> ReadResultAsync(SqlDataReader reader, int resultSetNumber)
+	private static async Task<SqlResult?> ReadResultAsync(SqlDataReader reader, int resultSetNumber, CancellationToken cancellationToken)
 	{
-		DataTable? schemaTable = await reader.GetSchemaTableAsync().ConfigureAwait(false);
+		DataTable? schemaTable = await reader.GetSchemaTableAsync(cancellationToken).ConfigureAwait(false);
 
 		List<SqlColumn> sqlColumns = [];
 		if (schemaTable != null)
@@ -925,7 +934,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		if (sqlColumns.Count == 0) return null;
 
 		List<SqlRow> rows = [];
-		while (await reader.ReadAsync().ConfigureAwait(false))
+		while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
 		{
 			SqlRow row = [];
 			for (int i = 0; i < reader.FieldCount; i++)
