@@ -57,61 +57,44 @@ Decided by the maintainer, 2026-12-27:
 - **The data is `<version>.setup.test.sql`.** It runs before every test of its version, as `setup.test.sql` does for the tests of its folder in `Tests/` and `Code/`. `GO` is allowed in it and not in a test, as there.
 - **One setup per version**, most likely for good: nearly every case is one more row in it, and each test checks its own rows. The one case that does not fit, empty tables, is tested today: in every test database the migrations run on empty tables.
 - **No directive or marker in a file.** They are fragile, that is why they were rejected before (`rejected/0099-01-test-helpers.md`).
-- **`<version>.setup.tests.sql` is an error**, the likely typo. Why: "The typo that puts test data into production" below.
+- **A test is what `TestFilePatterns` says**, as in `Code/`: "Rules for the names" below.
 - **`[SqlFact]` runs these tests**, no new attribute and no C# in the test project.
 
 ### Rules for the names
-In `Migrations/` a file `<version>.test.sql` or `<version>.<name>.test.sql` is a test of its version, and `<version>.setup.test.sql` its data. The suffix is fixed: `TestFilePatterns` does not apply, a pattern of a project such as `*test*.sql` would take `007.add-latest.sql`.
+Decided by the maintainer, 2026-12-27: no suffix of its own and no forbidden names, because which files are tests is a setting, `TestFilePatterns`.
 
-A name with an explicit type keeps its meaning (§5.1): `002.m.test.sql` is a migration named `test`, `002.b.test.sql` a breaking script. So a test cannot be named `m`, `b`, `migration` or `breaking`.
+**Take `<version>.` off the file name and read the rest as in `Code/`:**
 
-| Mistake | Result | When |
-|---|---|---|
-| a name that ends with `.setup.tests.sql`, also when its version has no migration | an error of its own that gives the right name | every read of the project, so a deployment stops too |
-| `007.setup.sql`, `007.phones.tests.sql` | `DuplicateMigrationItemException`, a second migration 7 | the same |
-| `setup.test.sql` without a number | `InvalidMigrationVersionException` | the same |
-| a test or a setup of a version without a migration | `MigrationItemMustExistsException` | the same |
-| a test without a setup, a setup without a test, two setups of one version | an error that names the file to add or to remove | discovery of the tests |
-| `007.<name>.setup.test.sql`, a second setup by the look of it | an error with the rule of one setup per version | the same |
+| The rest of the name | The file is |
+|---|---|
+| `setup.test.sql` | the data of the tests of this version. The name is fixed, as in `Code/` and `Tests/` |
+| matches `TestFilePatterns` | a test of this version |
+| anything else | a migration, as today |
 
-A test or a setup without a migration has to stop a deployment too, not only the tests: `005.phones.test.sql` is a migration today, and skipped without a word it would be missing in a new database.
+An explicit type wins (§5.1): `007.m.<name>.sql` is always a migration, `007.b.<name>.sql` always a breaking script, also `002.m.test.sql` and `002.b.test.sql`, which are valid names today.
 
-A test and its setup can be edited at any time, also after their migration was applied: no checksum, no row in the `dblive` tables. A deployment reads only their names.
+With the default patterns `007.phones.test.sql`, `007.phones.t.sql` and `007.test.phones.sql` are tests, and `001.setup.sql`, `005.test.sql`, `005.t.sql` and `005.dbo.Users.sql` stay migrations. With `["*.spec.sql"]` the test is `007.phones.spec.sql`.
 
-**Breaking, in 3.0.0.** A migration named `005.test.sql` or `005.phones.test.sql` is no longer a migration. The error is loud, and the fix is to rename the file to `005.phones.sql`: an applied migration is matched by version and type, and its checksum is of the content, so the database does not notice.
+**A test and its data come in a pair**, and both belong to a migration. All of it is checked by the names alone, on every read of the project, so a deployment stops too:
 
-### The typo that puts test data into production
-In `Migrations/` every `.sql` file that DbLive does not know as something else is a migration: `<version>.<name>.sql`, and what follows the name is ignored (§5.1). So one wrong letter, `tests` for `test`, turns the test data into a migration named `setup`. There is no neutral result, such as a file that is ignored.
+| Mistake | Result |
+|---|---|
+| a test without a setup, a setup without a test, two setups of one version | an error that names the file to add or to remove |
+| `007.<name>.setup.test.sql`, a second setup by the look of it | an error with the rule of one setup per version |
+| a test or a setup of a version without a migration | `MigrationItemMustExistsException` |
+| a name that is neither a test nor a setup, when version 7 has its migration: `007.setup.sql`, `007.phones.tests.sql` | `DuplicateMigrationItemException`, a second migration 7 |
+| `setup.test.sql` without a number | `InvalidMigrationVersionException` |
 
-| The file | Version 8 has a migration | Version 8 has none |
-|---|---|---|
-| `008.setup.test.sql` | the data of its tests | `MigrationItemMustExistsException` |
-| `008.setup.tests.sql`, without the rule | `DuplicateMigrationItemException`: loud | **a migration, without a message** (verified: the project reads it as one) |
-| `008.setup.tests.sql`, with the rule | the error of the rule | the error of the rule |
+Two messages need a hint, because the author may have meant the other thing: a duplicate names the current `TestFilePatterns`, and a version without a migration says how to keep the file a migration, `007.m.<name>.sql`.
 
-The bold case needs the typo and a number without a migration. The number is easy to get wrong:
-- the setup is written first, and its migration later or under another number;
-- the migration gets another number after a merge, 008 becomes 009, and its setup keeps the old one;
-- a digit of a timestamp version is wrong: `20261227120000` and `20261227210000`.
+A test and its setup can be edited at any time, also after their migration was applied: no checksum, no row in the `dblive` tables.
 
-What happens then:
-1. The next deployment runs the file, in production too. The `insert` usually succeeds: the old column is still there until the breaking phase.
-2. The test rows are in the real tables, among the rows of the users. The deployment is green, and the log has one more applied migration.
-3. It cannot be taken back. DbLive has no undo, and deleting the file fails the next deployment with `DatabaseAheadOfProjectException` (§5.2), because the version is applied. The file stays in the project for good, every new database gets the rows, and a new migration has to delete them.
+**Breaking, in 3.0.0.** A migration without an explicit type whose name matches the patterns is a test now: `005.phones.test.sql`, `005.t.phones.sql`, and `005.add-latest.sql` in a project with `["*test*.sql"]`. It is always loud: such a file is the only migration of its version, so the version has none left. The fix is the type in the name, `005.m.add-latest.sql`: an applied migration is matched by version and type, and its checksum is of the content, so the database does not notice.
 
-The tests of the version do report a missing setup, but only to someone who runs them: a deployment does not.
+### A typo that makes the data a migration
+A file in `Migrations/` that is nothing else is a migration, so a misspelled name of the setup could bring the test data into production: `008.setup.tests.sql`, when version 8 has no migration. The deployment would insert the test rows, and it cannot be taken back: no undo, and without the file the next deployment fails with `DatabaseAheadOfProjectException` (§5.2).
 
-The rule: a file in `Migrations/` whose name ends with `.setup.tests.sql`, ignoring case, is an error, whatever its version, with an explicit type too. The check is next to the one for undo scripts (`MigrationFileNameParser`), so every read of the project makes it, before a deployment changes anything. The message says what would happen and gives the name to use:
-
-```
-'Migrations/008.setup.tests.sql' looks like the data of a migration test, but its name does not end with '.setup.test.sql', so it would run
-as a migration and write the test data into every database. Rename it to '008.setup.test.sql'.
-```
-
-Why not more:
-- `setup` alone is not reserved: `001.setup.sql` can be a real migration of a project. So `008.setup.sql` without a migration 8 stays a migration, and nothing in its name tells the two apart.
-- Other typos (`008.setup.tset.sql`) stay possible. The rule takes the likely one, the plural.
-- A real migration with this ending is very unlikely, and renaming it is safe, as under "Breaking" above.
+The pair closes nearly all of it, whatever the typo and the patterns are. The data gets through only when all of this comes together: the name of the setup is wrong, its version has no migration, and that version has no test that is recognized as one. Or the name has an explicit type: `007.b.setup.test.sql` is a breaking script. This rest is accepted. A list of forbidden names does not close it either: `008.setup.sql` and `008.test-data.sql` cannot be on it, they are good names for a migration.
 
 ## Direction: every test in a database of its own
 The main direction for now (2026-12-27, maintainer), not a final decision. The other designs are in Notes, "Other variants considered".
@@ -152,7 +135,8 @@ Why this one:
 Limits, for the docs with those under "Scope":
 - Every other migration still runs on empty tables. A `not null` column without a default is found only when its migration has a test. Such a mistake stops the release, it does not lose data without an error as the example does.
 - When the migration fails on one row of the setup, all tests of the version fail, with the same error.
-- Rows that earlier migrations insert are in the tables too (`DemoMSSQL`: 006 inserts three persons). The check selects its own rows.
+- Rows that earlier migrations insert are in the tables too (`DemoMSSQL`: 006 inserts three persons). The check selects its own rows. A test that needs only such rows still has a setup, with a comment in it.
+- An explicit type wins also in `007.b.dropped.test.sql`: it is the breaking script of version 7, not a test of it. A breaking script has no migration test ("Scope").
 - `[SqlFact]` deploys the whole project first, so a broken later migration fails the migration tests too.
 - The code objects do not exist yet when the migrations run, so a trigger of `Code/` does not fire during the move, and in production the one of the previous release does. Reference data that `AfterDeploy/` fills is not there either.
 - A breaking script of an earlier version that uses an object of `Code/` fails in such a test, because the code is not deployed.
@@ -193,13 +177,11 @@ Answered before the work starts:
 - [x] BeforeDeploy scripts run in both deployments of a test, as in production? Yes (2026-12-27), a migration may use what they create.
 - [x] `007.<name>.setup.test.sql`, a second setup of a version by the look of it, is an error? Yes (2026-12-27); otherwise it is a test named `<name>.setup` and fails for its missing assert.
 - [x] A test may be edited after its migration was applied? Yes (2026-12-27).
-
-Can be answered while working:
-- [ ] The same typo in the name of a check, `008.<name>.tests.sql` without a migration 8, makes the check a migration. Most checks only read, but the check of a sync trigger has an `update`, which would then run in production. Is every `<version>.<name>.tests.sql` an error, not only the setup? Proposal: yes. `005.tests.sql` stays a migration, for example of a table `tests`.
+- [x] A suffix of its own and forbidden names (`.setup.tests.sql`, `.tests.sql`), or the patterns of the project? The patterns, and no forbidden names (2026-12-27).
 
 ## Plan
 - [x] The questions "before the work starts" answered by the maintainer
-- [ ] The project reads the files: the names, the binding by version, the errors of "Rules for the names"
+- [ ] The project reads the files: `TestFilePatterns` without the version, the binding by version, the pairs, the errors of "Rules for the names" with their hints
 - [ ] Deployment up to a version, internal: a filtered `ProjectSnapshot`
 - [ ] The run of one test in `DbLive.Testing`, from the new database to its drop
 - [ ] `DbLiveSqlTests.Get` and the tester of `DbLiveTestDatabase`; the documentation of `IDbLiveFixtureBuilder.GetBuilderAsync`
@@ -207,10 +189,10 @@ Can be answered while working:
 - [ ] A migration test in the demo of each engine. `DemoMSSQL` has a migration for it: 007 moves the phones to `PersonPhones`, its breaking script drops the column, and no test checks the move or the sync trigger
 
 ## Docs to update
-- `docs/llms-full.txt`: §0 (a rule: a migration that moves or changes existing rows has a migration test), §4 (the row of `Migrations`), §5.1 (the names and their errors), §8.1 (discovery) and a new section in §8, §11.4 to §11.6, §13.2, §17 (errors), §18.5 and §18.7 (a data move has a migration test), §18.12 (MSTest runs them too), §19 (the limitation of 0099-05 removed)
+- `docs/llms-full.txt`: §0 (a rule: a migration that moves or changes existing rows has a migration test), §4 (the row of `Migrations`), §5.1 (the names and their errors), §8.1 (discovery) and a new section in §8, §9.2 (`TestFilePatterns` applies in `Migrations/` too), §11.4 to §11.6, §13.2, §17 (errors), §18.5 and §18.7 (a data move has a migration test), §18.12 (MSTest runs them too), §19 (the limitation of 0099-05 removed)
 - `docs/llms-full.txt` §5.5 and `docs/deployment/breaking-changes.md`: the rule that a migration works with and without the breaking scripts of the earlier versions; a drop of what it reads goes to its own breaking script
 - `docs/llms.txt`
-- `docs/unit-testing/index.md` or a new page next to `deployment-tests.md`; `docs/deployment/migrations.md`; `docs/project/structure.md`
+- `docs/unit-testing/index.md` or a new page next to `deployment-tests.md`; `docs/deployment/migrations.md`; `docs/project/structure.md`, `docs/project/configuration.md` (`TestFilePatterns`)
 - `README.md`, `docs/index.md`: the block of 0099-05 can promise the check of data moves
 
 ## Done when
@@ -218,7 +200,8 @@ Can be answered while working:
 - [ ] Every migration test is a test case of its own, and one of them can run alone
 - [ ] A test project with `[SqlFact]`, and one with the MSTest recipe, run them without a change of their C#
 - [ ] The example above: both mistakes fail the test, the corrected migration passes
-- [ ] Every mistake of "Rules for the names" gives its error, and those of the first group stop a deployment
+- [ ] The names follow `TestFilePatterns`, with the default and with other patterns
+- [ ] Every mistake of "Rules for the names" gives its error and stops a deployment
 - [ ] A migration that reads a column dropped by the breaking script of an earlier version fails its test
 - [ ] A migration with `TransactionWrapLevel: None` can be tested
 - [ ] A project without migration tests: `[SqlFact]`, `[SqlDeployFact]` and a production deployment do the same as before
@@ -266,11 +249,12 @@ Can be answered while working:
 - 2026-12-27: the maintainer proposed a database per test with these reasons: the tests are seen one by one in the test run, and each is needed for one iteration only. With the measure above, which has no breaking scripts in it, it became the main direction instead of variant C.
 - 2026-12-27: the first proposal was to test without the breaking scripts of the earlier versions, as the test deployments of today. The maintainer's rule and the table in "The breaking scripts of the earlier versions" turned it around: that state is tested already, the one with them is not. From the code of the test deployments, not from an experiment.
 - 2026-12-27: a prototype of this design in a copy of the repository, on SQL Server 2025 and PostgreSQL 19, run by the unchanged `[SqlFact]` classes of `DemoMSSQL.Tests` and `Demo.PostgreSQL.Chinook.Tests`. Verified:
-  - with the files as they are named now: the tests pass on both engines, about 1 s per test on SQL Server (7 migrations) and 0.5 s on PostgreSQL; the files find each other by number across folders (`Old/7.<name>.test.sql`); the sync trigger of `DemoMSSQL` 007 can be tested; the errors of "Rules for the names", except the one for `<version>.setup.tests.sql`, which was decided after it;
+  - with the files as they are named now: the tests pass on both engines, about 1 s per test on SQL Server (7 migrations) and 0.5 s on PostgreSQL; the files find each other by number across folders (`Old/7.<name>.test.sql`); the sync trigger of `DemoMSSQL` 007 can be tested; the names by `TestFilePatterns`, also with `*.spec.sql`, `*.tests.sql`, `test_*.sql` and `*test*.sql`; the errors of "Rules for the names" on every read of the project, except the one for `007.<name>.setup.test.sql` and the two hints;
   - with an earlier naming, the same mechanism: rows that the migration loses fail the check; a migration that reads a column dropped by an earlier breaking script fails at the migration step (SQL Server); a setup with a wrong column fails with the columns of the table in the message (SQL Server); the MSTest demo runs the tests without a change;
   - of the unit tests of DbLive two fail, both expected: one compares the `Tester` object of `DbLiveTestDatabase`, one the list of the test files of the demo.
 - 2026-12-27: what an agent expects. Two agents that saw only parts of the public docs and a demo project, not this task, were asked to write such a test by guessing. Both put the data and the check into one file with a comment between them, and both expected `[SqlFact]` to run it without new C#. One put it next to the migration, the other into `Tests/`. Both read the earlier migrations to find the columns of the table; one asked for an error that lists them.
 - 2026-12-27: a third agent looked for silent mistakes in the formats. The two worst: a new attribute (the file is there, no test class runs it, the build is green), and test data in a file that is a migration after a typo in its name.
+- 2026-12-27: the same agent compared the rules for the names, with a model of them that uses the pattern matching of DbLive. It chose the patterns of the project without the version, and pairs instead of forbidden names. Of 72 combinations of names for the data and the test (version 7 has a migration, version 8 has none), the data became a migration or a breaking script without an error in 30 with no extra rule and in 16 with the pairs.
 
 ### Other variants considered
 Not rejected: the direction above is the main one for now.
@@ -283,6 +267,11 @@ About the files only, the mechanism is the same. All from 2026-12-27.
 - **A folder per version with a plain `setup.test.sql`**, `Migrations/007/setup.test.sql`: the maintainer: in `Migrations/` the number binds the files, folders only organize them.
 - **`<version>.data.sql`**: a valid migration name today, and a likely one for seed data.
 - **A C# API** (deploy up to a version, run SQL, migrate, check) in a `[Fact]`: every test has to assert the result itself, and the tests of the database would no longer be all in SQL.
+- **A suffix of its own**, `.test.sql` whatever `TestFilePatterns` says: a project with `*.spec.sql` would name its tests in two ways.
+- **The patterns on the whole name, version included**: `005.test.sql` and `005.t.sql` would be tests, and `test.*.sql` could never match.
+- **A type for it**, `007.test.phones.sql` and `007.setup.sql`: `001.setup.sql` is a likely name of a real migration.
+- **Forbidden names**: `.setup.tests.sql` (decided and taken back on 2026-12-27) is one typo of many, and `.tests.sql` is the right name of a test in a project with that pattern.
+- **An error for every unknown part after the name**: `005.dbo.Users.sql` is a valid migration today (§5.1), also in projects without a migration test.
 - **A new attribute** instead of `[SqlFact]`: in a project that has only `[SqlFact]` nothing runs the files, and nothing says so.
 
 #### Variant A: a test per data case, rolled back
@@ -363,5 +352,6 @@ Against it:
 - The tests share one database that moves from version to version, so they do not run alone or in any order, and a test case of its own per test is hard to give.
 
 ## See also
+- `1001-one-file-name-format.md`: the same names for migrations and code, also for breaking scripts. The rule for the names here is its part for the tests
 - `done/0099-08-rerun-deadlocked-tests.md`, `done/0099-08-01-tests-see-objects-of-other-tests.md`: schema changes inside the rolled-back transaction of a test
 - `ideas/migration-breaking-change-check.md`: also needs a deployment up to a version, with a schema snapshot after each

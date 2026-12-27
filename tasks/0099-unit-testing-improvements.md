@@ -64,7 +64,7 @@ Other breaking changes that go with it, not about tests (maintainer, 2026-12-25)
 - the packages no longer target `net8.0` and `net9.0` (0099-17);
 - the default PostgreSQL image is `postgres:19` (0099-18);
 - on PostgreSQL a `SET` or a temporary table of a migration no longer reaches the next migration (0099-17-02, 0099-24; maintainer, 2026-12-27);
-- in `Migrations/` a file `<version>.test.sql` or `<version>.<name>.test.sql` is a test of its version, no longer a migration, and `<version>.setup.tests.sql` is an error (0099-16; maintainer, 2026-12-27).
+- in `Migrations/` a file whose name without the version matches `TestFilePatterns`, such as `005.phones.test.sql`, is a test of its version, no longer a migration (0099-16; maintainer, 2026-12-27).
 
 Every merge to `main` is a release, so all of these are merged with one PR, whose title starts with `BREAKING CHANGE:`.
 
