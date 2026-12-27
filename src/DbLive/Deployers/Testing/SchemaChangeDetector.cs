@@ -8,8 +8,8 @@ namespace DbLive.Deployers.Testing;
 /// sessions too, before the rollback, also when they are serializable. So such a test must not run next to another one.
 /// </summary>
 /// <remarks>
-/// By the text, not by a parser: a word too many only makes a test run alone. A change that the text does not show, in a procedure
-/// that the test calls, is not found.
+/// By the text, not by a parser: a word too many only makes a test run alone. So a comment is removed only when it is one for certain,
+/// on every provider. A change that the text does not show, in a procedure that the test calls, is not found.
 /// </remarks>
 internal static partial class SchemaChangeDetector
 {
@@ -17,11 +17,18 @@ internal static partial class SchemaChangeDetector
 		ChangesObjects(test.FileData.Content) || (test.SetupFileData is not null && ChangesObjects(test.SetupFileData.Content));
 
 	internal static bool ChangesObjects(string sql) =>
-		SchemaChangeRegex().IsMatch(StringOrCommentRegex().Replace(sql, m => m.Groups["string"].Success ? m.Value : " "));
+		SchemaChangeRegex().IsMatch(CommentRegex().Replace(sql, m => m.Groups["certain"].Success ? " " : m.Value));
 
-	// a string stays: exec('create or alter procedure ...'). It is matched so that '--' in it does not begin a comment.
-	[GeneratedRegex(@"(?<string>'[^']*')|--[^\n]*|/\*.*?\*/", RegexOptions.Singleline)]
-	private static partial Regex StringOrCommentRegex();
+	// '--' and '/*' can also be in quotes: '...', "...", [...], $tag$...$tag$, E'...\'...'. The quotes then end after them. So text without
+	// a character that ends quotes, and without the end of a comment around it, is a comment or all of it is in the quotes: no code is
+	// removed with it. Any other comment stays, and a word in it counts.
+	// A line comment that stays is matched too, up to the end of the line: a '/*' in it does not begin a comment.
+	// '/*' after '*' can be the end of a nested comment: '*/*/'.
+	[GeneratedRegex(
+		@"(?<certain>--(?:(?!\*/)[^'""\]$\r\n])*(?![^\r\n]))"
+		+ @"|--[^\r\n]*"
+		+ @"|(?<certain>(?<!\*)/\*(?:(?!/\*|\*/)[^'""\]$])*\*/)")]
+	private static partial Regex CommentRegex();
 
 	// not a temporary table, which only its session sees: #name on SQL Server (##name is global), create temp table on PostgreSQL.
 	[GeneratedRegex(

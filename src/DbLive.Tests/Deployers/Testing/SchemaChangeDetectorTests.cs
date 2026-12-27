@@ -18,6 +18,26 @@ public class SchemaChangeDetectorTests
 	[InlineData("select '--'; drop table dbo.T;")]
 	[InlineData("-- it's a test\ndrop table dbo.T; -- it's gone")]
 	[InlineData("select 'it''s /*'; drop table dbo.T; select '*/';")]
+	// an apostrophe in other quotes than '...'.
+	[InlineData("select 1 as [it's]; select '--'; drop table dbo.T;")]
+	[InlineData("select 1 as \"it's\"; select '--'; drop table dbo.T;")]
+	[InlineData(@"select E'it\'s -- x'; create or replace function f() returns int language sql as 'select 1';")]
+	[InlineData("select $$it's$$; select '--'; drop table t;")]
+	[InlineData("select $a$it's$a$; select '--'; drop table t;")]
+	[InlineData("/* a /* b */ it's */ select '--'; drop table t;")]
+	[InlineData("select array['a]', 'b --']; drop table t;")]
+	// '--' and '/*' in quotes.
+	[InlineData("select 1 as [--]; drop table dbo.T;")]
+	[InlineData("select 1 as \"/*\"; drop table dbo.T; select 1 as \"*/\";")]
+	[InlineData("select $$ -- $$; drop table t;")]
+	[InlineData("select '\n-- x\n'; drop table t;")]
+	// '--' in a comment, '/*' in a comment to the end of the line, '/*' made of the ends of two comments.
+	[InlineData("/* a\n-- b */ drop table t;")]
+	[InlineData("-- it's /*\ndrop table t; /* x */")]
+	[InlineData("/* a /* it's */*/ drop table t; -- */")]
+	// a comment with a quote is not removed: the text alone does not show that it is a comment.
+	[InlineData("-- the customer's order: create it\nselect 1;")]
+	[InlineData("/* drop table [dbo].[T] */ select 1;")]
 	// visible to every session.
 	[InlineData("create table ##shared ( Id int );")]
 	// a temporary table next to a real one.
@@ -30,6 +50,9 @@ public class SchemaChangeDetectorTests
 	[InlineData("exec dbo.create_order; select created, dropped from dbo.Orders;")]
 	[InlineData("-- Arrange: create an order\ninsert into dbo.Orders values ( 1 );")]
 	[InlineData("/* drop table dbo.T;\n   alter table dbo.T */ select 1;")]
+	[InlineData("select 1; -- create an order\r\nselect 2; -- drop it")]
+	[InlineData("/* a /* drop table dbo.T */ b */ select 1;")]
+	[InlineData("do $$ begin\n  -- create an order\n  perform add_order(); /* drop it */\nend $$;")]
 	[InlineData("create table #t ( Id int ); truncate table #t; drop table #t;")]
 	[InlineData("drop table if exists #t; create table [#t] ( Id int );")]
 	[InlineData("drop table if exists tempdb..#t;")]

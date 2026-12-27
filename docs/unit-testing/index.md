@@ -424,7 +424,7 @@ With more than one thread, DbLive keeps the tests from disturbing each other in 
 
 `Serializable` protects data, not the definitions of objects. While a test that replaced a procedure is running, SQL Server can run the replacement in other sessions too, before any commit, also when they are `Serializable`. A test next to it would get a wrong result, or a deadlock.
 
-So the tests that change database objects run after the others, one at a time. DbLive recognizes them by their text and the text of their `setup.test.sql`: `create`, `alter`, `drop`, `truncate`, `disable trigger`, `enable trigger` or `sp_rename`, also in a string such as `exec('create or alter procedure ...')`. Comments and temporary tables (`#t`, `create temp table`) do not count.
+So the tests that change database objects run after the others, one at a time. DbLive recognizes them by their text and the text of their `setup.test.sql`: `create`, `alter`, `drop`, `truncate`, `disable trigger`, `enable trigger` or `sp_rename`, also in a string such as `exec('create or alter procedure ...')`. Comments and temporary tables (`#t`, `create temp table`) do not count. A comment with `'`, `"`, `]` or `$` in it does count, such as `-- the customer's order: create it`: by its text alone it could also be a part of a string. The test then runs alone, which costs only time.
 
 A change made by a procedure that the test calls is not in its text, so DbLive does not recognize it. Keep one thread if you have such tests.
 
