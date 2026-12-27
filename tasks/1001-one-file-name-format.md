@@ -62,6 +62,8 @@ Decided by the maintainer, 2026-12-27, for 3.0.0: **`[<version>.][<name>.]<type>
 
 Case does not matter, as today.
 
+**Several tests of one object**: `<object>.<case>.test.sql`, for example `AddOrder.rejects_zero_quantity.test.sql` next to `AddOrder.sql` and `AddOrder.test.sql` (maintainer, 2026-12-27). It is the name for the docs and the demos, not a rule that DbLive checks: in `Code/` a name may have dots, only the last part is the type. The dot shows where the name of the object ends, `change_quantity.rejects_zero.test.sql`, and keeps the files of an object together. In `Migrations/` a name has no dots: `007.phones-moved.test.sql`.
+
 ### What becomes an error
 | File | Why | The name in the message |
 |---|---|---|
@@ -105,6 +107,7 @@ Seven of the 66 names of the experiment (Notes), accepted:
 - [ ] `TestFilePatterns` removed, with its own error
 - [ ] The migration tests of 0099-16 by the fixed names
 - [ ] In `DemoMSSQL` `003.m.orders.sql` → `003.orders.sql`; in `Demo.PostgreSQL.Chinook` `20260208142812.migration.settings.json` → `20260208142812.indexes.settings.json`; `TestFilePatterns` out of `settings.json` of `DemoMSSQL` and `AdventureWorks`. The template needs no change
+- [x] The tests of one case in the demos are named `<object>.<case>.test.sql`: four in `DemoMSSQL`, one in `Demo.PostgreSQL.Chinook`
 
 ## Docs to update
 - `docs/llms-full.txt`: §0 (rules 1, 4, 5, 13, 15), §4, §5.1 (the grammar, the examples, the errors), §6, §6.1, §8.1, §9.2, §9.3, §17
@@ -112,6 +115,7 @@ Seven of the 66 names of the experiment (Notes), accepted:
 - `docs/project/structure.md`, `docs/project/configuration.md`, `docs/deployment/migrations.md`, `docs/deployment/breaking-changes.md`, `docs/deployment/code.md`, `docs/unit-testing/index.md`
 - `README.md`: the line of the tests
 - One table of all names, the one under "The format", instead of a grammar per folder
+- The name `<object>.<case>.test.sql` where the docs say to keep a test next to its object: `docs/llms-full.txt` §8.1, `docs/unit-testing/index.md`, `docs/project/structure.md`. `docs/unit-testing/stored-proc-and-unit-test.md` has it already, `dbo.GetUser.not-found.test.sql`
 
 ## Done when
 - [ ] The names of "The format" are read as the table says, and every name of "What becomes an error" fails with its new name, with unit tests
