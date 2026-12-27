@@ -22,9 +22,9 @@ Not a problem: the agent dropped the check constraint of the old column around `
 
 ## Fix
 - [x] An example in 18.5 for a renamed column on SQL Server: the migration with the trigger in both directions, the copy in a version of its own, the two migration tests, the breaking script
-- [ ] The same example for PostgreSQL. 18.5 has only a paragraph on what differs; its facts were checked with `psql`, not with DbLive
+- [x] The same example for PostgreSQL
 - [x] The points above in 18.5
-- [ ] `docs/deployment/zero-downtime.md`: the point about `OUTPUT`. The page also has the copy in version 008 and the drop in the breaking script of "their migration", 007: it must be `008.breaking.sql`, see Problem
+- [x] `docs/deployment/zero-downtime.md`: the point about `OUTPUT`. The page also has the copy in version 008 and the drop in the breaking script of "their migration", 007: it must be `008.breaking.sql`, see Problem
 
 ## Docs to update
 - `docs/llms/rename-column.txt` §18.5 (new, moved from `docs/llms/migrations.txt`), `docs/llms.txt`
@@ -32,8 +32,8 @@ Not a problem: the agent dropped the check constraint of the old column around `
 
 ## Done when
 - [x] The example runs on SQL Server, with its migration tests
-- [ ] The example runs on PostgreSQL, with its migration tests
-- [ ] The docs have the points above
+- [x] The example runs on PostgreSQL, with its migration tests
+- [x] The docs have the points above
 
 ## Notes
 - 2026-12-27, maintainer: the example for SQL Server first. No check constraints for an empty string in it. The trigger does not write `FullName` when the new application wrote it.
@@ -41,3 +41,11 @@ Not a problem: the agent dropped the check constraint of the old column around `
 - 2026-12-27: the example is simpler than what the agent wrote. A temporary default on the old column instead of making it nullable with a check that one of the two has a value; `check ( FullName is not null )` instead of `alter column` (0.3 s against 5.4 s on 2 million rows).
 - 2026-12-27, dead end: a trigger with only `set Name = coalesce(i.FullName, i.Name)` in the branch of `update(FullName)`. `update()` is true for every insert, so a row that the old application inserts keeps `FullName` null, and the breaking script fails with Msg 547 (verified). The example has a statement of its own for these rows.
 - 2026-12-27: verified with DbLive of this branch, in a project outside the repository, on SQL Server 2017 and 2025: the migration tests, the deployment test, and a release over 200 000 rows while three writers used the old column (no error, no row where the columns differ, the longest write 189 ms). The copy run again after a stop halfway copies the rest. The tests fail when the copy stops after the first batch, when one direction of the trigger is missing, and when the trigger compares values instead of `update()`.
+- 2026-12-27, mistake in the first text of 18.5 for PostgreSQL: it had `add constraint ... not valid`, `validate constraint` and `set not null` as the way for a large table, and did not say that each needs a file of its own. In one file they are one transaction, and `validate` runs under the `AccessExclusiveLock` of `add constraint` (verified with `pg_locks`). The example has plain `set not null` (0.09 s on 2 million rows here, 0.2 s in Problem), and two more versions for a table where that is too long: `set not null` takes 3 ms then (verified).
+- 2026-12-27: the example for PostgreSQL verified with DbLive of this branch, in a project outside the repository, with the scripts taken from the text of `rename-column.txt`, on PostgreSQL 13 and 19, with and without the two versions for a large table:
+  - the migration tests and the deployment test;
+  - a release over 20 000 and 200 000 rows, with three writers of the old application during `Default`, both applications side by side after it, and three writers of the new one during `Breaking`: no error, no lost write, no row where the columns differ, the longest write 6 ms;
+  - the copy run again after a stop halfway copies the rest; the breaking script fails on a row without `full_name` and drops nothing (PostgreSQL 19).
+- 2026-12-27: the tests of the example fail when the copy stops after the first batch, when any of the three branches of the trigger is missing, and with `002.breaking.sql`. With the trigger on in the setup they pass without any copy, as on SQL Server (verified).
+- 2026-12-27: the trigger for PostgreSQL compares values, so with `citext` or a nondeterministic collation a change of case only is lost. The cast to `text` and `collate "C"` see it (verified with `select`, not in the trigger).
+- 2026-12-27: the trigger of `docs/deployment/zero-downtime.md` loses what the new application writes: 1007.

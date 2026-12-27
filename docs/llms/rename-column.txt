@@ -172,4 +172,147 @@ What to keep when you change the example:
 - **`check ( FullName is not null )` instead of `alter column ... not null`.** Both read the whole table under a lock, but the check is much faster: 0.3 s against 5.4 s on 2 million rows. The column stays nullable in the metadata. On a small table use `alter column`.
 - **Check constraints, indexes and foreign keys** of the old column: create them on the new column too, indexes in a version of their own (Section 18.7), and drop the old ones in the breaking script before the column.
 
-**PostgreSQL:** the same versions, with one `before insert or update ... for each row` trigger that sets both columns of `new`. It runs before the `not null` check, so the old column needs no temporary default. For `not null` on a large table: `add constraint ... check (full_name is not null) not valid`, then `validate constraint`, then `alter column full_name set not null`, which does not read the table again.
+**Example, PostgreSQL** (verified on PostgreSQL 13 and 19): `users.name` becomes `full_name`, in the same files as on SQL Server. The table before:
+
+```sql
+create table users
+(
+    user_id int generated always as identity primary key,
+    name varchar(100) not null
+);
+```
+
+```sql
+-- Migrations/002.add-full-name.sql
+-- Expand: full_name next to name. Runs in one transaction, so no write gets between the new column and its trigger.
+alter table users add column full_name varchar(100);
+
+-- Temporary: keeps both columns equal while the old and the new application run
+create function tmp_users_sync_full_name() returns trigger
+language plpgsql
+as $$
+begin
+    if tg_op = 'INSERT' then
+        if new.full_name is null then
+            new.full_name := new.name; -- the old application
+        else
+            new.name := new.full_name; -- the new application
+        end if;
+    elsif new.full_name is distinct from old.full_name then
+        new.name := new.full_name;
+    elsif new.name is distinct from old.name then
+        new.full_name := new.name;
+    end if;
+
+    return new;
+end $$;
+
+create trigger tmp_users_sync_full_name
+before insert or update on users
+for each row execute function tmp_users_sync_full_name();
+```
+
+```json
+// Migrations/003.copy-full-name.settings.json
+{ "TransactionWrapLevel": "None", "Timeout": "01:00:00" }
+```
+
+```sql
+-- Migrations/003.copy-full-name.sql
+-- Copies the rows written before migration 2, 1000 per batch. Each batch commits on its own. Can run again after a failure.
+do $$
+declare
+    from_id int := (select min(user_id) from users);
+    to_id int;
+begin
+    while from_id is not null loop
+        select max(user_id) into to_id
+        from (select user_id from users where user_id >= from_id order by user_id limit 1000) b;
+
+        update users
+        set full_name = name
+        where user_id between from_id and to_id
+          and full_name is null;
+
+        commit;
+
+        from_id := (select min(user_id) from users where user_id > to_id);
+    end loop;
+end $$;
+```
+
+```sql
+-- Migrations/003.setup.test.sql
+-- Rows as they were before migration 2. With the trigger on, it would fill full_name here and leave nothing to copy.
+alter table users disable trigger tmp_users_sync_full_name;
+
+-- more rows than one batch
+insert into users (name)
+select 'user-' || n from generate_series(1, 2500) n;
+
+alter table users enable trigger tmp_users_sync_full_name;
+```
+
+```sql
+-- Migrations/003.names-are-copied.test.sql
+select count(*) as users, count(*) filter (where full_name = 'user-' || user_id) as copied
+from users;
+
+select 'rows' as assert;
+
+select 2500 as users, 2500 as copied;
+```
+
+```sql
+-- Migrations/003.old-and-new-app-are-synced.test.sql
+-- Act: the old application knows only name
+insert into users (name) values ('Old insert');
+update users set name = 'Old update' where user_id = 1;
+update users set name = 'USER-2' where user_id = 2; -- only the case changes
+
+-- Act: the new application knows only full_name
+insert into users (full_name) values ('New insert 1'), ('New insert 2');
+update users set full_name = 'New update' where user_id = 3;
+
+select name, full_name
+from users
+where user_id <= 3 or user_id > 2500;
+
+-- Assert
+select 'rows-unordered' as assert;
+
+select name, name as full_name
+from (values
+    ('Old insert'), ('Old update'), ('USER-2'), ('New insert 1'), ('New insert 2'), ('New update')
+) v (name);
+```
+
+```sql
+-- Migrations/003.breaking.sql
+-- Contract, after the old application is gone. Runs in one transaction: when set not null fails
+-- on a row without full_name, nothing is dropped.
+alter table users alter column full_name set not null;
+
+drop trigger tmp_users_sync_full_name on users;
+drop function tmp_users_sync_full_name();
+
+alter table users drop column name;
+```
+
+What to keep: the breaking script in the version of the copy, the setup with the trigger off, and the constraints and indexes of the old column, as on SQL Server. What differs:
+- **A `before` trigger sets both columns of the row**, before the `not null` check, so `name` needs no temporary default. Statements with `returning` work on a table with a trigger.
+- **The trigger compares the values.** When equality of the column ignores case, a change of case only is lost: compare `new.full_name::text` for `citext`, `new.full_name collate "C"` for a nondeterministic collation, in both comparisons.
+- **The copy is a `do` block alone in its file**, with `None` in its settings: otherwise its `commit` fails (Section 16).
+- **`set not null` reads the whole table under an exclusive lock**, 0.1 s on 2 million rows. When that is too long, add two versions after the copy, one statement in each file, and put the breaking script into the last one, `005.breaking.sql`. In one file the two statements are one transaction, and `validate` reads the table under the exclusive lock of `add constraint`.
+
+```sql
+-- Migrations/004.check-full-name.sql
+alter table users add constraint ck_users_full_name_not_null check (full_name is not null) not valid;
+```
+
+```sql
+-- Migrations/005.validate-full-name.sql: reads the table, while the applications read and write it
+alter table users validate constraint ck_users_full_name_not_null;
+```
+
+`005.breaking.sql` is `003.breaking.sql` with `alter table users drop constraint ck_users_full_name_not_null;` after `set not null`, which does not read the table again: 3 ms.

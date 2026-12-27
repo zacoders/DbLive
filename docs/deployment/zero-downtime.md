@@ -82,6 +82,9 @@ as
 go
 ```
 
+!!! warning "SQL Server: `OUTPUT` without `INTO`"
+    A statement with `OUTPUT` and without `INTO` fails on a table with an enabled trigger (Msg 334). So the migration that creates the sync trigger breaks a running application, or a procedure, that has such a statement for that table. Remove these statements in an earlier release. EF Core 7 and later writes them by default: declare the trigger in the model of that earlier release, `modelBuilder.Entity<Person>().ToTable(t => t.HasTrigger("TMP_DataMigration_Person_To_PersonPhones"))`.
+
 Then copy the existing rows. One `update` of a large table, in the transaction of its migration, would lock the table until the whole copy is committed. So the copy is a migration of its own that runs without a transaction and updates the rows in small batches, each committed on its own:
 
 ```json
@@ -192,7 +195,7 @@ await deployer.DeployAsync(DeployParameters.Breaking);
 drop proc if exists dbo.GetUsers_v1
 ```
 
-The old procedure version is dropped by a breaking script of the Code folder, next to its file; legacy columns and sync triggers by the breaking script of their migration (`<version>.breaking.sql`). Code breaking scripts run on every breaking deployment, so write them with `if exists`. See [Dropping an old procedure version](breaking-changes.md#dropping-an-old-procedure-version).
+The old procedure version is dropped by a breaking script of the Code folder, next to its file; legacy columns and sync triggers by the breaking script of the migration that uses them last (`<version>.breaking.sql`). In the example it is the copy, so the script is `008.breaking.sql`. With `007.breaking.sql` the trigger and the column could be gone before the copy runs: see [With and without the earlier breaking scripts](breaking-changes.md#with-and-without-the-earlier-breaking-scripts). Code breaking scripts run on every breaking deployment, so write them with `if exists`. See [Dropping an old procedure version](breaking-changes.md#dropping-an-old-procedure-version).
 
 The breaking deployment fails with `CodeNotDeployedException` if the code of this build is not deployed yet (step 3 failed or was skipped), so a breaking stage started too early cannot drop `GetUsers_v1` under the running old application.
 
