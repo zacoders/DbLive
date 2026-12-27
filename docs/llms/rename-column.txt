@@ -1,0 +1,175 @@
+# DbLive: rename or move a column without downtime
+
+> One file of the DbLive reference for AI agents. Read https://zacoders.github.io/DbLive/llms.txt first: it has the hard rules ("rule 14") and says when to open which file.
+> Sections by file, https://zacoders.github.io/DbLive/llms/<file>: `code.txt` 6, 7, 18.6; `csharp-api.txt` 11.1, 11.2, 11.3, 11.4, 11.5; `database.txt` 15, 16; `deployment.txt` 10, 12, 18.8; `exceptions.txt` 17.1; `files-and-settings.txt` 4, 9; `migrations.txt` 5, 8.6, 18.3, 18.4, 18.7, 18.9; `project.txt` 2, 3, 14, 18.1, 18.2, 18.10, 18.11; `rename-column.txt` 18.5; `running-tests.txt` 8.2; `test-failures.txt` 17.2; `test-frameworks.txt` 11.6, 13, 18.12; `writing-tests.txt` 8.1, 8.3, 8.4, 8.5.
+
+### 18.5 Rename or move a column (expand/contract)
+1. Migrations. Version v adds the new column or table and a temporary trigger that keeps old and new in sync. Version v+1 copies the existing rows, in batches (Section 18.7); for a small table the copy can be at the end of version v. Next to the copy a migration test of it and one of the trigger, `<version>.setup.test.sql` and `<version>.<name>.test.sql` (Section 8.6): on the empty tables of a test database a wrong copy passes, and step 3 drops the only copy of what it left out.
+2. Code: new procedure versions (`..._v2`) use the new structure; old versions keep working (Section 18.6).
+3. Breaking script of the version that copies the rows, `<v+1>.breaking.sql`: drop the sync trigger and the old column. Drop the old procedure versions in breaking scripts next to their files (Section 6.1); they run before the migration breaking scripts, so a view or function of the old version that reads the old column is gone before the column is dropped.
+4. Release: deploy `Default` → deploy the new app → drain the old app → deploy `Breaking`. Until `Breaking` runs, the previous application works on the new schema, so a rollback is a rollback of the application (Section 18.8). Run `Breaking` only when the release is confirmed.
+
+**Before the release, SQL Server:** a statement with `OUTPUT` and without `INTO` fails on a table with an enabled trigger (Msg 334), so the migration that creates the sync trigger breaks an application that runs such statements. Remove them in an earlier release, from the procedures too. EF Core 7 and later writes them by default: declare the trigger in the model of that earlier release, `modelBuilder.Entity<User>().ToTable(t => t.HasTrigger("TMP_Users_SyncFullName"))`.
+
+**Example, SQL Server** (verified on SQL Server 2017 and 2025): `dbo.Users.Name` becomes `FullName`. The table before:
+
+```sql
+create table dbo.Users
+(
+    UserId int not null identity(1, 1),
+    Name nvarchar(100) not null,
+    constraint PK_Users primary key ( UserId )
+);
+```
+
+```
+Migrations/
+  002.add-full-name.sql                      the column and the sync trigger
+  003.copy-full-name.sql                     the copy of the rows, in batches
+  003.copy-full-name.settings.json
+  003.breaking.sql                           drops the trigger and Name
+  003.setup.test.sql                         the data of both tests
+  003.names-are-copied.test.sql
+  003.old-and-new-app-are-synced.test.sql
+```
+
+```sql
+-- Migrations/002.add-full-name.sql
+-- Expand: FullName next to Name. Runs in one transaction, so no write gets between the new column and its trigger.
+alter table dbo.Users add
+    FullName nvarchar(100) null
+    -- the new application inserts rows without Name, which is not null. The trigger replaces the value.
+  , constraint TMP_DF_Users_Name default N'?' for Name;
+go
+
+-- Temporary: keeps both columns equal while the old and the new application run
+create trigger dbo.TMP_Users_SyncFullName
+on dbo.Users
+after insert, update
+as
+    set nocount on;
+
+    -- the updates below fire the trigger again in a database with RECURSIVE_TRIGGERS on
+    if trigger_nestlevel(@@procid) > 1 return;
+
+    if update(FullName) -- true for every insert, also of the old application
+    begin
+        -- the new application wrote FullName
+        update u
+        set Name = i.FullName
+        from dbo.Users u
+            join inserted i on i.UserId = u.UserId
+        where i.FullName is not null;
+
+        -- the old application inserted a row without FullName
+        update u
+        set FullName = i.Name
+        from dbo.Users u
+            join inserted i on i.UserId = u.UserId
+        where i.FullName is null;
+    end
+    else if update(Name) -- the old application changed Name
+        update u
+        set FullName = i.Name
+        from dbo.Users u
+            join inserted i on i.UserId = u.UserId;
+go
+```
+
+```json
+// Migrations/003.copy-full-name.settings.json
+{ "TransactionWrapLevel": "None", "Timeout": "01:00:00" }
+```
+
+```sql
+-- Migrations/003.copy-full-name.sql
+-- Copies the rows written before migration 2, 1000 per batch. Each batch commits on its own. Can run again after a failure.
+declare @FromId int = ( select min(UserId) from dbo.Users )
+      , @ToId int;
+
+while @FromId is not null
+begin
+    select @ToId = max(UserId)
+    from ( select top ( 1000 ) UserId from dbo.Users where UserId >= @FromId order by UserId ) b;
+
+    update dbo.Users
+    set FullName = Name
+    where UserId between @FromId and @ToId
+      and FullName is null;
+
+    set @FromId = ( select min(UserId) from dbo.Users where UserId > @ToId );
+end
+```
+
+```sql
+-- Migrations/003.setup.test.sql
+-- Rows as they were before migration 2. With the trigger on, it would fill FullName here and leave nothing to copy.
+disable trigger dbo.TMP_Users_SyncFullName on dbo.Users;
+go
+set identity_insert dbo.Users on;
+
+-- more rows than one batch
+insert into dbo.Users ( UserId, Name )
+select n, concat(N'user-', n)
+from ( select top ( 2500 ) row_number() over ( order by ( select null ) ) as n from sys.all_columns ) s;
+
+set identity_insert dbo.Users off;
+go
+enable trigger dbo.TMP_Users_SyncFullName on dbo.Users;
+```
+
+```sql
+-- Migrations/003.names-are-copied.test.sql
+select count(*) as Users, count(iif(FullName = concat(N'user-', UserId), 1, null)) as Copied
+from dbo.Users;
+
+select 'rows' as assert;
+
+select 2500 as Users, 2500 as Copied;
+```
+
+```sql
+-- Migrations/003.old-and-new-app-are-synced.test.sql
+-- Act: the old application knows only Name
+insert into dbo.Users ( Name ) values ( N'Old insert' );
+update dbo.Users set Name = N'Old update' where UserId = 1;
+update dbo.Users set Name = N'USER-2' where UserId = 2; -- only the case changes
+
+-- Act: the new application knows only FullName
+insert into dbo.Users ( FullName ) values ( N'New insert 1' ), ( N'New insert 2' );
+update dbo.Users set FullName = N'New update' where UserId = 3;
+
+select Name, FullName
+from dbo.Users
+where UserId <= 3 or UserId > 2500;
+
+-- Assert
+select 'rows-unordered' as assert;
+
+select Name, Name as FullName
+from ( values
+    ( N'Old insert' ), ( N'Old update' ), ( N'USER-2' ), ( N'New insert 1' ), ( N'New insert 2' ), ( N'New update' )
+) v ( Name );
+```
+
+```sql
+-- Migrations/003.breaking.sql
+-- Contract, after the old application is gone.
+-- First the check: it fails while a row has no FullName, and Name is still there.
+alter table dbo.Users with check add constraint CK_Users_FullName_NotNull check ( FullName is not null );
+go
+drop trigger dbo.TMP_Users_SyncFullName;
+go
+alter table dbo.Users drop constraint TMP_DF_Users_Name, column Name;
+```
+
+What to keep when you change the example:
+- **The breaking script belongs to the version of the copy**, `003.breaking.sql`. The tests of migration 3 run after the breaking scripts of the earlier versions, so with `002.breaking.sql` the trigger and `Name` are gone before the copy (Section 5.5).
+- **The setup switches the trigger off.** Otherwise the trigger fills `FullName` in the setup, and the test passes without any copy.
+- **`update(FullName)`, not a comparison of the values.** With a case-insensitive collation `'ann' <> 'Ann'` is false, and a change of case only is lost.
+- **`update(FullName)` is true for every insert**, so the trigger knows an insert of the old application by `FullName is null`. Without that statement its rows have no `FullName`, and the breaking script fails.
+- **The temporary default** lets the new application insert rows without the old column, which stays `not null`. It must pass the check constraints of the old column. With a unique index on the old column use `default newid()`: with a constant an insert of two rows fails. A column that has a default already needs no other.
+- **`check ( FullName is not null )` instead of `alter column ... not null`.** Both read the whole table under a lock, but the check is much faster: 0.3 s against 5.4 s on 2 million rows. The column stays nullable in the metadata. On a small table use `alter column`.
+- **Check constraints, indexes and foreign keys** of the old column: create them on the new column too, indexes in a version of their own (Section 18.7), and drop the old ones in the breaking script before the column.
+
+**PostgreSQL:** the same versions, with one `before insert or update ... for each row` trigger that sets both columns of `new`. It runs before the `not null` check, so the old column needs no temporary default. For `not null` on a large table: `add constraint ... check (full_name is not null) not valid`, then `validate constraint`, then `alter column full_name set not null`, which does not read the table again.
