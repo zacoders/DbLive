@@ -57,7 +57,7 @@ Decided by the maintainer, 2026-12-27:
 - **The data is `<version>.setup.test.sql`.** It runs before every test of its version, as `setup.test.sql` does for the tests of its folder in `Tests/` and `Code/`. `GO` is allowed in it and not in a test, as there.
 - **One setup per version**, most likely for good: nearly every case is one more row in it, and each test checks its own rows. The one case that does not fit, empty tables, is tested today: in every test database the migrations run on empty tables.
 - **No directive or marker in a file.** They are fragile, that is why they were rejected before (`rejected/0099-01-test-helpers.md`).
-- **`<version>.setup.tests.sql` is an error**, the likely typo. `setup` alone is not reserved: `001.setup.sql` can be a real migration of a project.
+- **`<version>.setup.tests.sql` is an error**, the likely typo. Why: "The typo that puts test data into production" below.
 - **`[SqlFact]` runs these tests**, no new attribute and no C# in the test project.
 
 ### Rules for the names
@@ -67,15 +67,51 @@ A name with an explicit type keeps its meaning (§5.1): `002.m.test.sql` is a mi
 
 | Mistake | Result | When |
 |---|---|---|
-| `007.setup.tests.sql`, also when version 7 has no migration | an error of its own that gives the right name | every read of the project, so a deployment stops too |
+| a name that ends with `.setup.tests.sql`, also when its version has no migration | an error of its own that gives the right name | every read of the project, so a deployment stops too |
 | `007.setup.sql`, `007.phones.tests.sql` | `DuplicateMigrationItemException`, a second migration 7 | the same |
 | `setup.test.sql` without a number | `InvalidMigrationVersionException` | the same |
 | a test or a setup of a version without a migration | `MigrationItemMustExistsException` | the same |
 | a test without a setup, a setup without a test, two setups of one version | an error that names the file to add or to remove | discovery of the tests |
+| `007.<name>.setup.test.sql`, a second setup by the look of it | an error with the rule of one setup per version | the same |
 
 A test or a setup without a migration has to stop a deployment too, not only the tests: `005.phones.test.sql` is a migration today, and skipped without a word it would be missing in a new database.
 
-**Breaking.** A migration named `005.test.sql` or `005.phones.test.sql` is no longer a migration. The error is loud, and the fix is to rename the file to `005.phones.sql`: an applied migration is matched by version and type, and its checksum is of the content, so the database does not notice.
+A test and its setup can be edited at any time, also after their migration was applied: no checksum, no row in the `dblive` tables. A deployment reads only their names.
+
+**Breaking, in 3.0.0.** A migration named `005.test.sql` or `005.phones.test.sql` is no longer a migration. The error is loud, and the fix is to rename the file to `005.phones.sql`: an applied migration is matched by version and type, and its checksum is of the content, so the database does not notice.
+
+### The typo that puts test data into production
+In `Migrations/` every `.sql` file that DbLive does not know as something else is a migration: `<version>.<name>.sql`, and what follows the name is ignored (§5.1). So one wrong letter, `tests` for `test`, turns the test data into a migration named `setup`. There is no neutral result, such as a file that is ignored.
+
+| The file | Version 8 has a migration | Version 8 has none |
+|---|---|---|
+| `008.setup.test.sql` | the data of its tests | `MigrationItemMustExistsException` |
+| `008.setup.tests.sql`, without the rule | `DuplicateMigrationItemException`: loud | **a migration, without a message** (verified: the project reads it as one) |
+| `008.setup.tests.sql`, with the rule | the error of the rule | the error of the rule |
+
+The bold case needs the typo and a number without a migration. The number is easy to get wrong:
+- the setup is written first, and its migration later or under another number;
+- the migration gets another number after a merge, 008 becomes 009, and its setup keeps the old one;
+- a digit of a timestamp version is wrong: `20261227120000` and `20261227210000`.
+
+What happens then:
+1. The next deployment runs the file, in production too. The `insert` usually succeeds: the old column is still there until the breaking phase.
+2. The test rows are in the real tables, among the rows of the users. The deployment is green, and the log has one more applied migration.
+3. It cannot be taken back. DbLive has no undo, and deleting the file fails the next deployment with `DatabaseAheadOfProjectException` (§5.2), because the version is applied. The file stays in the project for good, every new database gets the rows, and a new migration has to delete them.
+
+The tests of the version do report a missing setup, but only to someone who runs them: a deployment does not.
+
+The rule: a file in `Migrations/` whose name ends with `.setup.tests.sql`, ignoring case, is an error, whatever its version, with an explicit type too. The check is next to the one for undo scripts (`MigrationFileNameParser`), so every read of the project makes it, before a deployment changes anything. The message says what would happen and gives the name to use:
+
+```
+'Migrations/008.setup.tests.sql' looks like the data of a migration test, but its name does not end with '.setup.test.sql', so it would run
+as a migration and write the test data into every database. Rename it to '008.setup.test.sql'.
+```
+
+Why not more:
+- `setup` alone is not reserved: `001.setup.sql` can be a real migration of a project. So `008.setup.sql` without a migration 8 stays a migration, and nothing in its name tells the two apart.
+- Other typos (`008.setup.tset.sql`) stay possible. The rule takes the likely one, the plural.
+- A real migration with this ending is very unlikely, and renaming it is safe, as under "Breaking" above.
 
 ## Direction: every test in a database of its own
 The main direction for now (2026-12-27, maintainer), not a final decision. The other designs are in Notes, "Other variants considered".
@@ -153,12 +189,13 @@ Answered before the work starts:
 - [x] **Have the breaking scripts of the earlier versions run when a version is tested?** Yes, all of them, in one run (2026-12-27): "The breaking scripts of the earlier versions" above.
 - [x] The name of the attribute, and where it takes the fixture builder from? No new attribute: `[SqlFact]`, and the test database has the builder of its fixture (2026-12-27).
 - [x] A test for a version that the project does not have is an error? Yes, in a deployment too (2026-12-27): "Rules for the names" above.
+- [x] The new names make a migration named `005.phones.test.sql` an error. In 3.0.0, with the other breaking changes (`0099-unit-testing-improvements.md`, "Release")? Yes (2026-12-27); otherwise it needs 4.0.0.
+- [x] BeforeDeploy scripts run in both deployments of a test, as in production? Yes (2026-12-27), a migration may use what they create.
+- [x] `007.<name>.setup.test.sql`, a second setup of a version by the look of it, is an error? Yes (2026-12-27); otherwise it is a test named `<name>.setup` and fails for its missing assert.
+- [x] A test may be edited after its migration was applied? Yes (2026-12-27).
 
 Can be answered while working:
-- [ ] The new names make a migration named `005.phones.test.sql` an error. In 3.0.0, with the other breaking changes (`0099-unit-testing-improvements.md`, "Release")? Proposal: yes, otherwise it needs 4.0.0.
-- [ ] BeforeDeploy scripts run in both deployments of a test, as in production? Proposal: yes, a migration may use what they create.
-- [ ] `007.<name>.setup.test.sql`, a second setup of a version by the look of it, is an error? Proposal: yes, with the rule of one setup in the message; otherwise it is a test named `<name>.setup` and fails for its missing assert.
-- [ ] A test may be edited after its migration was applied: no checksum, no row in the `dblive` tables. Proposal: yes, a deployment reads only the names of these files.
+- [ ] The same typo in the name of a check, `008.<name>.tests.sql` without a migration 8, makes the check a migration. Most checks only read, but the check of a sync trigger has an `update`, which would then run in production. Is every `<version>.<name>.tests.sql` an error, not only the setup? Proposal: yes. `005.tests.sql` stays a migration, for example of a table `tests`.
 
 ## Plan
 - [x] The questions "before the work starts" answered by the maintainer
