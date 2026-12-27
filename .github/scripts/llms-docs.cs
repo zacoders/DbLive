@@ -16,9 +16,11 @@
 #:include llms-docs/LlmsFile.cs
 #:include llms-docs/SectionMap.cs
 
-// WebFetch of Claude Code returned the first 39 943 characters of a longer file as they are, and a summary of the rest
-// (tasks/done/1004-llms-full-core-and-reference.md). In characters, with LF line endings, as the files are published.
-const int MaxLength = 39_000;
+// The lowest limit of the ways an agent reads a file. The shell tool of Claude Code showed the first 2 KB of an output of
+// 30 100 characters (tasks/1006-shorten-sql-tests-reference.md); WebFetch returned the first 39 943 characters of a longer
+// file as they are, and a summary of the rest (tasks/done/1004-llms-full-core-and-reference.md). In characters, with LF line
+// endings, as the files are published.
+const int MaxLength = 30_000;
 
 // the root of the repository: the script may be run from any folder of it.
 string? root = Environment.CurrentDirectory;
