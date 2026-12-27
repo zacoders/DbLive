@@ -1,6 +1,6 @@
 # Migrations
 
-Migrations change the **internal state** of the database: tables, columns, indexes, data. Each version is applied once per database and is never applied again. File naming is described in [Project Structure](../project/structure.md#migration-files).
+Migrations change the **internal state** of the database: tables, columns, indexes, data. Each version is applied once per database and is never applied again. File naming is described in [Project Structure](../project/structure.md#file-names).
 
 ## Rules of thumb
 
@@ -19,7 +19,7 @@ Every version applied to the database must be in the project. DbLive checks it a
 
 For each pending version DbLive:
 
-1. reads `<version>.migration.settings.json` ([item settings](../project/configuration.md#item-settings)), if any;
+1. reads its settings file, `<name of the script>.settings.json` ([item settings](../project/configuration.md#item-settings)), if any;
 2. opens a transaction with the script's isolation level and timeout, unless its `TransactionWrapLevel` is `None` (or the project's `Deployment` transaction is already open);
 3. runs the migration script and marks it `applied`;
 4. commits.
@@ -93,7 +93,7 @@ DbLive has no undo scripts and does not roll back a database. A release is rolle
 
 A release that adds no migration version (code only) and does not upgrade DbLive past such a version can also be rolled back by deploying the previous build: it redeploys the code of that build. Never run the breaking deployment of the newer build afterwards: its [guard](breaking-changes.md) does not see this case when the newer build only deleted code files.
 
-Why no undo scripts: before the breaking phase the database needs no rollback; after it, an undo would restore the structure but not the data the breaking scripts dropped; and an undo of a migration would drop the data written since the migration ran. A file `<version>.undo.sql`, `<version>.u.sql` or `<version>.undo.settings.json` in `Migrations` fails the deployment with `UndoNotSupportedException` before anything runs: delete it.
+Why no undo scripts: before the breaking phase the database needs no rollback; after it, an undo would restore the structure but not the data the breaking scripts dropped; and an undo of a migration would drop the data written since the migration ran. A file `<version>.undo.sql`, `<version>.<name>.undo.sql` or `<version>.undo.settings.json` in `Migrations` fails the deployment with `UndoNotSupportedException` before anything runs: delete it.
 
 ## Version numbers
 
@@ -111,20 +111,18 @@ and enforce the format in `settings.json`:
 
 ## Long-running migrations
 
-A migration that runs inside a transaction is limited by `MigrationTimeout`, 12 hours by default (see [Timeouts](../project/configuration.md#timeouts)), and holds its locks until it commits: a large index build or data backfill blocks the tables it touches for the whole migration, and the application waits. Give such a script its own version with `"TransactionWrapLevel": "None"` in `<version>.migration.settings.json` (and a `Timeout` that fits). Without the transaction an online index build (`with (online = on)` on SQL Server Enterprise and Developer editions and Azure SQL, `create index concurrently` on PostgreSQL) and an update in batches that commit one by one lock a table only briefly, and the database stays online while the migration runs. On PostgreSQL a file with several statements still runs as one implicit transaction: keep `create index concurrently` alone in its file, and commit the batches in a `do` block (see [Item settings](../project/configuration.md#item-settings)). A failed script without a transaction stays partly applied, and the next deployment runs it again from the start: make it re-runnable. A failed `create index concurrently` leaves an invalid index that `if not exists` skips: drop it in a `BeforeDeploy` script ([example](../project/configuration.md#item-settings)).
+A migration that runs inside a transaction is limited by `MigrationTimeout`, 12 hours by default (see [Timeouts](../project/configuration.md#timeouts)), and holds its locks until it commits: a large index build or data backfill blocks the tables it touches for the whole migration, and the application waits. Give such a script its own version with `"TransactionWrapLevel": "None"` in its [settings file](../project/configuration.md#item-settings) (and a `Timeout` that fits). Without the transaction an online index build (`with (online = on)` on SQL Server Enterprise and Developer editions and Azure SQL, `create index concurrently` on PostgreSQL) and an update in batches that commit one by one lock a table only briefly, and the database stays online while the migration runs. On PostgreSQL a file with several statements still runs as one implicit transaction: keep `create index concurrently` alone in its file, and commit the batches in a `do` block (see [Item settings](../project/configuration.md#item-settings)). A failed script without a transaction stays partly applied, and the next deployment runs it again from the start: make it re-runnable. A failed `create index concurrently` leaves an invalid index that `if not exists` skips: drop it in a `BeforeDeploy` script ([example](../project/configuration.md#item-settings)).
 
 ## Errors
 
 | Exception | Cause |
 |-----------|-------|
 | `InvalidMigrationVersionException` | The version is not digits only (also a file such as `config.json` in `Migrations`), is larger than 9223372036854775807, or is not `yyyyMMddHHmmss` with `EnforceTimestampVersion`. The message names the file by its relative path. |
-| `DuplicateMigrationItemException` | Two files with the same version and type, in any subfolders (`001.migration.sql` and `Old/1.m.sql` count). The message names both files. |
-| `MigrationItemMustExistsException` | A breaking file, a settings file or a test without a migration file of the same version. Also a migration of DbLive 2 with the name of a test, `005.phones.test.sql`: rename it to `005.phones-test.sql`. The message names the files of the version. |
-| `InvalidScriptNamesException` | Files that look like a [migration test](../unit-testing/migration-tests.md) and are not named as one, for example `007.setup.tests.sql` or `007.phones.old.test.sql`. The message lists all of them with the right names. |
+| `DuplicateMigrationItemException` | Two files with the same version and type, in any subfolders (`001.migration.sql` and `Old/1.users.sql` count). The message names both files. |
+| `MigrationItemMustExistsException` | A breaking file, a settings file or a test without a migration file of the same version. Also a migration of DbLive 2 whose name is a test or a breaking script now, `005.phones.test.sql`, `005.phones.breaking.sql`: rename it to `005.phones-test.sql`. The message names the files of the version and the new name. |
+| `InvalidScriptNamesException` | Files of any project folder have a name that is not in the [format](../project/structure.md#file-names): `007.b.drop-phone.sql`, `007.phones.up.sql`, `007.setup.tests.sql`, `007.settings.json`, `Code/GetUser.tests.sql`. The message lists all of them with the right names. A renamed migration does not run again. |
 | `MigrationTestFilesException` | A migration test without `<version>.setup.test.sql`, a setup without a test, or two setups of one version. The message names the file to add or to remove. |
-| `UndoNotSupportedException` | An undo script or its settings file (`005.undo.sql`, `005.u.sql`, `005.undo.settings.json`): DbLive has no undo scripts. Delete the file. |
-| `UnknownMigrationSettingsException` | A `.json` file in `Migrations` that is not `<version>.<item>.settings.json`. The message names the file by its relative path. |
-| `ObsoleteMigrationSettingsFileException` | The old `<version>.settings.json`; the message names the file by its relative path and the new name. |
+| `UndoNotSupportedException` | An undo script or its settings file (`005.undo.sql`, `005.phones.undo.sql`, `005.undo.settings.json`): DbLive has no undo scripts. Delete the file. |
 | `MigrationSettingsWithoutScriptException` | A settings file without its script, for example `004.breaking.settings.json` without `004.breaking.sql`. |
 | `InvalidMigrationItemSettingsException` | An item settings file with an unknown key (also the old `MigrationTimeout`) or `"TransactionWrapLevel": "Deployment"`. |
 | `MigrationChecksumMismatchException` | An applied file was changed. |

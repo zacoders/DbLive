@@ -97,14 +97,14 @@ The DbLive package embeds all files of that folder in the project assembly when 
 
 #### 2. Add SQL scripts to your project
 
-Organize scripts in folders (names and layout are configurable):
+Organize scripts in folders (the names of the folders are configurable):
 
 ```
 Scripts/
   Migrations/
-    001.migration.users_table.sql
-    002.migration.orders_table.sql
-    003.migration.new_indexes.sql
+    001.users_table.sql
+    002.orders_table.sql
+    003.new_indexes.sql
   Code/
     get_user_sp.sql
     get_user_sp.test.sql
@@ -154,7 +154,7 @@ See the **Demo** projects in this repository (`src/Demo`) for full examples with
 
 ## Project structure
 
-DbLive expects a clear separation of **migrations**, **code**, and **tests**. You can override folder names and patterns via `settings.json` next to your scripts.
+DbLive expects a clear separation of **migrations**, **code**, and **tests**. You can override the names of the folders via `settings.json` next to your scripts.
 
 | Folder | Purpose |
 |--------|--------|
@@ -165,10 +165,12 @@ DbLive expects a clear separation of **migrations**, **code**, and **tests**. Yo
 
 Naming examples:
 
-- Migrations: `001.migration.sql`, `002.migration.sql`, `002.breaking.sql`
+- Migrations: `001.users.sql`, `002.phones.sql`, `002.breaking.sql`
 - Tests of a migration: `002.setup.test.sql` (its data), `002.phones-moved.test.sql`
-- Code: `GetUser.sql`, `GetUser.test.sql`
-- Tests: every `.sql` file in `Tests`; in `Code`, files matching `test.*.sql`, `t.*.sql`, `*.test.sql` or `*.t.sql` (patterns configurable): such a file is a test and is not deployed as code
+- Code: `GetUser.sql`, `GetUser.test.sql`, `GetUser.breaking.sql`
+- Tests: every `.sql` file in `Tests`; in `Code`, every `*.test.sql` file: it is a test and is not deployed as code
+
+The type is the last part of the name in every folder. A name that DbLive does not recognize stops the deployment with an error that gives the right name.
 
 ---
 

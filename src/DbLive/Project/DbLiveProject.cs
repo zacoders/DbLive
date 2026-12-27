@@ -1,5 +1,3 @@
-using System.IO.Enumeration;
-
 namespace DbLive.Project;
 
 internal class DbLiveProject(
@@ -9,16 +7,6 @@ internal class DbLiveProject(
 	ILogger logger
 ) : IDbLiveProject
 {
-	/// <summary>
-	/// Runs before each test in the same folder. Never deployed as code.
-	/// </summary>
-	internal const string TestSetupFileName = "setup.test.sql";
-
-	/// <summary>
-	/// Breaking scripts of the Code folder: run in the breaking phase, never deployed as code and never tests.
-	/// </summary>
-	internal static readonly IReadOnlyList<string> CodeBreakingFilePatterns = ["breaking.sql", "b.sql", "*.breaking.sql", "*.b.sql"];
-
 	/// <summary>
 	/// How many files <see cref="FilesOutsideProjectFoldersException"/> and <see cref="FilesInSeveralProjectFoldersException"/> name.
 	/// </summary>
@@ -40,12 +28,7 @@ internal class DbLiveProject(
 
 		string codeFolder = ToFolder(projectSettings.CodeFolder);
 
-		List<string> codeFiles = GetFolderFiles(
-			GetFiles(projectSettings),
-			codeFolder,
-			["*.sql"],
-			[.. projectSettings.TestFilePatterns, TestSetupFileName, .. CodeBreakingFilePatterns]
-		);
+		List<string> codeFiles = GetProjectFiles(projectSettings).GetPaths(ScriptFolder.Code, ScriptFileType.CodeObject);
 
 		if (codeFiles.Count == 0)
 		{
@@ -115,7 +98,7 @@ internal class DbLiveProject(
 
 		List<GenericItem> items = [];
 
-		foreach (string relativePath in GetFolderFiles(GetFiles(projectSettings), ToFolder(projectSettings.CodeFolder), CodeBreakingFilePatterns, []))
+		foreach (string relativePath in GetProjectFiles(projectSettings).GetPaths(ScriptFolder.Code, ScriptFileType.Breaking))
 		{
 			var item = new GenericItem
 			{
@@ -134,18 +117,18 @@ internal class DbLiveProject(
 
 		// the versions are sorted, and their files were checked by name. A project without migrations (code only) is valid.
 		List<Migration> migrations = [];
-		foreach ((long migrationVersion, IReadOnlyList<MigrationItemInfo> versionItems) in GetProjectFiles(projectSettings).MigrationFiles.Migrations)
+		foreach ((long migrationVersion, IReadOnlyDictionary<MigrationItemType, ScriptFile> versionItems) in GetProjectFiles(projectSettings).MigrationFiles.Migrations)
 		{
 			Dictionary<MigrationItemType, MigrationItem> items = [];
-			foreach (MigrationItemInfo item in versionItems)
+			foreach ((MigrationItemType itemType, ScriptFile file) in versionItems)
 			{
 				MigrationItem migrationItem = new()
 				{
-					MigrationItemType = item.MigrationItemType,
-					Name = item.Name,
-					FileData = await ReadFileDataAsync(item.RelativePath).ConfigureAwait(false)
+					MigrationItemType = itemType,
+					Name = file.Name,
+					FileData = await ReadFileDataAsync(file.RelativePath).ConfigureAwait(false)
 				};
-				items.Add(item.MigrationItemType, migrationItem);
+				items.Add(itemType, migrationItem);
 			}
 
 			foreach (MigrationItem settingsItem in items.Values.Where(i => MigrationItemTypeMapper.IsSettings(i.MigrationItemType)))
@@ -172,7 +155,7 @@ internal class DbLiveProject(
 
 		List<MigrationTestItem> tests = [];
 
-		foreach ((MigrationTestFileInfo test, MigrationTestFileInfo setup) in GetProjectFiles(projectSettings).MigrationFiles.Tests)
+		foreach ((ScriptFile test, ScriptFile setup) in GetProjectFiles(projectSettings).MigrationFiles.Tests)
 		{
 			tests.Add(new MigrationTestItem
 			{
@@ -190,35 +173,31 @@ internal class DbLiveProject(
 	{
 		DbLiveSettings projectSettings = await settingsAccessor.GetProjectSettingsAsync().ConfigureAwait(false);
 
-		IReadOnlyList<string> files = GetFiles(projectSettings);
+		ProjectFiles files = GetProjectFiles(projectSettings);
 
 		List<string> testFiles =
 		[
-			// in Tests folder, any .sql file is considered as a test (except the setup file).
-			.. GetFolderFiles(files, ToFolder(projectSettings.TestsFolder), ["*.sql"], [TestSetupFileName]),
-			.. GetFolderFiles(files, ToFolder(projectSettings.CodeFolder), projectSettings.TestFilePatterns, [TestSetupFileName])
+			.. files.GetPaths(ScriptFolder.Tests, ScriptFileType.Test),
+			.. files.GetPaths(ScriptFolder.Code, ScriptFileType.Test)
 		];
 
-		// the setup file of each folder, read once for all its tests.
-		Dictionary<string, FileData?> setupFiles = new(StringComparer.OrdinalIgnoreCase);
+		// a folder has one: two names that differ only by case fail the load.
+		ILookup<string, string> setupPaths = files
+			.GetPaths(ScriptFolder.Tests, ScriptFileType.TestSetup)
+			.Concat(files.GetPaths(ScriptFolder.Code, ScriptFileType.TestSetup))
+			.ToLookup(GetFolder, StringComparer.OrdinalIgnoreCase);
 
 		List<TestItem> tests = [];
 
 		foreach (string relativePath in testFiles)
 		{
-			string folder = GetFolder(relativePath);
-
-			if (!setupFiles.TryGetValue(folder, out FileData? setupFileData))
-			{
-				setupFileData = await ReadSetupFileAsync(files, folder).ConfigureAwait(false);
-				setupFiles.Add(folder, setupFileData);
-			}
+			string? setupPath = setupPaths[GetFolder(relativePath)].FirstOrDefault();
 
 			TestItem testItem = new()
 			{
 				Name = Path.GetFileName(relativePath),
 				FileData = await ReadFileDataAsync(relativePath).ConfigureAwait(false),
-				SetupFileData = setupFileData
+				SetupFileData = setupPath is null ? null : await ReadFileDataAsync(setupPath).ConfigureAwait(false)
 			};
 
 			tests.Add(testItem);
@@ -227,30 +206,21 @@ internal class DbLiveProject(
 		return tests.AsReadOnly();
 	}
 
-	private async Task<FileData?> ReadSetupFileAsync(IReadOnlyList<string> files, string folder)
-	{
-		string setupFilePath = Combine(folder, TestSetupFileName);
-
-		string? setupFile = files.FirstOrDefault(f => f.Equals(setupFilePath, StringComparison.OrdinalIgnoreCase));
-
-		return setupFile is null ? null : await ReadFileDataAsync(setupFile).ConfigureAwait(false);
-	}
-
 	/// <inheritdoc/>
 	public async Task<ReadOnlyCollection<GenericItem>> GetFolderItemsAsync(ProjectFolder projectFolder)
 	{
 		DbLiveSettings projectSettings = await settingsAccessor.GetProjectSettingsAsync().ConfigureAwait(false);
 
-		string folder = projectFolder switch
+		ScriptFolder folder = projectFolder switch
 		{
-			ProjectFolder.BeforeDeploy => projectSettings.BeforeDeployFolder,
-			ProjectFolder.AfterDeploy => projectSettings.AfterDeployFolder,
+			ProjectFolder.BeforeDeploy => ScriptFolder.BeforeDeploy,
+			ProjectFolder.AfterDeploy => ScriptFolder.AfterDeploy,
 			_ => throw new ArgumentOutOfRangeException(nameof(projectFolder), projectFolder, "Unknown ProjectFolder.")
 		};
 
 		List<GenericItem> items = [];
 
-		foreach (string relativePath in GetFolderFiles(GetFiles(projectSettings), ToFolder(folder), ["*.sql"], []))
+		foreach (string relativePath in GetProjectFiles(projectSettings).GetPaths(folder, ScriptFileType.FolderScript))
 		{
 			var item = new GenericItem
 			{
@@ -280,8 +250,6 @@ internal class DbLiveProject(
 		}
 	}
 
-	private IReadOnlyList<string> GetFiles(DbLiveSettings projectSettings) => GetProjectFiles(projectSettings).Files;
-
 	private ProjectFiles GetProjectFiles(DbLiveSettings projectSettings)
 	{
 		lock (_filesLock)
@@ -290,9 +258,13 @@ internal class DbLiveProject(
 		}
 	}
 
-	/// <param name="Files">All files of the project.</param>
+	/// <param name="Files">The files of all project folders, each folder sorted by relative path the same way on every OS and in every culture.</param>
 	/// <param name="MigrationFiles">Those of the Migrations folder, by version.</param>
-	private sealed record ProjectFiles(IReadOnlyList<string> Files, MigrationFiles MigrationFiles);
+	private sealed record ProjectFiles(IReadOnlyList<ScriptFile> Files, MigrationFiles MigrationFiles)
+	{
+		public List<string> GetPaths(ScriptFolder folder, ScriptFileType type) =>
+			[.. Files.Where(f => f.Folder == folder && f.Type == type).Select(f => f.RelativePath)];
+	}
 
 	/// <summary>
 	/// All files of the project. Every read checks all of them, whatever folder the files are in, so a deployment stops at the load
@@ -310,11 +282,10 @@ internal class DbLiveProject(
 	/// A file is in more than one project folder (CodeFolder "" or a project folder inside another one), so DbLive would read it
 	/// more than once.
 	/// </exception>
-	/// <exception cref="BreakingScriptMatchesTestPatternException">
-	/// A file of the Code folder is named as a breaking script and matches TestFilePatterns (test.breaking.sql),
-	/// so it would be both.
+	/// <exception cref="InvalidScriptNamesException">
+	/// Files have names that DbLive does not recognize, in any project folder: <see cref="ScriptFileNameParser"/>.
 	/// </exception>
-	/// <remarks>The names of the files of the Migrations folder have more errors: <see cref="MigrationFiles.Read"/>.</remarks>
+	/// <remarks>The files of the Migrations folder have more errors: <see cref="ScriptFileNameParser.Parse"/>, <see cref="MigrationFiles.Read"/>.</remarks>
 	private ProjectFiles ReadFiles(DbLiveSettings projectSettings)
 	{
 		IReadOnlyList<string> files = scriptSource.GetFiles();
@@ -340,7 +311,7 @@ internal class DbLiveProject(
 			}
 		}
 
-		IReadOnlyList<(string Setting, string Folder)> projectFolders = GetProjectFolders(projectSettings);
+		IReadOnlyList<(ScriptFolder Type, string Setting, string Folder)> projectFolders = GetProjectFolders(projectSettings);
 
 		List<string> outsideFiles = [.. files.Where(f => IsOutsideProjectFolders(f, projectFolders)).Order(StringComparer.OrdinalIgnoreCase)];
 
@@ -369,58 +340,56 @@ internal class DbLiveProject(
 			);
 		}
 
-		string? breakingTestFile = GetFolderFiles(files, ToFolder(projectSettings.CodeFolder), CodeBreakingFilePatterns, [])
-			.FirstOrDefault(f => MatchesAny(f, projectSettings.TestFilePatterns));
+		List<ScriptFile> scriptFiles =
+		[
+			.. projectFolders.SelectMany(folder => ScriptFileNameParser.Parse(
+				folder.Type,
+				[
+					.. files
+						.Where(f => IsInFolder(f, folder.Folder) && !IsRootSettingsFile(f) && !IsHiddenSettingsFile(f, folder.Type))
+						.Order(StringComparer.OrdinalIgnoreCase)
+				]
+			))
+		];
 
-		if (breakingTestFile is not null)
+		// before the checks of the versions: a version may lack its file only because the name of the file is wrong.
+		if (scriptFiles.Any(f => f.Problem is not null))
 		{
-			throw new BreakingScriptMatchesTestPatternException(breakingTestFile);
+			throw new InvalidScriptNamesException(
+				ScriptFileNameParser.GetProblems(scriptFiles),
+				hasMigrations: scriptFiles.Any(f => f.Problem is not null && f.Folder == ScriptFolder.Migrations)
+			);
 		}
 
-		return new ProjectFiles(
-			files,
-			MigrationFiles.Read(
-				GetFolderFiles(files, ToFolder(projectSettings.MigrationsFolder), ["*.sql", "*.json"], []),
-				projectSettings.EnforceTimestampVersion ? migrationVersionValidator.Validate : null
-			)
-		);
-	}
+		ScriptFile[] migrationFiles = [.. scriptFiles.Where(f => f.Folder == ScriptFolder.Migrations)];
 
-	/// <summary>
-	/// The files of the folder and its subfolders whose names match one of the patterns and none of the exclude patterns,
-	/// sorted by relative path the same way on every OS and in every culture.
-	/// </summary>
-	private static List<string> GetFolderFiles(
-		IReadOnlyList<string> files,
-		string folder,
-		IEnumerable<string> patterns,
-		IEnumerable<string> excludePatterns
-	)
-	{
-		return
-		[
-			.. files
-				.Where(f => IsInFolder(f, folder) && MatchesAny(f, patterns) && !MatchesAny(f, excludePatterns))
-				.OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
-		];
+		if (projectSettings.EnforceTimestampVersion)
+		{
+			foreach (ScriptFile file in migrationFiles)
+			{
+				migrationVersionValidator.Validate(file.RelativePath);
+			}
+		}
+
+		return new ProjectFiles(scriptFiles, MigrationFiles.Read(migrationFiles));
 	}
 
 	/// <summary>
 	/// The folders DbLive reads scripts from, as relative paths, with the names of their settings.
 	/// </summary>
-	private static IReadOnlyList<(string Setting, string Folder)> GetProjectFolders(DbLiveSettings projectSettings) =>
+	private static IReadOnlyList<(ScriptFolder Type, string Setting, string Folder)> GetProjectFolders(DbLiveSettings projectSettings) =>
 	[
-		(nameof(DbLiveSettings.MigrationsFolder), ToFolder(projectSettings.MigrationsFolder)),
-		(nameof(DbLiveSettings.CodeFolder), ToFolder(projectSettings.CodeFolder)),
-		(nameof(DbLiveSettings.TestsFolder), ToFolder(projectSettings.TestsFolder)),
-		(nameof(DbLiveSettings.BeforeDeployFolder), ToFolder(projectSettings.BeforeDeployFolder)),
-		(nameof(DbLiveSettings.AfterDeployFolder), ToFolder(projectSettings.AfterDeployFolder))
+		(ScriptFolder.Migrations, nameof(DbLiveSettings.MigrationsFolder), ToFolder(projectSettings.MigrationsFolder)),
+		(ScriptFolder.Code, nameof(DbLiveSettings.CodeFolder), ToFolder(projectSettings.CodeFolder)),
+		(ScriptFolder.Tests, nameof(DbLiveSettings.TestsFolder), ToFolder(projectSettings.TestsFolder)),
+		(ScriptFolder.BeforeDeploy, nameof(DbLiveSettings.BeforeDeployFolder), ToFolder(projectSettings.BeforeDeployFolder)),
+		(ScriptFolder.AfterDeploy, nameof(DbLiveSettings.AfterDeployFolder), ToFolder(projectSettings.AfterDeployFolder))
 	];
 
 	/// <summary>
 	/// The project folders the file is in, as settings: <c>CodeFolder: "Code"</c>.
 	/// </summary>
-	private static IReadOnlyList<string> GetProjectFoldersOf(string relativePath, IReadOnlyList<(string Setting, string Folder)> projectFolders) =>
+	private static IReadOnlyList<string> GetProjectFoldersOf(string relativePath, IReadOnlyList<(ScriptFolder Type, string Setting, string Folder)> projectFolders) =>
 	[
 		.. projectFolders
 			.Where(folder => IsInFolder(relativePath, folder.Folder))
@@ -430,16 +399,25 @@ internal class DbLiveProject(
 	/// <summary>
 	/// A file DbLive never reads: outside the project folders and not the root settings.json.
 	/// </summary>
-	private static bool IsOutsideProjectFolders(string relativePath, IReadOnlyList<(string Setting, string Folder)> projectFolders) =>
+	private static bool IsOutsideProjectFolders(string relativePath, IReadOnlyList<(ScriptFolder Type, string Setting, string Folder)> projectFolders) =>
 		!projectFolders.Any(folder => IsInFolder(relativePath, folder.Folder))
-		&& !relativePath.Equals(SettingsAccessor.SettingsFileName, StringComparison.OrdinalIgnoreCase)
+		&& !IsRootSettingsFile(relativePath)
 		&& !IsHidden(relativePath);
+
+	private static bool IsRootSettingsFile(string relativePath) =>
+		relativePath.Equals(SettingsAccessor.SettingsFileName, StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>
 	/// A hidden file or a file of a hidden folder (.DS_Store, .gitkeep, .vs/): tools create them without asking, so the checks of
 	/// the project folders skip them.
 	/// </summary>
 	private static bool IsHidden(string relativePath) => relativePath.Split('/').Any(name => name.StartsWith('.'));
+
+	/// <summary>
+	/// The settings of a tool, <c>Code/.vscode/settings.json</c>, not a settings file in the wrong folder.
+	/// </summary>
+	private static bool IsHiddenSettingsFile(string relativePath, ScriptFolder folder) =>
+		folder != ScriptFolder.Migrations && ScriptFileNameParser.IsJson(relativePath) && IsHidden(relativePath);
 
 	/// <summary>
 	/// A folder from the settings ("Code", "db\Code", "/Code/") as a relative path: "Code", "db/Code".
@@ -461,16 +439,5 @@ internal class DbLiveProject(
 	{
 		int separatorIndex = relativePath.LastIndexOf('/');
 		return separatorIndex < 0 ? "" : relativePath[..separatorIndex];
-	}
-
-	/// <summary>
-	/// Matches the file name the way Directory.EnumerateFiles does on Windows, ignoring case on every OS.
-	/// </summary>
-	private static bool MatchesAny(string relativePath, IEnumerable<string> patterns)
-	{
-		string fileName = Path.GetFileName(relativePath);
-
-		return patterns.Any(pattern =>
-			FileSystemName.MatchesWin32Expression(FileSystemName.TranslateWin32Expression(pattern), fileName, ignoreCase: true));
 	}
 }

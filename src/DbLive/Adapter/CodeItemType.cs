@@ -7,7 +7,7 @@ internal enum CodeItemType
 {
 	Code,
 	/// <summary>
-	/// A breaking script of the Code folder (<c>breaking.sql</c>, <c>*.breaking.sql</c>, <c>b.sql</c>, <c>*.b.sql</c>).
+	/// A breaking script of the Code folder (<c>breaking.sql</c>, <c>*.breaking.sql</c>).
 	/// </summary>
 	Breaking
 }

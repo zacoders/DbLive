@@ -1,7 +1,7 @@
 ﻿namespace DbLive;
 
 /// <summary>
-/// Two files of the Migrations folder have the same version and type, such as <c>005.migration.sql</c> and <c>005.m.sql</c>.
+/// Two files of the Migrations folder have the same version and type, such as <c>005.migration.sql</c> and <c>005.phones.sql</c>.
 /// Nothing ran.
 /// </summary>
 [ExcludeFromCodeCoverage]

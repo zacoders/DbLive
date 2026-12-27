@@ -13,10 +13,10 @@ Tutorial: [Add a Stored Procedure and a Unit Test](stored-proc-and-unit-test.md)
 | Location | Which files are tests |
 |----------|-----------------------|
 | `Tests` and its subfolders | every `.sql` file except `setup.test.sql` |
-| `Code` and its subfolders | files matching `TestFilePatterns`: `test.*.sql`, `t.*.sql`, `*.test.sql`, `*.t.sql` by default, except `setup.test.sql` |
+| `Code` and its subfolders | every `*.test.sql` file except `setup.test.sql` |
 | `Migrations` and its subfolders | `<version>.<name>.test.sql`: a [test of the migration](migration-tests.md) of that version, on the rows of `<version>.setup.test.sql` |
 
-Keep a test next to the object it tests (`Code/dbo/GetUser.sql` and `Code/dbo/GetUser.test.sql`). Use `Tests` for checks that span several objects or verify data rules.
+Keep a test next to the object it tests (`Code/dbo/GetUser.sql` and `Code/dbo/GetUser.test.sql`). Several tests of one object are named `<object>.<case>.test.sql`: `GetUser.not-found.test.sql`. Use `Tests` for checks that span several objects or verify data rules.
 
 Write a test for every code object, at least one that calls it. A successful deployment does not show that the code works: SQL Server creates a procedure that reads a table that does not exist, and PostgreSQL creates a `plpgsql` function that reads a missing table or column. Both fail only when they are called, in a test or in production.
 
@@ -328,7 +328,7 @@ Code/
 
 - It applies to tests in its own folder only, not to subfolders.
 - It runs in the same transaction as the test, before it. Rows it inserts are visible to the test. Session state (temporary tables, variables, `SET` options) is not on SQL Server, where the test runs on a reset session and DbLive sets the isolation level of the test transaction before the test; on PostgreSQL the transaction is one session, and the test sees the temporary tables and settings of the setup. Use permanent tables: they work the same on both providers.
-- It is never a test itself and never deployed as code, whatever `TestFilePatterns` contains.
+- It is never a test itself and never deployed as code.
 - If it fails, the test does not run and fails with an error that names the setup file: `Setup file error (Tests/Orders/setup.test.sql): <error>`.
 
 ## Replacing dependencies

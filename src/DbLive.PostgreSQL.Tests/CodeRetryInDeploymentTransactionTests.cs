@@ -132,7 +132,7 @@ public class CodeRetryInDeploymentTransactionTests(PostgreSqlFixture fixture, IT
 			.AddFile("settings.json", """{ "TransactionWrapLevel": "Deployment" }""")
 			.AddFile("Migrations/001.migration.sql", "create table m ( x int );")
 			.AddFile("Code/a.sql", fileA)
-			// not b.sql: that is the name of a breaking script.
+			// not b.sql: DbLive does not recognize it, it was the short form of breaking.sql.
 			.AddFile("Code/c.sql", fileC);
 	}
 

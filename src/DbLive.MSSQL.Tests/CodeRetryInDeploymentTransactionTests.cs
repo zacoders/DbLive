@@ -113,7 +113,7 @@ public class CodeRetryInDeploymentTransactionTests(SqlServerIntegrationFixture f
 			.AddFile("settings.json", settings)
 			.AddFile("Migrations/001.migration.sql", "create table dbo.M ( x int );")
 			.AddFile("Code/a.sql", fileA)
-			// not b.sql: that is the name of a breaking script.
+			// not b.sql: DbLive does not recognize it, it was the short form of breaking.sql.
 			.AddFile("Code/c.sql", "create view dbo.C as select 1 as x;");
 	}
 }

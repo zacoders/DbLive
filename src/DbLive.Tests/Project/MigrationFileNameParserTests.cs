@@ -8,7 +8,7 @@ public class MigrationFileNameParserTests
 	public void Throws_When_Version_Is_Not_Number()
 	{
 		Assert.Throws<InvalidMigrationVersionException>(() =>
-			MigrationFileNameParser.GetMigrationInfo("abc.migration.sql"));
+			Parse("abc.migration.sql"));
 	}
 
 	[Theory]
@@ -18,14 +18,14 @@ public class MigrationFileNameParserTests
 	[InlineData("001 .migration.sql")]
 	public void Throws_When_Version_Is_Not_Only_Digits(string file)
 	{
-		Assert.Throws<InvalidMigrationVersionException>(() => MigrationFileNameParser.GetMigrationInfo(file));
+		Assert.Throws<InvalidMigrationVersionException>(() => Parse(file));
 	}
 
 	[Fact]
 	public void Invalid_Version_Message_Names_The_File_And_The_Version_Part()
 	{
 		InvalidMigrationVersionException ex = Assert.Throws<InvalidMigrationVersionException>(
-			() => MigrationFileNameParser.GetMigrationInfo("Migrations/_Old/+001.migration.sql"));
+			() => Parse("Migrations/_Old/+001.migration.sql"));
 
 		Assert.Equal("Invalid migration version in file 'Migrations/_Old/+001.migration.sql'. The version part '+001' must be digits only.", ex.Message);
 		// the same values as the timestamp check gives (MigrationVersionValidatorTests).
@@ -39,7 +39,7 @@ public class MigrationFileNameParserTests
 	public void Version_Larger_Than_Long_Is_Not_Called_Not_Digits(string version)
 	{
 		InvalidMigrationVersionException ex = Assert.Throws<InvalidMigrationVersionException>(
-			() => MigrationFileNameParser.GetMigrationInfo($"Migrations/{version}.migration.sql"));
+			() => Parse($"Migrations/{version}.migration.sql"));
 
 		Assert.Equal(
 			$"Invalid migration version in file 'Migrations/{version}.migration.sql'. The version '{version}' is larger than 9223372036854775807.",
@@ -50,8 +50,8 @@ public class MigrationFileNameParserTests
 	[Fact]
 	public void Version_Of_Long_MaxValue_And_Leading_Zeros_Is_Parsed()
 	{
-		Assert.Equal(long.MaxValue, MigrationFileNameParser.GetMigrationInfo("9223372036854775807.migration.sql").Version);
-		Assert.Equal(1, MigrationFileNameParser.GetMigrationInfo("000000000000000000001.migration.sql").Version);
+		Assert.Equal(long.MaxValue, Parse("9223372036854775807.migration.sql").Version);
+		Assert.Equal(1, Parse("000000000000000000001.migration.sql").Version);
 	}
 
 	[Theory]
@@ -60,46 +60,9 @@ public class MigrationFileNameParserTests
 	public void Empty_Or_Non_Ascii_Version_Is_Not_Digits(string file, string versionPart)
 	{
 		InvalidMigrationVersionException ex = Assert.Throws<InvalidMigrationVersionException>(
-			() => MigrationFileNameParser.GetMigrationInfo(file));
+			() => Parse(file));
 
 		Assert.EndsWith($"The version part '{versionPart}' must be digits only.", ex.Message);
-	}
-
-	[Theory]
-	[InlineData("001.migration.sql", nameof(MigrationItemType.Migration))]
-	[InlineData("001.m.sql", nameof(MigrationItemType.Migration))]
-	[InlineData("001.breaking.sql", nameof(MigrationItemType.Breaking))]
-	[InlineData("001.b.sql", nameof(MigrationItemType.Breaking))]
-	public void Parses_Explicit_Sql_Types_Correctly(string file, string expectedTypeName)
-	{
-		// MigrationItemType is internal: a public test method takes the name of the value.
-		MigrationItemType expectedType = Enum.Parse<MigrationItemType>(expectedTypeName);
-
-		MigrationItemInfo result = MigrationFileNameParser.GetMigrationInfo(file);
-
-		Assert.Equal(1, result.Version);
-		Assert.Equal(expectedType, result.MigrationItemType);
-		Assert.Equal(file, result.RelativePath);
-	}
-
-	[Theory]
-	[InlineData("001.migration.settings.json", nameof(MigrationItemType.MigrationSettings))]
-	[InlineData("001.m.s.json", nameof(MigrationItemType.MigrationSettings))]
-	[InlineData("001.m.settings.json", nameof(MigrationItemType.MigrationSettings))]
-	[InlineData("001.migration.s.json", nameof(MigrationItemType.MigrationSettings))]
-	[InlineData("001.breaking.settings.json", nameof(MigrationItemType.BreakingSettings))]
-	[InlineData("001.b.s.json", nameof(MigrationItemType.BreakingSettings))]
-	[InlineData("001.Breaking.Settings.json", nameof(MigrationItemType.BreakingSettings))]
-	public void Parses_Item_Settings_Json_Correctly(string file, string expectedTypeName)
-	{
-		// MigrationItemType is internal: a public test method takes the name of the value.
-		MigrationItemType expectedType = Enum.Parse<MigrationItemType>(expectedTypeName);
-
-		MigrationItemInfo result = MigrationFileNameParser.GetMigrationInfo(file);
-
-		Assert.Equal(expectedType, result.MigrationItemType);
-		Assert.Equal(1, result.Version);
-		Assert.Equal(file, result.RelativePath);
 	}
 
 	[Theory]
@@ -111,13 +74,16 @@ public class MigrationFileNameParserTests
 	[InlineData("001.u.s.json")]
 	[InlineData("001.Undo.Settings.json")]
 	[InlineData("001.undo.json")]
-	[InlineData("001.undo.txt")]
 	[InlineData("Old/001.undo.sql")]
+	// DbLive 2 took these for migrations
+	[InlineData("001.phones.undo.sql")]
+	[InlineData("001.phones.u.sql")]
+	[InlineData("001.migration.undo.sql")]
+	[InlineData("001.phones.undo.settings.json")]
 	public void Throws_When_File_Is_Undo_Script(string file)
 	{
-		// run as a migration named "undo", the file would undo its own version.
-		UndoNotSupportedException ex = Assert.Throws<UndoNotSupportedException>(() =>
-			MigrationFileNameParser.GetMigrationInfo(file));
+		// run as a migration, the file would undo its own version.
+		UndoNotSupportedException ex = Assert.Throws<UndoNotSupportedException>(() => Parse(file));
 
 		Assert.Equal(file, ex.RelativePath);
 		Assert.StartsWith($"{file} is an undo script.", ex.Message);
@@ -126,114 +92,121 @@ public class MigrationFileNameParserTests
 	}
 
 	[Theory]
-	[InlineData("001.migration.undo.sql", nameof(MigrationItemType.Migration), "undo")]
-	[InlineData("001.m.u.sql", nameof(MigrationItemType.Migration), "u")]
-	[InlineData("001.undo-orders.sql", nameof(MigrationItemType.Migration), "undo-orders")]
-	public void Undo_In_A_Name_Is_A_Name(string file, string expectedTypeName, string expectedName)
+	[InlineData("001.phones.undo.sql", "001.phones-undo.sql")]
+	[InlineData("001.undo.sql", null)]
+	[InlineData("001.phones.undo.settings.json", null)]
+	public void Undo_Script_That_Was_A_Migration_In_DbLive_2_Gets_Its_New_Name(string file, string? migrationName)
 	{
-		// MigrationItemType is internal: a public test method takes the name of the value.
-		MigrationItemType expectedType = Enum.Parse<MigrationItemType>(expectedTypeName);
+		// an applied migration must stay in the project, so "delete the file" is wrong for it.
+		UndoNotSupportedException ex = Assert.Throws<UndoNotSupportedException>(() => Parse(file));
 
-		MigrationItemInfo result = MigrationFileNameParser.GetMigrationInfo(file);
+		if (migrationName is null)
+		{
+			Assert.DoesNotContain("name it", ex.Message);
+		}
+		else
+		{
+			Assert.EndsWith($"If the file is the migration of its version, do not delete it: name it '{migrationName}'.", ex.Message);
+		}
+	}
 
-		Assert.Equal(expectedType, result.MigrationItemType);
-		Assert.Equal(expectedName, result.Name);
+	// the scripts of version 7, its settings file, the name that the settings file has to have. Null: the name is right.
+	[Theory]
+	[InlineData("007.phones.sql", "007.phones.settings.json", null)]
+	[InlineData("007.phones.sql", "Old/007.Phones.SETTINGS.Json", null)]
+	[InlineData("007.migration.sql", "007.migration.settings.json", null)]
+	[InlineData("007.phones.migration.sql", "007.phones.migration.settings.json", null)]
+	[InlineData("007.settings.sql", "007.settings.settings.json", null)]
+	[InlineData("007.phones.sql", "007.migration.settings.json", "007.phones.settings.json")]
+	[InlineData("007.phones.sql", "007.other.settings.json", "007.phones.settings.json")]
+	[InlineData("007.phones.sql", "007.phones.migration.settings.json", "007.phones.settings.json")]
+	[InlineData("007.phones.migration.sql", "007.phones.settings.json", "007.phones.migration.settings.json")]
+	[InlineData("007.phones.sql", "7.phones.settings.json", "007.phones.settings.json")]
+	[InlineData("007.phones.sql", "007.m.s.json", "007.phones.settings.json")]
+	[InlineData("007.phones.sql", "007.m.settings.json", "007.phones.settings.json")]
+	[InlineData("007.phones.sql", "007.m.s.phones.json", "007.phones.settings.json")]
+	[InlineData("007.phones.sql", "007.phones.json", "007.phones.settings.json")]
+	[InlineData("007.phones.sql", "007.config.json", "007.phones.settings.json")]
+	// a wrong name of the script too: both get their right names at once.
+	[InlineData("007.m.phones.sql", "007.m.s.json", "007.phones.settings.json")]
+	[InlineData("007.m.phones.sql", "007.phones.settings.json", null)]
+	[InlineData("007.m.sql", "007.migration.settings.json", null)]
+	[InlineData("007.dbo.Users.sql", "007.dbo.Users.settings.json", "007.dbo-Users.settings.json")]
+	public void Settings_File_Has_The_Name_Of_Its_Migration(string script, string settings, string? rightName)
+	{
+		AssertSettings([script, "007.breaking.sql"], settings, ScriptFileType.MigrationSettings, rightName);
+		AssertSettings([script], settings, ScriptFileType.MigrationSettings, rightName);
 	}
 
 	[Theory]
-	[InlineData("001.settings.json")]
-	[InlineData("001.s.json")]
-	[InlineData("001.settings.online-index.json")]
-	public void Throws_When_Old_Version_Settings_File_Name(string file)
+	[InlineData("007.breaking.sql", "007.breaking.settings.json", null)]
+	[InlineData("007.drop-phone.breaking.sql", "007.drop-phone.breaking.settings.json", null)]
+	[InlineData("007.drop-phone.breaking.sql", "007.breaking.settings.json", "007.drop-phone.breaking.settings.json")]
+	[InlineData("007.breaking.sql", "007.b.s.json", "007.breaking.settings.json")]
+	[InlineData("007.breaking.sql", "007.breaking.s.json", "007.breaking.settings.json")]
+	[InlineData("007.breaking.sql", "007.breaking.json", "007.breaking.settings.json")]
+	[InlineData("007.b.drop-phone.sql", "007.b.settings.json", "007.drop-phone.breaking.settings.json")]
+	public void Settings_File_Has_The_Name_Of_Its_Breaking_Script(string script, string settings, string? rightName)
 	{
-		ObsoleteMigrationSettingsFileException ex = Assert.Throws<ObsoleteMigrationSettingsFileException>(() =>
-			MigrationFileNameParser.GetMigrationInfo(file));
-
-		Assert.Contains("001.migration.settings.json", ex.Message);
+		AssertSettings(["007.phones.sql", script], settings, ScriptFileType.BreakingSettings, rightName);
 	}
 
-	[Fact]
-	public void Old_Version_Settings_File_In_Subfolder_Is_Named_By_Relative_Path()
+	private static void AssertSettings(string[] scripts, string settings, ScriptFileType type, string? rightName)
 	{
-		ObsoleteMigrationSettingsFileException ex = Assert.Throws<ObsoleteMigrationSettingsFileException>(() =>
-			MigrationFileNameParser.GetMigrationInfo("Migrations/Old/004.settings.json"));
+		ScriptFile file = MigrationFileNameParser.Parse([.. scripts, settings])[^1];
 
-		Assert.StartsWith("Migration settings file Migrations/Old/004.settings.json has the old name.", ex.Message);
-		Assert.Equal("Migrations/Old/004.settings.json", ex.RelativePath);
-		Assert.Equal("004.settings.json", ex.FileName);
+		Assert.Equal(settings, file.RelativePath);
+		Assert.Equal(type, file.Type);
+		Assert.Equal(rightName, file.NewFileName);
+		if (rightName is null)
+		{
+			Assert.Null(file.Problem);
+		}
+		else
+		{
+			Assert.StartsWith($"a settings file has the name of its script: '{rightName}' for '", file.Problem);
+		}
+	}
+
+	/// <summary>The checks of the version say that the script is missing, so its settings file with a valid name is no wrong name.</summary>
+	[Theory]
+	[InlineData("007.breaking.settings.json", null)]
+	[InlineData("007.drop-phone.breaking.settings.json", null)]
+	[InlineData("007.b.s.json", "007.breaking.settings.json")]
+	[InlineData("007.a.b.breaking.settings.json", "007.breaking.settings.json")]
+	[InlineData("007.phones-moved.breaking.test.settings.json", "007.breaking.settings.json")]
+	public void Settings_File_Without_A_Script(string settings, string? rightName)
+	{
+		ScriptFile file = MigrationFileNameParser.Parse(["007.phones.sql", settings])[^1];
+
+		Assert.Equal(ScriptFileType.BreakingSettings, file.Type);
+		Assert.Equal(rightName, file.NewFileName);
+		Assert.Equal(rightName is null, file.Problem is null);
 	}
 
 	[Theory]
-	[InlineData("001.migration.json")]
-	[InlineData("001.breaking.json")]
-	[InlineData("001.m.json")]
-	[InlineData("001.b.json")]
-	[InlineData("001.m.config.json")]
-	public void Throws_When_Json_Is_Not_Item_Settings(string file)
+	[InlineData("007.settings.json")]
+	[InlineData("007.s.json")]
+	public void Settings_File_Of_The_Whole_Version_From_DbLive_1(string settings)
 	{
-		Assert.Throws<UnknownMigrationSettingsException>(() =>
-			MigrationFileNameParser.GetMigrationInfo(file));
-	}
+		ScriptFile file = MigrationFileNameParser.Parse(["007.phones.sql", settings])[^1];
 
-	[Theory]
-	[InlineData("005.settings.sql", "settings")]
-	[InlineData("005.m.settings.sql", "settings")]
-	public void Settings_Word_In_Sql_File_Is_A_Name(string file, string expectedName)
-	{
-		MigrationItemInfo result = MigrationFileNameParser.GetMigrationInfo(file);
-
-		Assert.Equal(MigrationItemType.Migration, result.MigrationItemType);
-		Assert.Equal(expectedName, result.Name);
-	}
-
-	[Fact]
-	public void Unknown_Type_With_Sql_Defaults_To_Migration()
-	{
-		MigrationItemInfo result = MigrationFileNameParser.GetMigrationInfo("003.some-random.sql");
-
-		Assert.Equal(MigrationItemType.Migration, result.MigrationItemType);
-		Assert.Equal("some-random", result.Name);
-		Assert.Equal(3, result.Version);
-	}
-
-	[Fact]
-	public void Unknown_Type_With_Json_Throws_Settings_Exception()
-	{
-		Assert.Throws<UnknownMigrationSettingsException>(() =>
-			MigrationFileNameParser.GetMigrationInfo("004.custom.json"));
-	}
-
-	[Fact]
-	public void Unknown_Json_In_Subfolder_Is_Named_By_Relative_Path()
-	{
-		UnknownMigrationSettingsException ex = Assert.Throws<UnknownMigrationSettingsException>(() =>
-			MigrationFileNameParser.GetMigrationInfo("Migrations/Old/004.custom.json"));
-
-		Assert.StartsWith("Unknown migration settings file Migrations/Old/004.custom.json.", ex.Message);
-		Assert.Equal("Migrations/Old/004.custom.json", ex.RelativePath);
-	}
-
-	[Fact]
-	public void Item_Settings_Name_Is_The_Fourth_Part()
-	{
-		MigrationItemInfo result = MigrationFileNameParser.GetMigrationInfo("004.b.s.drop-column.json");
-
-		Assert.Equal(MigrationItemType.BreakingSettings, result.MigrationItemType);
-		Assert.Equal("drop-column", result.Name);
+		Assert.Equal("007.phones.settings.json", file.NewFileName);
+		Assert.Contains("the breaking script has a settings file of its own. The key MigrationTimeout is Timeout now.", file.Problem);
 	}
 
 	[Fact]
 	public void Parses_Timestamp_Version()
 	{
-		MigrationItemInfo result = MigrationFileNameParser.GetMigrationInfo("20250621143000.migration.sql");
+		ScriptFile result = Parse("20250621143000.migration.sql");
 
 		Assert.Equal(20250621143000L, result.Version);
-		Assert.Equal(MigrationItemType.Migration, result.MigrationItemType);
+		Assert.Equal(ScriptFileType.Migration, result.Type);
 	}
 
 	[Theory]
 	[InlineData("Migrations/_Old/020260808104925.migration.sql", "020260808104925")]
-	[InlineData("001.m.s.json", "001")]
+	[InlineData("001.phones.settings.json", "001")]
 	[InlineData("Migrations/001.sql", "001")]
 	public void Version_Part_Keeps_Leading_Zeros(string file, string expectedVersionPart)
 	{
@@ -241,34 +214,12 @@ public class MigrationFileNameParserTests
 	}
 
 	[Theory]
-	[InlineData("001.migration.SQL", nameof(MigrationItemType.Migration), "")]
-	[InlineData("001.B.Sql", nameof(MigrationItemType.Breaking), "")]
-	[InlineData("001.name.Sql", nameof(MigrationItemType.Migration), "name")]
-	[InlineData("001.m.s.JSON", nameof(MigrationItemType.MigrationSettings), "")]
-	[InlineData("001.B.Settings.Json", nameof(MigrationItemType.BreakingSettings), "")]
-	public void Parses_Extension_Ignoring_Case(string file, string expectedTypeName, string expectedName)
+	[InlineData("001.MIGRATION.sql", nameof(ScriptFileType.Migration))]
+	[InlineData("001.BREAKING.sql", nameof(ScriptFileType.Breaking))]
+	[InlineData("001.MIGRATION.SETTINGS.json", nameof(ScriptFileType.MigrationSettings))]
+	[InlineData("001.BREAKING.SETTINGS.json", nameof(ScriptFileType.BreakingSettings))]
+	public void Parses_Upper_Case_Parts_In_Turkish_Culture(string file, string expectedType)
 	{
-		// MigrationItemType is internal: a public test method takes the name of the value.
-		MigrationItemType expectedType = Enum.Parse<MigrationItemType>(expectedTypeName);
-
-		MigrationItemInfo result = MigrationFileNameParser.GetMigrationInfo(file);
-
-		Assert.Equal(1, result.Version);
-		Assert.Equal(expectedType, result.MigrationItemType);
-		Assert.Equal(expectedName, result.Name);
-		Assert.Equal(file, result.RelativePath);
-	}
-
-	[Theory]
-	[InlineData("001.MIGRATION.sql", nameof(MigrationItemType.Migration))]
-	[InlineData("001.BREAKING.sql", nameof(MigrationItemType.Breaking))]
-	[InlineData("001.MIGRATION.SETTINGS.json", nameof(MigrationItemType.MigrationSettings))]
-	[InlineData("001.BREAKING.SETTINGS.json", nameof(MigrationItemType.BreakingSettings))]
-	public void Parses_Upper_Case_Parts_In_Turkish_Culture(string file, string expectedTypeName)
-	{
-		// MigrationItemType is internal: a public test method takes the name of the value.
-		MigrationItemType expectedType = Enum.Parse<MigrationItemType>(expectedTypeName);
-
 		CultureInfo culture = CultureInfo.CurrentCulture;
 		try
 		{
@@ -276,9 +227,11 @@ public class MigrationFileNameParserTests
 			CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
 			Assert.Equal("ı", "I".ToLower(CultureInfo.CurrentCulture));
 
-			MigrationItemInfo result = MigrationFileNameParser.GetMigrationInfo(file);
+			ScriptFile result = Parse(file);
 
-			Assert.Equal(expectedType, result.MigrationItemType);
+			Assert.Null(result.Problem);
+			// ScriptFileType is internal: a public test method takes the name of the value.
+			Assert.Equal(expectedType, result.Type.ToString());
 			Assert.Equal("", result.Name);
 		}
 		finally
@@ -288,11 +241,10 @@ public class MigrationFileNameParserTests
 	}
 
 	[Fact]
-	public void Parses_Migration_Name_When_Present()
+	public void Other_Files_Are_Left_Out()
 	{
-		MigrationItemInfo result = MigrationFileNameParser.GetMigrationInfo("010.migration.create-users.sql");
-
-		Assert.Equal("create-users", result.Name);
-		Assert.Equal(10, result.Version);
+		Assert.Empty(MigrationFileNameParser.Parse(["readme.md", "001.undo.txt", "notes"]));
 	}
+
+	private static ScriptFile Parse(string relativePath) => Assert.Single(MigrationFileNameParser.Parse([relativePath]));
 }

@@ -12,7 +12,7 @@ Scripts/
     20260812090000.setup.test.sql
     20260812090000.phones-moved.test.sql
     20260815120000.indexes.sql
-    20260815120000.migration.settings.json
+    20260815120000.indexes.settings.json
   Code/                                optional
     schemas/sales.sql
     dbo/GetUser.sql
@@ -31,8 +31,8 @@ Scripts/
 |--------|----------|-----------|------|
 | `Migrations` | no | `*.sql` (except tests) and `*.json`, including subfolders | Once per database, in version order |
 | `Migrations` (tests) | no | `<version>.<name>.test.sql` and `<version>.setup.test.sql`, including subfolders | From xUnit, each in a new database; never in a deployment |
-| `Code` | no | `*.sql` (except test files, breaking scripts and `setup.test.sql`), including subfolders | When the file is new or changed |
-| `Code` (breaking scripts) | no | `breaking.sql`, `b.sql`, `*.breaking.sql`, `*.b.sql`, including subfolders, sorted by relative path | On **every** breaking deployment, before the breaking scripts of migrations |
+| `Code` | no | `*.sql` (except tests, breaking scripts and `setup.test.sql`), including subfolders | When the file is new or changed |
+| `Code` (breaking scripts) | no | `breaking.sql`, `*.breaking.sql`, including subfolders, sorted by relative path | On **every** breaking deployment, before the breaking scripts of migrations |
 | `Tests` | no | every `*.sql` except `setup.test.sql`, including subfolders | From xUnit, or with `RunAllTestsAsync()` |
 | `BeforeDeploy` | no | `*.sql`, including subfolders, sorted by relative path | On **every** deployment, before migrations |
 | `AfterDeploy` | no | `*.sql`, including subfolders, sorted by relative path | On **every** deployment, after breaking changes |
@@ -41,9 +41,9 @@ Every folder is optional; a missing folder is skipped. A project without `Migrat
 
 Nothing else may be in `Scripts`. A file outside these folders, other than `settings.json` in the root, stops the deployment with `FilesOutsideProjectFoldersException` before any of your scripts runs, because DbLive would never read it: a `PostDeployment` folder would never run, and a misspelled `setting.json` would leave every setting at its default. Keep other scripts and documents outside `Scripts`. Hidden files and folders, whose names start with a dot (`.DS_Store`, `.gitkeep`), do not count as outside; inside the project folders they are read like any other file.
 
-Folder names and file patterns are matched ignoring case. "Sorted by relative path" compares the path with `/` character by character, ignoring case, so the order is the same on every OS and machine: `01-users.sql`, `02-roles.sql`, `sub/01.sql`. Number the files to control the order.
+Folder and file names are matched ignoring case. "Sorted by relative path" compares the path with `/` character by character, ignoring case, so the order is the same on every OS and machine: `01-users.sql`, `02-roles.sql`, `sub/01.sql`. Number the files to control the order.
 
-Files with other extensions (`.txt`, `.md`) inside these folders are ignored, so notes can sit next to scripts. The one exception is a `.json` file in `Migrations` that is not an item settings file: it stops the deployment.
+Files with other extensions (`.txt`, `.md`) inside these folders are ignored, so notes can sit next to scripts. The one exception is a `.json` file with settings that DbLive would not read: it stops the deployment. Only a script of `Migrations` has a [settings file](configuration.md#item-settings), and the settings of the project are in the root.
 
 Two files whose paths differ only by case, such as `Code/dbo/GetUser.sql` and `Code/dbo/getuser.sql`, stop the deployment with `ScriptPathsDifferOnlyByCaseException` before any of your scripts runs, whatever their folder or extension. Such files can exist only on a case-sensitive file system (Linux), and DbLive identifies files ignoring case, so they would be one item. Rename or delete one of them.
 
@@ -52,60 +52,79 @@ On SQL Server, the path of a code file or of a breaking script under `Code`, rel
 !!! warning "Ship applied migrations with every build"
     Once a database has applied migrations, every build you deploy to it must contain them. If they are missing, for example because a migration file was deleted or the deployer was built from an older commit, the deployment fails with `DatabaseAheadOfProjectException` before it changes anything. DbLive does not roll back a database: see [Roll back a release](../deployment/migrations.md#roll-back-a-release).
 
-## Migration files
+## File names
+
+One format in every folder: **`[<version>.][<name>.]<type>.sql`**. The type is the last part of the name and a full word:
+
+| Folder | File | Names |
+|--------|------|-------|
+| `Migrations` | migration | `007.phones.sql`, `007.migration.sql`, `007.phones.migration.sql` |
+| | breaking script | `007.breaking.sql`, `007.phones.breaking.sql` |
+| | test | `007.phones-moved.test.sql` |
+| | test data | `007.setup.test.sql` |
+| | settings of a script | the name of the script with `.settings.json` in place of `.sql`: `007.phones.settings.json`, `007.breaking.settings.json` |
+| `Code` | object | `GetUser.sql`, `dbo.GetUser.sql` |
+| | breaking script | `GetUser.breaking.sql`, `breaking.sql` |
+| | test | `GetUser.test.sql`, `AddOrder.rejects-zero.test.sql` |
+| | test data | `setup.test.sql` |
+| `Tests` | test, test data | any `*.sql`, `setup.test.sql` |
+| `BeforeDeploy`, `AfterDeploy` | script | any `*.sql` |
+| root | settings | `settings.json` |
+
+Case does not matter: `001.Migration.SQL` is a migration.
+
+A name that DbLive does not recognize stops the deployment with `InvalidScriptNamesException` before any of your scripts runs. DbLive never guesses: a breaking script read as a migration would drop a column while the old application still uses it, and a test read as code would leave its rows in the database. The message lists every wrong name of the project, each with its right name:
 
 ```
-<version>.<type>.<name>.sql
-<version>.<name>.sql                 (no type: a migration)
-<version>.<item>.settings.json       (settings of the migration or breaking script)
-<version>.<name>.test.sql            (a test of the migration)
-<version>.setup.test.sql             (the data of the tests of the migration)
+2 file(s) have a name that DbLive does not recognize. Rename them:
+- 'Migrations/007.b.drop-phone.sql': the type is a full word and the last part of the name: '007.drop-phone.breaking.sql'.
+- 'Code/GetUser.tests.sql': a test is 'GetUser.test.sql'. If the file creates an object of the database, name it 'GetUser-tests.sql'.
+An applied script of the Migrations folder is found by its version and type, so a new name changes nothing in the database.
 ```
+
+| Wrong name | Right name |
+|------------|------------|
+| `007.b.drop-phone.sql`, `007.breaking.drop-phone.sql`: the type first | `007.drop-phone.breaking.sql` |
+| `007.m.sql`, `007.b.sql`, `Code/GetUser.b.sql`, `Code/GetUser.t.sql`: a short form | `007.migration.sql`, `007.breaking.sql`, `GetUser.breaking.sql`, `GetUser.test.sql` |
+| `005.dbo.Users.sql`: a dot in the name of a migration | `005.dbo-Users.sql` |
+| `007.phones.up.sql`: a type of another tool | `007.phones.sql` |
+| `007.settings.json`, `007.m.s.json`: not the name of a script | `007.phones.settings.json` for `007.phones.sql` |
+| `Code/breaking.GetUser.sql`, `Code/test.GetUser.sql`: the type first | `GetUser.breaking.sql`, `GetUser.test.sql` |
+| `Code/GetUser.tests.sql`, `Code/GetUser.spec.sql`, `Code/setup.sql` | `GetUser.test.sql`, `setup.test.sql` |
+| `AfterDeploy/statuses.test.sql`, `Tests/drop-old.breaking.sql`: a type that the folder does not have | in the folder where it belongs, or `statuses-test.sql` |
+
+!!! warning "Two names that DbLive cannot check"
+    `Code/get_user_test.sql` can be a function, and `Migrations/008.drop-phone-breaking.sql` a migration, so DbLive reads them as such. A test and a breaking script have their type after a **dot**: `get_user.test.sql`, `008.drop-phone.breaking.sql`.
+
+## Migration files
 
 **Version.** The first part of the name, a whole number of digits only, at most 9223372036854775807 (64-bit). `001`, `1` and `20260808104925` are valid, `+001` and `-5` are not; `001` and `1` are the same version. For teams, use UTC timestamps (`yyyyMMddHHmmss`) so that branches do not collide, and set `"EnforceTimestampVersion": true` to reject anything else.
 
-**Type.** Case-insensitive, with a short form:
+**Type.** A migration needs no type: `20260808104925.create-users.sql`. Every version must have one migration. A breaking script, the destructive part that runs only in a breaking deployment, ends with `.breaking.sql`; a version has at most one.
 
-| Type | Short | Extension | Meaning |
-|------|-------|-----------|---------|
-| `migration` | `m` | `.sql` | The forward change. Every version must have one. |
-| `breaking` | `b` | `.sql` | Destructive part, run only in a breaking deployment. |
+There are no undo scripts. An undo file (`005.undo.sql`, `005.phones.undo.sql`, `005.u.sql`, `005.undo.settings.json`) stops the deployment with `UndoNotSupportedException` before any of your scripts runs: delete it. See [Roll back a release](../deployment/migrations.md#roll-back-a-release).
 
-There are no undo scripts. A file whose type part is `undo` or `u` (`005.undo.sql`, `005.u.sql`, `005.undo.settings.json`) stops the deployment with `UndoNotSupportedException` before any of your scripts runs: delete it. See [Roll back a release](../deployment/migrations.md#roll-back-a-release).
+**Name.** Free text without dots, for humans only. The words `migration`, `breaking` and `test` are types and not names.
 
-**Name.** Free text, for humans only. If the second part of the file name is not a type, the file is a migration and that part is its name: `20260808104925.create-users.sql` is a migration named `create-users`.
+**Tests.** A `.sql` file whose last part is `test` is a [migration test](../unit-testing/migration-tests.md) and never runs in a deployment: `007.phones-moved.test.sql`, with its data in `007.setup.test.sql`. A name that only looks like one (`007.setup.tests.sql`, `007.phones.old.test.sql`, `007.test.sql`) is an error, so test data never runs as a migration. For a migration use a name without that part: `005.phones-test.sql`.
 
-**Tests.** A `.sql` file whose last part is `test` is a [migration test](../unit-testing/migration-tests.md) and never runs in a deployment: `007.phones-moved.test.sql`, with its data in `007.setup.test.sql`. The name of a test has no dots. A name that only looks like a test (`007.setup.tests.sql`, `007.phones.old.test.sql`, `007.test.sql`) stops the deployment with `InvalidScriptNamesException`, which gives the right name, so test data never runs as a migration. For a migration use a name without that part: `005.phones-test.sql`.
 
-**Extension.** `.sql` for scripts, `.json` for settings, in any case: `001.migration.SQL` is a migration.
+**Settings.** A migration or breaking script can have a file with its own [settings](configuration.md#item-settings). It has the name of the script: `20260815120000.indexes.settings.json` for `20260815120000.indexes.sql`, `005.breaking.settings.json` for `005.breaking.sql`. A settings file needs its script.
 
-**Settings.** A `.json` file `<version>.<item>.settings.json` holds the [settings](configuration.md#item-settings) of one script of that version: `migration` or `breaking`. Short forms combine: `<version>.m.s.json`, `<version>.b.settings.json`, `<version>.breaking.s.json`. A settings file needs its script. The old `<version>.settings.json` is rejected with a hint to the new name.
-
-| File | Version | Type | Name |
-|------|---------|------|------|
-| `001.migration.sql` | 1 | migration | |
-| `003.m.orders.sql` | 3 | migration | orders |
-| `005.breaking.sql` | 5 | breaking | |
-| `004.migration.settings.json` | 4 | settings of the migration | |
-| `005.b.s.json` | 5 | settings of the breaking script | |
-| `20260808104925.create-users.sql` | 20260808104925 | migration | create-users |
-| `007.setup.test.sql` | 7 | data of the tests of the migration | |
-| `007.phones-moved.test.sql` | 7 | test of the migration | phones-moved |
-
-Migrations are matched by version and type, not by path. You can move old migrations into a subfolder such as `Migrations/Old/` at any time. Their rows in `dblive.migration` keep the old `relative_path`.
+Migrations are matched by version and type, not by path. You can rename an applied migration, or move old ones into a subfolder such as `Migrations/Old/`, at any time. Their rows in `dblive.migration` keep the old `relative_path` and `name`.
 
 ## Code files
 
 Any `*.sql` file under `Code` that is not a test and not a breaking script is a code object: a procedure, function, view, trigger or schema. Organise subfolders as you like (by schema, by object type). A file is executed again whenever its content changes, so it must be safe to run repeatedly: `create or alter` on SQL Server, `create or replace` (or `drop ... if exists` followed by `create`) on PostgreSQL. See [Code Deployment](../deployment/code.md).
 
-`breaking.sql`, `b.sql`, `*.breaking.sql` and `*.b.sql` under `Code` are breaking scripts: they drop old versions of code objects in the breaking phase, on every breaking deployment, so they must be idempotent (`drop ... if exists`). Keep `GetUser.breaking.sql` next to `GetUser.sql`, or one `breaking.sql` per folder. A name that is also a test file name (`test.breaking.sql`, `t.b.sql` with the default patterns) stops the deployment with `BreakingScriptMatchesTestPatternException`. See [Dropping an old procedure version](../deployment/breaking-changes.md#dropping-an-old-procedure-version).
+`breaking.sql` and `*.breaking.sql` under `Code` are breaking scripts: they drop old versions of code objects in the breaking phase, on every breaking deployment, so they must be idempotent (`drop ... if exists`). Keep `GetUser.breaking.sql` next to `GetUser.sql`, or one `breaking.sql` per folder. See [Dropping an old procedure version](../deployment/breaking-changes.md#dropping-an-old-procedure-version).
 
 ## Test files
 
 - In `Tests`, every `.sql` file except `setup.test.sql` is a test.
-- In `Code`, files matching `TestFilePatterns` are tests: `test.*.sql`, `t.*.sql`, `*.test.sql`, `*.t.sql` by default. Keep `GetUser.test.sql` next to `GetUser.sql`.
+- In `Code`, every `*.test.sql` except `setup.test.sql` is a test. Keep `GetUser.test.sql` next to `GetUser.sql`. Several tests of one object are named `<object>.<case>.test.sql`: `AddOrder.rejects-zero.test.sql`.
 - `setup.test.sql` runs before each test in the **same** folder (not in subfolders), in `Tests` and in `Code`. It is not a test and is never deployed as code.
-- In `Migrations`, `<version>.<name>.test.sql` is a test of the migration of that version, and `<version>.setup.test.sql` is its data. These names are fixed; `TestFilePatterns` does not change them. See [Migration Tests](../unit-testing/migration-tests.md).
+- In `Migrations`, `<version>.<name>.test.sql` is a test of the migration of that version, and `<version>.setup.test.sql` is its data. See [Migration Tests](../unit-testing/migration-tests.md).
 
 See [Unit Testing](../unit-testing/index.md).
 

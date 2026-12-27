@@ -77,7 +77,7 @@ A deployment never runs these tests. `RunAllTestsAsync` and the [deployment test
 ## Rules
 
 - **One setup per version, and any number of tests.** A test without a setup, a setup without a test and two setups of one version are errors.
-- **The names are fixed**: `<version>.setup.test.sql` and `<version>.<name>.test.sql`, without a dot in the name. `TestFilePatterns` does not change them. A name that only looks like one, such as `007.setup.tests.sql`, is an error with the right name in its message, so that test data never runs as a migration.
+- **The names are fixed**: `<version>.setup.test.sql` and `<version>.<name>.test.sql`, without a dot in the name (see [File names](../project/structure.md#file-names)). A name that only looks like one, such as `007.setup.tests.sql`, is an error with the right name in its message, so that test data never runs as a migration.
 - **The number binds the files, not the folder**: `7.phones-moved.test.sql` in any subfolder of `Migrations` belongs to `007.migration.sql`.
 - **The code of the project is not deployed**: no code objects, no breaking scripts of the Code folder, no AfterDeploy. A trigger in `Code` does not fire during the migration.
 - **Rows that earlier migrations insert are there too.** Give your rows ids of their own, and select only them in the test.

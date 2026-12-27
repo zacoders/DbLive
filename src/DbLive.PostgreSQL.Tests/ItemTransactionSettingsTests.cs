@@ -21,7 +21,7 @@ public class ItemTransactionSettingsTests(PostgreSqlFixture fixture, ITestOutput
 			.AddFile("Migrations/002.migration.settings.json", NoTransaction)
 			.AddFile("Migrations/003.migration.sql", "alter table t1 add column if not exists code text null;")
 			.AddFile("Migrations/003.breaking.sql", "vacuum t1;")
-			.AddFile("Migrations/003.b.s.json", NoTransaction);
+			.AddFile("Migrations/003.breaking.settings.json", NoTransaction);
 
 		DbLiveBuilder builder = CreateBuilder(project);
 

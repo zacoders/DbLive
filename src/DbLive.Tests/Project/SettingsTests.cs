@@ -93,8 +93,12 @@ public class SettingsTests
 	[InlineData("settings.json", """{ "TestsFolder": null }""", "'TestsFolder'")]
 	[InlineData("settings.json", """{ "BeforeDeployFolder": null }""", "'BeforeDeployFolder'")]
 	[InlineData("settings.json", """{ "AfterDeployFolder": null }""", "'AfterDeployFolder'")]
-	[InlineData("settings.json", """{ "TestFilePatterns": null }""", "'TestFilePatterns'")]
-	[InlineData("settings.json", """{ "TestFilePatterns": [ "*.test.sql", null ] }""", "$.TestFilePatterns[1]")]
+	// removed in 3.0.0: the error says to rename the tests first, whatever the value is.
+	[InlineData("settings.json", """{ "TestFilePatterns": [ "*_test.sql" ] }""", "First rename every file of the Code folder that matches its patterns to '<name>.test.sql', then delete the key")]
+	[InlineData("settings.json", """{ "TestFilePatterns": null }""", "to '<name>.test.sql', then delete the key")]
+	[InlineData("settings.json", """{ "MaxCodeDeployRetries": 5, "TestFilePatterns": [] /* no tests */ }""", "Path: $.TestFilePatterns.")]
+	// not a key of the root object.
+	[InlineData("settings.json", """[ "TestFilePatterns" ]""", "could not be converted")]
 	[InlineData("settings.json", """{ "CodeSubFoldersDeploymentOrder": null }""", "'CodeSubFoldersDeploymentOrder'")]
 	[InlineData("settings.json", """{ "CodeSubFoldersDeploymentOrder": [ null ] }""", "$.CodeSubFoldersDeploymentOrder[0]")]
 	// null is an error for every key: no ID is a missing key.

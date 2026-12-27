@@ -54,16 +54,6 @@ public class MigrationTestFilesTests
 	}
 
 	[Fact]
-	public async Task Test_file_patterns_of_the_project_do_not_change_the_names()
-	{
-		MockSet mockSet = new();
-		mockSet.SettingsAccessor.GetProjectSettingsAsync().Returns(new DbLiveSettings { TestFilePatterns = ["*.spec.sql"] });
-		mockSet.ScriptSource.AddFiles("Migrations/007.migration.sql", "Migrations/007.setup.test.sql", "Migrations/007.phones.test.sql");
-
-		_ = Assert.Single(await mockSet.CreateUsingMocks<DbLiveProject>().GetMigrationTestsAsync());
-	}
-
-	[Fact]
 	public async Task Version_of_a_test_is_validated_as_the_one_of_a_migration()
 	{
 		MockSet mockSet = new();
@@ -107,8 +97,11 @@ public class MigrationTestFilesTests
 	[InlineData("007.m.phones.test.sql", "'007.m-phones.test.sql'", "'007.migration.sql'")]
 	[InlineData("007.dbo.Users.test.sql", "'007.dbo-Users.test.sql'", "'007.dbo-Users-test.sql'")]
 	[InlineData("007.Phones.Old.TESTS.SQL", "'007.Phones-Old.test.sql'", "'007.Phones-Old-TESTS.sql'")]
-	[InlineData("007.test.sql", "'007.<name>.test.sql'", "'007.<name>.sql'")]
-	[InlineData("007..test.sql", "'007.<name>.test.sql'", "'007.<name>.sql'")]
+	// DbLive 2 read them as a breaking script and a migration with the name "test".
+	[InlineData("007.b.test.sql", "'007.<name>.test.sql'", "'007.breaking.sql'")]
+	[InlineData("007.migration.test.sql", "'007.<name>.test.sql'", "'007.migration.sql'")]
+	[InlineData("007.test.sql", "'007.<name>.test.sql'", "'007.migration.sql'")]
+	[InlineData("007..test.sql", "'007.<name>.test.sql'", "'007.migration.sql'")]
 	public async Task Wrong_name_of_a_test_is_an_error_with_the_right_one(string fileName, string testName, string? scriptName)
 	{
 		foreach (string[] otherFiles in new string[][] { [], ["Migrations/007.migration.sql"] })
@@ -149,7 +142,8 @@ public class MigrationTestFilesTests
 				"2 file(s) have a name that DbLive does not recognize. Rename them:",
 				"- 'Migrations/007.setup.tests.sql': the data of the tests of a version is one file for all of them, '007.setup.test.sql'.",
 				"- 'Migrations/008.phones.tests.sql': a test is '008.<name>.test.sql', without a dot in its name: '008.phones.test.sql'. "
-				+ "If the file is not a test, name it '008.phones-tests.sql'."
+				+ "If the file is the migration, name it '008.phones-tests.sql'.",
+				"An applied script of the Migrations folder is found by its version and type, so a new name changes nothing in the database."
 			),
 			ex.Message
 		);
@@ -160,7 +154,6 @@ public class MigrationTestFilesTests
 	[InlineData("007.phones-test.sql")]
 	[InlineData("007.test-phones.sql")]
 	[InlineData("007.setup.sql")]
-	[InlineData("007.migration.test-data.sql")]
 	public async Task Name_without_the_type_of_a_test_is_a_migration(string fileName)
 	{
 		DbLiveProject project = CreateProject(source => source.AddFile($"Migrations/{fileName}"));
@@ -223,28 +216,17 @@ public class MigrationTestFilesTests
 		Assert.Contains("- 'Migrations/008.a.test.sql', 'Migrations/008.c.test.sql' have no data: add 'Migrations/008.setup.test.sql'", ex.Message);
 	}
 
-	/// <summary>DbLive 2 read it as a breaking script with the name "test".</summary>
-	[Fact]
-	public async Task Breaking_script_named_as_a_test_gets_its_new_name()
-	{
-		DbLiveProject project = CreateProject(source => source.AddFiles("Migrations/002.m.sql", "Migrations/002.b.test.sql"));
-
-		MigrationTestFilesException ex = await Assert.ThrowsAsync<MigrationTestFilesException>(project.GetMigrationsAsync);
-
-		Assert.EndsWith("If 'Migrations/002.b.test.sql' is not a test, name it '002.breaking.sql'.", ex.Message);
-	}
-
 	[Theory]
-	[InlineData("005.phones.test.sql", "005.phones-test.sql")]
-	[InlineData("005.m.test.sql", "005.migration.sql")]
-	public async Task Migration_named_as_a_test_gets_its_new_name(string fileName, string newName)
+	[InlineData("005.phones.test.sql", "a test", "005.phones-test.sql")]
+	[InlineData("005.phones.breaking.sql", "a breaking script", "005.phones-breaking.sql")]
+	public async Task Migration_named_as_another_type_gets_its_new_name(string fileName, string type, string newName)
 	{
 		DbLiveProject project = CreateProject(source => source.AddFiles("Migrations/004.migration.sql", $"Migrations/{fileName}"));
 
 		MigrationItemMustExistsException ex = await Assert.ThrowsAsync<MigrationItemMustExistsException>(project.GetMigrationsAsync);
 
 		Assert.Equal([$"Migrations/{fileName}"], ex.RelativePaths);
-		Assert.Contains($"'Migrations/{fileName}' is a test by its name: if it is the migration, name it '{newName}'.", ex.Message);
+		Assert.Contains($"'Migrations/{fileName}' is {type} by its name: if it is the migration, name it '{newName}'.", ex.Message);
 	}
 
 	/// <summary>Test data under the name of a migration goes to production, so the message does not offer one.</summary>

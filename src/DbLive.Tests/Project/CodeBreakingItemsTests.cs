@@ -3,7 +3,7 @@ namespace DbLive.Tests.Project;
 public class CodeBreakingItemsTests
 {
 	[Fact]
-	public async Task Breaking_scripts_of_the_Code_folder_are_found_by_full_and_short_names()
+	public async Task Breaking_scripts_of_the_Code_folder_are_found_by_their_names()
 	{
 		MockSet mockSet = new();
 
@@ -12,15 +12,15 @@ public class CodeBreakingItemsTests
 			.AddFiles(
 				"Code/dbo/GetUser.sql",
 				"Code/dbo/breaking.sql",
-				"Code/sales/GetOrder.b.sql",
-				"Code/sales/B.SQL",
+				"Code/sales/GetOrder.breaking.sql",
+				"Code/sales/BREAKING.SQL",
 				"Code/sales/Old.Breaking.Sql",
 				// not breaking names
 				"Code/sales/breaking-news.sql",
-				"Code/sales/b.sql.txt",
+				"Code/sales/breaking.sql.txt",
 				// breaking scripts of a migration, a test and an AfterDeploy script, not of the Code folder
 				"Migrations/001.migration.sql",
-				"Migrations/001.b.sql",
+				"Migrations/001.breaking.sql",
 				"Tests/t.b.sql",
 				"AfterDeploy/b.sql"
 			);
@@ -34,8 +34,8 @@ public class CodeBreakingItemsTests
 			[
 				"Code/dbo/breaking.sql",
 				"Code/dbo/GetUser.breaking.sql",
-				"Code/sales/B.SQL",
-				"Code/sales/GetOrder.b.sql",
+				"Code/sales/BREAKING.SQL",
+				"Code/sales/GetOrder.breaking.sql",
 				"Code/sales/Old.Breaking.Sql"
 			],
 			items.Select(i => i.FileData.RelativePath)
@@ -55,9 +55,8 @@ public class CodeBreakingItemsTests
 			"Code/GetUser.sql",
 			"Code/GetUser.test.sql",
 			"Code/GetUser.breaking.sql",
-			"Code/GetUser.b.sql",
-			"Code/breaking.sql",
-			"Code/b.sql"
+			"Code/GetUser.name-column.breaking.sql",
+			"Code/breaking.sql"
 		);
 
 		DbLiveProject project = mockSet.CreateUsingMocks<DbLiveProject>();
@@ -68,7 +67,7 @@ public class CodeBreakingItemsTests
 		TestItem test = Assert.Single(await project.GetTestsAsync());
 		Assert.Equal("Code/GetUser.test.sql", test.FileData.RelativePath);
 
-		Assert.Equal(4, (await project.GetCodeBreakingItemsAsync()).Count);
+		Assert.Equal(3, (await project.GetCodeBreakingItemsAsync()).Count);
 	}
 
 	[Fact]
@@ -95,12 +94,12 @@ public class CodeBreakingItemsTests
 			CodeFolder = @"db\Code"
 		});
 
-		mockSet.ScriptSource.AddFiles("db/Code/GetUser.sql", "db/Code/GetUser.b.sql");
+		mockSet.ScriptSource.AddFiles("db/Code/GetUser.sql", "db/Code/GetUser.breaking.sql");
 
 		DbLiveProject project = mockSet.CreateUsingMocks<DbLiveProject>();
 
 		GenericItem item = Assert.Single(await project.GetCodeBreakingItemsAsync());
-		Assert.Equal("db/Code/GetUser.b.sql", item.FileData.RelativePath);
+		Assert.Equal("db/Code/GetUser.breaking.sql", item.FileData.RelativePath);
 	}
 
 	[Fact]
@@ -113,54 +112,5 @@ public class CodeBreakingItemsTests
 		DbLiveProject project = mockSet.CreateUsingMocks<DbLiveProject>();
 
 		Assert.Empty(await project.GetCodeBreakingItemsAsync());
-	}
-
-	[Theory]
-	[InlineData("Code/dbo/test.breaking.sql")]
-	[InlineData("Code/dbo/t.b.sql")]
-	[InlineData("Code/dbo/test.b.sql")]
-	[InlineData("Code/dbo/T.Breaking.SQL")]
-	public async Task Breaking_name_that_matches_a_test_pattern_fails_every_read(string relativePath)
-	{
-		MockSet mockSet = new();
-
-		mockSet.ScriptSource.AddFiles("Migrations/001.migration.sql", "Code/dbo/GetUser.sql", relativePath);
-
-		DbLiveProject project = mockSet.CreateUsingMocks<DbLiveProject>();
-
-		// the deployment reads migrations first, so it stops before anything is deployed.
-		BreakingScriptMatchesTestPatternException ex =
-			await Assert.ThrowsAsync<BreakingScriptMatchesTestPatternException>(project.GetMigrationsAsync);
-
-		Assert.Equal(relativePath, ex.RelativePath);
-		Assert.Contains($"'{relativePath}'", ex.Message);
-
-		_ = await Assert.ThrowsAsync<BreakingScriptMatchesTestPatternException>(project.GetCodeGroupsAsync);
-		_ = await Assert.ThrowsAsync<BreakingScriptMatchesTestPatternException>(project.GetCodeBreakingItemsAsync);
-		_ = await Assert.ThrowsAsync<BreakingScriptMatchesTestPatternException>(project.GetTestsAsync);
-		_ = await Assert.ThrowsAsync<BreakingScriptMatchesTestPatternException>(() => project.GetFolderItemsAsync(ProjectFolder.AfterDeploy));
-	}
-
-	[Fact]
-	public async Task With_other_test_patterns_a_breaking_name_is_a_breaking_script()
-	{
-		MockSet mockSet = new();
-
-		mockSet.SettingsAccessor.GetProjectSettingsAsync().Returns(new DbLiveSettings
-		{
-			TestFilePatterns = ["*.spec.sql"]
-		});
-
-		mockSet.ScriptSource.AddFiles("Code/test.breaking.sql", "Code/GetUser.spec.sql", "Tests/t.b.sql");
-
-		DbLiveProject project = mockSet.CreateUsingMocks<DbLiveProject>();
-
-		GenericItem item = Assert.Single(await project.GetCodeBreakingItemsAsync());
-		Assert.Equal("Code/test.breaking.sql", item.FileData.RelativePath);
-
-		Assert.Equal(
-			["Tests/t.b.sql", "Code/GetUser.spec.sql"],
-			(await project.GetTestsAsync()).Select(t => t.FileData.RelativePath)
-		);
 	}
 }

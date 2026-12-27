@@ -14,7 +14,7 @@ public class CodeBreakingDeployerTests
 		});
 
 		GenericItem item1 = GetItem("Code/dbo/GetOrder.breaking.sql", "drop proc if exists dbo.GetOrder_v1");
-		GenericItem item2 = GetItem("Code/dbo/GetUser.b.sql", "drop proc if exists dbo.GetUser_v1");
+		GenericItem item2 = GetItem("Code/dbo/GetUser.v1.breaking.sql", "drop proc if exists dbo.GetUser_v1");
 
 		ProjectSnapshot project = ProjectSnapshots.Empty with { CodeBreakingItems = [item1, item2] };
 
@@ -31,11 +31,11 @@ public class CodeBreakingDeployerTests
 			mockSet.DbLiveDA.ExecuteNonQueryAsync("drop proc if exists dbo.GetOrder_v1", TranIsolationLevel.RepeatableRead, TimeSpan.FromMinutes(2));
 			mockSet.DbLiveDA.SaveCodeItemAsync(Arg.Is<CodeItemDto>(d => d.RelativePath == "Code/dbo/GetOrder.breaking.sql"));
 			mockSet.DbLiveDA.ExecuteNonQueryAsync("drop proc if exists dbo.GetUser_v1", TranIsolationLevel.RepeatableRead, TimeSpan.FromMinutes(2));
-			mockSet.DbLiveDA.SaveCodeItemAsync(Arg.Is<CodeItemDto>(d => d.RelativePath == "Code/dbo/GetUser.b.sql"));
+			mockSet.DbLiveDA.SaveCodeItemAsync(Arg.Is<CodeItemDto>(d => d.RelativePath == "Code/dbo/GetUser.v1.breaking.sql"));
 		});
 
 		await mockSet.DbLiveDA.Received(1).SaveCodeItemAsync(Arg.Is<CodeItemDto>(d =>
-			d.RelativePath == "Code/dbo/GetUser.b.sql"
+			d.RelativePath == "Code/dbo/GetUser.v1.breaking.sql"
 			&& d.ItemType == CodeItemType.Breaking
 			&& d.Status == CodeItemStatus.Applied
 			&& d.ContentHash == item2.FileData.ContentHash

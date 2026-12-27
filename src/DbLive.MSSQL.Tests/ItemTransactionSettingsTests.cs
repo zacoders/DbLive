@@ -21,7 +21,7 @@ public class ItemTransactionSettingsTests(SqlServerIntegrationFixture fixture, I
 			.AddFile("Migrations/002.migration.settings.json", NoTransaction)
 			.AddFile("Migrations/003.migration.sql", "alter table dbo.t1 add code nvarchar(10) null;")
 			.AddFile("Migrations/003.breaking.sql", "alter database current set recovery simple;")
-			.AddFile("Migrations/003.b.s.json", NoTransaction);
+			.AddFile("Migrations/003.breaking.settings.json", NoTransaction);
 
 		DbLiveBuilder builder = CreateBuilder(project);
 

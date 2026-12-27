@@ -21,8 +21,7 @@ Migrations/
 
 To upgrade, build and run the tests, or deploy to a test database. Nothing to do unless an error names your files; nothing runs before it:
 
-- `005.phones.test.sql`, a migration until now, is a test. Rename it to `005.phones-test.sql`. The same for a breaking script with such a name: `005.b.test.sql` → `005.breaking.sql`. An applied file is found by its version and does not run again.
-- A migration whose name has more parts and ends with `.test.sql` or `.tests.sql`, such as `005.dbo.Users.test.sql`, stops with `InvalidScriptNamesException`, which gives the new name of each file. `005.test.sql` too.
+- `005.phones.test.sql`, a migration until now, is a test. Rename it to `005.phones-test.sql`. An applied migration is found by its version and does not run again. The names of the other files change in this release too, see the note on the format of file names.
 - When you wrote your own `IDbLiveFixtureBuilder`: `GetBuilderAsync` is called once more for each test of a migration, and must return a new builder with a new database name each time. Without such tests nothing changes.
 
 ## Goal
@@ -389,7 +388,7 @@ A migration is tested on prepared rows, as "Files" and "Direction" describe: `<v
 - **Tests**: `MigrationTestFilesTests`, `MigrationTestRunTests` and `NamedTablesTests` (unit), `MigrationTestTests` for each engine (integration), and the recipe without xUnit in `TestsWithoutXunitRecipeTests`. The demos run their migration tests on xUnit v3 and MSTest.
 
 ## See also
-- `1001-one-file-name-format.md`: one strict format of names for all folders. The rule for the names here is its part for the tests
+- `done/1001-one-file-name-format.md`: one strict format of names for all folders. The rule for the names here is its part for the tests
 - `1002-test-deployed-as-code.md`: a test under a wrong name is found by the assert it returns
 - `done/0099-08-rerun-deadlocked-tests.md`, `done/0099-08-01-tests-see-objects-of-other-tests.md`: schema changes inside the rolled-back transaction of a test
 - `ideas/migration-breaking-change-check.md`: also needs a deployment up to a version, with a schema snapshot after each

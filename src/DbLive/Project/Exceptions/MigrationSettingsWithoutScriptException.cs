@@ -1,8 +1,8 @@
 namespace DbLive;
 
 /// <summary>
-/// A settings file of the Migrations folder has no script of its type: a <c>&lt;version&gt;.breaking.settings.json</c> without
-/// <c>&lt;version&gt;.breaking.sql</c>. Nothing ran.
+/// A settings file of the Migrations folder has no script of its type: a <c>007.breaking.settings.json</c> without
+/// <c>007.breaking.sql</c>. Nothing ran.
 /// </summary>
 [ExcludeFromCodeCoverage]
 public sealed class MigrationSettingsWithoutScriptException : Exception

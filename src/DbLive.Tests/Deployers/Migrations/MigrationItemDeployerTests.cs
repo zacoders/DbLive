@@ -25,7 +25,7 @@ public class MigrationItemDeployerTests
 			FileData = new FileData
 			{
 				Content = $"-- some sql migration content",
-				RelativePath = "db/migrations/001.m.some-migration.sql"
+				RelativePath = "db/migrations/001.some-migration.sql"
 			}
 		};
 
@@ -75,7 +75,7 @@ public class MigrationItemDeployerTests
 			FileData = new FileData
 			{
 				Content = "-- some breaking change",
-				RelativePath = "db/migrations/001.b.drop-column.sql"
+				RelativePath = "db/migrations/001.drop-column.breaking.sql"
 			}
 		};
 
@@ -135,7 +135,7 @@ public class MigrationItemDeployerTests
 			FileData = new FileData
 			{
 				Content = "-- broken sql",
-				RelativePath = "db/migrations/002.m.broken.sql"
+				RelativePath = "db/migrations/002.broken.sql"
 			}
 		};
 
@@ -145,7 +145,7 @@ public class MigrationItemDeployerTests
 		// Assert
 		MigrationDeploymentException ex = await Assert.ThrowsAsync<MigrationDeploymentException>(act);
 		Assert.Equal("""
-			Error deploying db/migrations/002.m.broken.sql file.
+			Error deploying db/migrations/002.broken.sql file.
 			some sql error
 			""".ReplaceLineEndings(), ex.Message.ReplaceLineEndings());
 		Assert.Same(exception, ex.InnerException);
@@ -179,7 +179,7 @@ public class MigrationItemDeployerTests
 		// Assert
 		MigrationDeploymentException ex = await Assert.ThrowsAsync<MigrationDeploymentException>(act);
 		Assert.Equal("""
-			Error deploying db/migrations/001.m.some-migration.sql file.
+			Error deploying db/migrations/001.some-migration.sql file.
 			Exception while reading from stream
 			Attempted to read past the end of the stream.
 			""".ReplaceLineEndings(), ex.Message.ReplaceLineEndings());
@@ -206,7 +206,7 @@ public class MigrationItemDeployerTests
 		// Assert
 		MigrationDeploymentException ex = await Assert.ThrowsAsync<MigrationDeploymentException>(act);
 		Assert.Equal("""
-			Error deploying db/migrations/001.m.some-migration.sql file.
+			Error deploying db/migrations/001.some-migration.sql file.
 			The connection is broken.
 			""".ReplaceLineEndings(), ex.Message.ReplaceLineEndings());
 		Assert.Same(writeError, ex.InnerException);
@@ -214,7 +214,7 @@ public class MigrationItemDeployerTests
 		mockSet.Logger.Received(1).Error(
 			writeError,
 			Arg.Any<string>(),
-			"db/migrations/001.m.some-migration.sql",
+			"db/migrations/001.some-migration.sql",
 			MigrationItemType.Migration,
 			"The connection is broken."
 		);
@@ -248,7 +248,7 @@ public class MigrationItemDeployerTests
 		// Assert
 		MigrationDeploymentException ex = await Assert.ThrowsAsync<MigrationDeploymentException>(act);
 		Assert.Equal("""
-			Error deploying db/migrations/001.m.some-migration.sql file.
+			Error deploying db/migrations/001.some-migration.sql file.
 			The transaction has aborted.
 			23503: insert or update on table "child" violates foreign key constraint "child_parent_id_fkey"
 			""".ReplaceLineEndings(), ex.Message.ReplaceLineEndings());
@@ -452,7 +452,7 @@ public class MigrationItemDeployerTests
 			FileData = new FileData
 			{
 				Content = "-- some sql migration content",
-				RelativePath = "db/migrations/001.m.some-migration.sql"
+				RelativePath = "db/migrations/001.some-migration.sql"
 			}
 		};
 	}

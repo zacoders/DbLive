@@ -56,4 +56,4 @@ To check while working:
 - [ ] Docs updated
 
 ## See also
-- `1001-one-file-name-format.md`: the wrong names that the name alone shows
+- `done/1001-one-file-name-format.md`: the wrong names that the name alone shows

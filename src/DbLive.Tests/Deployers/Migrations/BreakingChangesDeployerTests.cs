@@ -38,7 +38,7 @@ public class BreakingChangesDeployerTests
 					[MigrationItemType.Migration] = new()
 					{
 						MigrationItemType = MigrationItemType.Migration,
-						FileData = GetFileData("001.m.sql", "-- content")
+						FileData = GetFileData("001.migration.sql", "-- content")
 					}
 				}
 			}

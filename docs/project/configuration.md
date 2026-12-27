@@ -58,8 +58,9 @@ Invalid project settings file settings.json: The JSON property 'TransactionWrapl
 | `TestsFolder` | `Tests` |
 | `BeforeDeployFolder` | `BeforeDeploy` |
 | `AfterDeployFolder` | `AfterDeploy` |
-| `TestFilePatterns` | `["test.*.sql", "t.*.sql", "*.test.sql", "*.t.sql"]`: which files in `Code` are tests |
 | `CodeSubFoldersDeploymentOrder` | `[]`: `Code` subfolders deployed first, in the listed order, before all other code |
+
+The names of the files are fixed, see [File names](structure.md#file-names). The key `TestFilePatterns` of DbLive 2 is an error: first rename every file of `Code` that matches its patterns to `<name>.test.sql`, then delete the key. A test under another name would be deployed as code.
 
 Folder settings are relative to the scripts folder, and `CodeSubFoldersDeploymentOrder` entries are relative to `Code`. Both can be nested paths written with either separator: `"dbo/functions"` and `"dbo\\functions"` work the same on Windows and Linux. An entry in `CodeSubFoldersDeploymentOrder` that matches no code files is logged as a warning.
 
@@ -114,12 +115,14 @@ Each SQL test always runs in its own transaction that is rolled back.
 
 ## Item settings
 
-Each migration and breaking script can have its own settings file next to it:
+Each migration and breaking script can have its own settings file. It has the name of the script, with `.settings.json` in place of `.sql`:
 
-| File | Short forms | Settings of |
-|------|-------------|-------------|
-| `<version>.migration.settings.json` | `<version>.m.s.json`, `<version>.m.settings.json`, `<version>.migration.s.json` | the migration script of that version, whatever its file name |
-| `<version>.breaking.settings.json` | `<version>.b.s.json`, ... | the breaking script of that version |
+| Script | Its settings file |
+|--------|-------------------|
+| `007.phones.sql` | `007.phones.settings.json` |
+| `007.migration.sql` | `007.migration.settings.json` |
+| `007.breaking.sql` | `007.breaking.settings.json` |
+| `007.phones.breaking.sql` | `007.phones.breaking.settings.json` |
 
 A settings file applies to its own script only. It follows the same [format rules](#file-format) as `settings.json` (an enum value is a name, not a number) and accepts three keys; a missing key falls back to the project `settings.json` (or its default), never to another item's file. `null` is an error here too: leave the key out for the project value.
 
@@ -139,7 +142,7 @@ Typical use: the migration builds an index online without holding a long transac
 }
 ```
 
-Some statements cannot run inside a transaction at all: `ALTER DATABASE` and full-text DDL on SQL Server, `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY` and `VACUUM` on PostgreSQL. Give the script that runs them a settings file with `"TransactionWrapLevel": "None"`; a code file cannot run them, because it runs in a transaction of its own. A breaking script that drops such an index needs its own `<version>.breaking.settings.json` too. On PostgreSQL keep such a statement alone in its file, because a file with several statements runs as one implicit transaction: two `create index concurrently` in one file fail with `CREATE INDEX CONCURRENTLY cannot run inside a transaction block`. With the project `"TransactionWrapLevel": "Deployment"` none of these statements runs: every script of the project runs in the deployment transaction then, and an item setting cannot take a script out of it.
+Some statements cannot run inside a transaction at all: `ALTER DATABASE` and full-text DDL on SQL Server, `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY` and `VACUUM` on PostgreSQL. Give the script that runs them a settings file with `"TransactionWrapLevel": "None"`; a code file cannot run them, because it runs in a transaction of its own. A breaking script that drops such an index needs its own settings file too. On PostgreSQL keep such a statement alone in its file, because a file with several statements runs as one implicit transaction: two `create index concurrently` in one file fail with `CREATE INDEX CONCURRENTLY cannot run inside a transaction block`. With the project `"TransactionWrapLevel": "Deployment"` none of these statements runs: every script of the project runs in the deployment transaction then, and an item setting cannot take a script out of it.
 
 On SQL Server some `ALTER DATABASE` options need the database to themselves, such as `READ_COMMITTED_SNAPSHOT` and `ENABLE_BROKER`: the statement waits until no other session uses the database. A deployment always has sessions of its own there: the one that holds the [deployment lock](../deployment/index.md#one-deployment-at-a-time) and the idle connections of DbLive's connection pool. Without `WITH ROLLBACK IMMEDIATE` such a statement waits until the timeout of its script, 12 hours by default. With it, the statement runs at once and ends every other session in the database, those of the application and those of DbLive, the deployment lock included: the rest of that deployment runs without the lock, and its end logs the warning "The deployment lock was not released", which is expected then. Options such as `ALLOW_SNAPSHOT_ISOLATION` and `RECOVERY` do not need the database to themselves.
 
@@ -196,7 +199,6 @@ Errors:
 
 | Situation | Exception |
 |-----------|-----------|
-| Old name `<version>.settings.json` or `<version>.s.json` | `ObsoleteMigrationSettingsFileException` (the message names the new file) |
+| A name that is not the name of a script: `007.settings.json` or `007.m.s.json` of an older DbLive, `004.custom.json`, `007.migration.settings.json` next to `007.phones.sql` | `InvalidScriptNamesException` (the message names the right file) |
 | Settings file without its script, for example `004.breaking.settings.json` without a breaking script | `MigrationSettingsWithoutScriptException` |
 | Unknown key (also the old `MigrationTimeout`), `null`, a `Timeout` that is not a [time span](#file-format) `"hh:mm:ss"` or `"d.hh:mm:ss"`, or `"TransactionWrapLevel": "Deployment"` | `InvalidMigrationItemSettingsException` |
-| Any other `.json` file in `Migrations` | `UnknownMigrationSettingsException` |

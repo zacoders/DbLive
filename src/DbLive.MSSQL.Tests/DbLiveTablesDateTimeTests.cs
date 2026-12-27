@@ -31,7 +31,7 @@ public class DbLiveTablesDateTimeTests(SqlServerIntegrationFixture fixture, ITes
 		{
 			Version = 1,
 			Name = "m",
-			RelativePath = "Migrations/001.m.migration.sql",
+			RelativePath = "Migrations/001.migration.sql",
 			ItemType = MigrationItemType.Migration,
 			Status = MigrationItemStatus.None,
 			ContentHash = 1,

@@ -6,8 +6,6 @@ internal class DbLiveSettings
 
 	public TranIsolationLevel TransactionIsolationLevel { get; init; } = TranIsolationLevel.ReadCommitted;
 
-	public List<string> TestFilePatterns { get; init; } = ["test.*.sql", "t.*.sql", "*.test.sql", "*.t.sql"];
-
 	public TranIsolationLevel TestsTransactionIsolationLevel { get; init; } = TranIsolationLevel.Serializable;
 
 	public string BeforeDeployFolder { get; init; } = "BeforeDeploy";
