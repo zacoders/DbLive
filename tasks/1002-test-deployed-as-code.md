@@ -55,5 +55,35 @@ To check while working:
 - [ ] The errors and timeouts of scripts are as before
 - [ ] Docs updated
 
+## Notes
+- 2026-12-27: the maintainer keeps the way of "Fix", by what the script returns: the change is small, a reader in place of `ExecuteNonQueryAsync`.
+- 2026-12-27: the problem on HEAD (703adbd), SQL Server 2025 and PostgreSQL 19, the same on both (verified):
+
+    | File | Result |
+    |---|---|
+    | `Code/get_user_test.sql`, `Code/GetUserTests.sql`, `Migrations/002.users-check.sql`, `AfterDeploy/users-check.sql` | deployed, the row of the test stays |
+    | a test with `expect` in `Code/`, whose act raises the error | the deployment fails with the error of the act, nothing says that the file is a test |
+    | a test in `Code/` that fails before its assert, as one without the data of its `setup.test.sql` does | the same |
+
+    The check finds the second one, `expect` comes before the act. It does not find the third: the script fails before it returns the assert, so its error stays as it is.
+- 2026-12-27: **a plain reader loses errors on SQL Server** (verified with Microsoft.Data.SqlClient 6.1.8). `ExecuteNonQueryAsync` reads the script to its end and throws all errors in one exception. A reader throws at the first error after a result set, and the others are lost. The script `select; <error 547>; select; raiserror; insert`:
+
+    | How | Errors |
+    |---|---|
+    | `ExecuteNonQueryAsync` | 547, 50000, 3621 |
+    | reader, up to the first exception | 547 |
+    | reader that calls `NextResultAsync` again after an exception | 547, 50000 |
+
+    - So the reader goes on after an exception and collects the errors of all of them. Only 3621, "The statement has been terminated", is missing then.
+    - Without a result set before the error both give the same errors. The rows that the script left were the same in every case: the server runs the script to its end.
+    - The errors come in several `SqlException`, and `DbLiveSqlException`, `GetSqlServerError` and `IsCaughtUncommittableError` take one. A timeout and a broken connection end the loop.
+    - Not checked: the timeout with a reader, and the errors with a reader on PostgreSQL.
+- 2026-12-27: a reader is not slower: 2,000,000 rows take about 1.3 s both ways on SQL Server (verified).
+
+### Another way considered
+**By the text of the script, before it runs**: a regular expression that finds `'rows' as assert`, `assert = '...'`, `'error' as expect`, with the known values of an assert.
+- For it: nothing of the test runs, also in a script without a transaction of DbLive; the third test of the first table gets a clear message too; the providers do not change. On the 162 `.sql` files of the repository it finds all 35 tests and none of the other 127 (verified). None of those has the word `assert` or `expect` at all, so this says little about false alarms.
+- Against it: it is a guess. A comment or the body of a procedure with such a line stops a correct deployment, and an unusual spelling is not found. It must look only at the scripts that are about to run, not at the whole project: an applied migration cannot be renamed.
+
 ## See also
 - `done/1001-one-file-name-format.md`: the wrong names that the name alone shows
