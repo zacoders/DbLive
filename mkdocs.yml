@@ -70,6 +70,7 @@ validation:
 nav:
   - Home: index.md
   - Getting Started: gettingstarted.md
+  - Add DbLive to an Existing Database: existing-database.md
   - Database as a Service: database-as-service.md
   - Project:
       - project/index.md

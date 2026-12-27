@@ -8,6 +8,7 @@ Code objects are the **interface** of the database: procedures, functions, views
 - DbLive executes a code file when the database has no successful run of that path with the same content. Unchanged files are skipped and logged as `[hash match]`.
 - A file is executed again when its content changes, when it is moved or renamed, and on every new database. A rename that changes only case (`GetUser.sql` to `getUser.sql`) is not a change. A file that DbLive 1.x deployed from a Windows checkout (CRLF line endings) runs once more after the upgrade to 2.0. **Code files must be re-runnable.**
 - Code runs after migrations, so it can use the tables they create.
+- A function that a table uses, in a check, a default or a computed column, is not code. It belongs to a migration, before the table, and changes together with the table: SQL Server does not alter it while the table uses it.
 
 | Engine | Re-runnable pattern |
 |--------|---------------------|

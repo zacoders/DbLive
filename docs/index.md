@@ -45,6 +45,7 @@ await deployer.DeployAsync(DeployParameters.Default);
 ## Where to start
 
 - **[Getting Started](gettingstarted.md)**: create a solution with SQL tests in one command (`dotnet new dblive`), or set up a project by hand: add a migration, run the first deployment.
+- **[Add DbLive to an existing database](existing-database.md)**: turn the schema of a production database into a project, without changing its tables.
 - **[Add a stored procedure and a unit test](unit-testing/stored-proc-and-unit-test.md)**: continue the tutorial with code and tests.
 - **[Database as a Service](database-as-service.md)**: the idea behind DbLive, and the ways to use it, from classic migrations to an independently released database.
 - **[Zero-Downtime Deployment](deployment/zero-downtime.md)**: the release runbook for 24/7 systems.

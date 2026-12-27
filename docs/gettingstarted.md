@@ -2,6 +2,8 @@
 
 There are two ways to start. The `dotnet new` template creates a working solution with SQL tests in one command. The steps after it build the same SQL project by hand and explain each part; follow them to add DbLive to an existing solution.
 
+You already have a production database? [Add DbLive to an Existing Database](existing-database.md) shows how to turn its schema into a project.
+
 ## With the template
 
 ```bash

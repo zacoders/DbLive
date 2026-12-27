@@ -92,7 +92,7 @@ Agreed in the chat of 2026-12-25, corrected 2026-12-27 (see Notes). The text is 
   - What they still missed is about an existing database, and went to 1008.
 
 ## See also
-- `1008-add-dblive-to-an-existing-database.md`: what the check of the docs found missing
+- `done/1008-add-dblive-to-an-existing-database.md`: what the check of the docs found missing
 - `done/1004-llms-full-core-and-reference.md`: splits `llms-full.txt` into a main part and files by topic
 
 ## Result
