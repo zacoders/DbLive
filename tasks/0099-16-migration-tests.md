@@ -25,17 +25,69 @@ All tests pass. In production the phones of the inactive persons are not moved, 
 
 It is also the one large hole in the main promise of DbLive, that every change of the database can be verified (0099-05).
 
+## Files
+Everything of version 7 starts with its number, the tests too:
+
+```
+Migrations/
+  007.migration.sql
+  007.breaking.sql
+  007.setup.test.sql                         the data, in the schema before version 7
+  007.phones-moved.test.sql                  a check
+  007.old-app-writes-are-synced.test.sql     another check on the same data
+```
+
+```sql
+-- 007.setup.test.sql
+insert into dbo.Person (PersonId, Name, Phone, IsActive)
+values (1, 'Ann', '111', 1), (2, 'Bob', null, 1), (3, 'Eve', '333', 0);
+```
+
+```sql
+-- 007.phones-moved.test.sql
+select PersonId, Phone from dbo.PersonPhones;
+select 'rows-unordered' as assert;
+select * from (values (1, '111'), (3, '333')) v (PersonId, Phone);
+```
+
+With the migration of the example above (005 there) this test finds two mistakes: the migration fails on the null phone of Bob, and with that fixed the row of Eve is missing.
+
+Decided by the maintainer, 2026-12-27:
+- **The number binds the files, a folder means nothing**, as for the migrations themselves. `Old/7.phones-moved.test.sql` is a test of version 7 and gets the data of `007.setup.test.sql` in another folder.
+- **The data is `<version>.setup.test.sql`.** It runs before every test of its version, as `setup.test.sql` does for the tests of its folder in `Tests/` and `Code/`. `GO` is allowed in it and not in a test, as there.
+- **One setup per version**, most likely for good: nearly every case is one more row in it, and each test checks its own rows. The one case that does not fit, empty tables, is tested today: in every test database the migrations run on empty tables.
+- **No directive or marker in a file.** They are fragile, that is why they were rejected before (`rejected/0099-01-test-helpers.md`).
+- **`<version>.setup.tests.sql` is an error**, the likely typo. `setup` alone is not reserved: `001.setup.sql` can be a real migration of a project.
+- **`[SqlFact]` runs these tests**, no new attribute and no C# in the test project.
+
+### Rules for the names
+In `Migrations/` a file `<version>.test.sql` or `<version>.<name>.test.sql` is a test of its version, and `<version>.setup.test.sql` its data. The suffix is fixed: `TestFilePatterns` does not apply, a pattern of a project such as `*test*.sql` would take `007.add-latest.sql`.
+
+A name with an explicit type keeps its meaning (§5.1): `002.m.test.sql` is a migration named `test`, `002.b.test.sql` a breaking script. So a test cannot be named `m`, `b`, `migration` or `breaking`.
+
+| Mistake | Result | When |
+|---|---|---|
+| `007.setup.tests.sql`, also when version 7 has no migration | an error of its own that gives the right name | every read of the project, so a deployment stops too |
+| `007.setup.sql`, `007.phones.tests.sql` | `DuplicateMigrationItemException`, a second migration 7 | the same |
+| `setup.test.sql` without a number | `InvalidMigrationVersionException` | the same |
+| a test or a setup of a version without a migration | `MigrationItemMustExistsException` | the same |
+| a test without a setup, a setup without a test, two setups of one version | an error that names the file to add or to remove | discovery of the tests |
+
+A test or a setup without a migration has to stop a deployment too, not only the tests: `005.phones.test.sql` is a migration today, and skipped without a word it would be missing in a new database.
+
+**Breaking.** A migration named `005.test.sql` or `005.phones.test.sql` is no longer a migration. The error is loud, and the fix is to rename the file to `005.phones.sql`: an applied migration is matched by version and type, and its checksum is of the content, so the database does not notice.
+
 ## Direction: every test in a database of its own
 The main direction for now (2026-12-27, maintainer), not a final decision. The other designs are in Notes, "Other variants considered".
 
 ```
 for each test of version 7:
-    new database → migrations 1-6 → breaking scripts 1-6 → data → migration 7 → check → drop the database
+    new database → migrations 1-6 → breaking scripts 1-6 → 007.setup.test.sql → migration 7 → check → drop the database
 ```
 
 Decided:
 - 2026-11-02: the test data never reaches another test or the next version.
-- 2026-11-02: migration tests run in a mode of their own, never in a production deployment.
+- 2026-11-02: migration tests run in a mode of their own, never in a production deployment. Since 2026-12-27 that is `[SqlFact]`, each in a database of its own.
 - 2026-11-02: separate tests, not one test that chains all steps: a later step would run on whatever the earlier steps left, not on data prepared for it.
 - 2026-11-02: a test is two files, the data and the check, as `setup.test.sql` and a SQL test are.
 - 2026-12-25: the data is prepared before the migration, in the old schema. After it, the test would be a SQL test with `setup.test.sql`.
@@ -43,21 +95,29 @@ Decided:
 - 2026-12-27: a migration test is needed for one iteration, until its migration is in production, and is turned off then. So a project has a few of them at a time, and their time does not add up.
 - 2026-12-27: the breaking scripts of all earlier versions have run when the migration is tested, and the test runs once, in this state only. Why: "The breaking scripts of the earlier versions" below.
 
-How it works (proposal):
-- **Two deployments, as in production**: one up to the version before 7, with the breaking scripts, then the data in a transaction of its own, committed, then one up to 7, without its breaking script. The check runs as a SQL test does.
-- **A deployment up to a version** is internal and runs BeforeDeploy scripts, migrations and their breaking scripts only:
-  - AfterDeploy scripts must be skipped in it: today they run in every deployment, also with all flags of `DeployParameters` off, and they may need the code or the tables of a later version;
-  - the code is not deployed, so the check before the breaking phase that every code file is deployed (`CodeNotDeployedException`) and the breaking scripts of `Code/` are skipped too.
-- **Test cases**: discovery makes one per data case, as `SqlFactDiscoverer` does for the SQL tests. They share the server or the container, not a database, so each runs alone, in any order, also when a filter chose only that one.
-- **Turned off** = the files of the test are deleted, once every production database has the migration; git keeps them. No flag for it. A test that stays does not break, because its check runs right after its own migration and an applied migration does not change; it only takes time. In a test class of their own the migration tests can be left out by a filter.
+How it works (proposal; tried in a prototype on both engines, see Notes):
+- **Two deployments, as in production**: one up to the version before 7, with the breaking scripts, then the data in a transaction of its own, committed, then one up to 7, without its breaking script. The check runs as a SQL test does, in a transaction that is rolled back.
+- **A deployment up to a version** needs no new option: the deployer gets a smaller `ProjectSnapshot`, with the migrations up to the version and without the code, the breaking scripts of `Code/` and AfterDeploy. The check for `CodeNotDeployedException` passes, because the project has no code file then. BeforeDeploy scripts, migrations and their breaking scripts run.
+- **Discovery**: `DbLiveSqlTests.Get` returns the migration tests after the SQL tests, so `[SqlFact]` and the MSTest recipe get them without a change. Each is named by its path and can run alone, also when a filter chose only that one.
+- **The run**: `RunTestAsync` of the tester of `DbLiveTestDatabase` recognizes a migration test and gets one more database from the fixture builder. So:
+  - `GetBuilderAsync` of `IDbLiveFixtureBuilder` is called more than once per fixture; its documentation says once;
+  - a builder that always gives the same database must fail, not run the test in the database of the fixture, and only a database that the test created is dropped;
+  - the tester of a plain `DbLiveBuilder` has no fixture builder: `RunTestAsync` refuses a migration test there, it never creates a database on that server.
+- **`RunAllTestsAsync` does not run them**: it works on a database that is already deployed. So a project with `[SqlDeployFact]` and without `[SqlFact]` does not run them either; the docs and the log say so.
+- **The error of the data step shows the tables.** Its author has to know the schema before version 7, which no file holds: it is the sum of all earlier migrations. When the setup fails, the message lists the columns, the foreign keys and the checks of the tables it names, from the schema snapshot of the deployment test.
+- **Turned off** = the files of the test are deleted, once every production database has the migration; git keeps them. No flag for it. A test that stays only takes time, with one exception: a migration with a lower version that is merged later and changes the same table can break its setup (not verified). A filter on `Migrations/` leaves the migration tests out of a run.
 
 Why this one:
 - One mechanism, the same on both engines: the data and the migration commit as in production, `TransactionWrapLevel: None` included.
 - No limits of a transaction or of a snapshot: a value added to a PostgreSQL enum can be used in the check, In-Memory OLTP needs nothing special.
 - The time of a deployment per test is small (measured, Notes): on SQL Server about 1 s with 10 migrations and 6 s with 300, on PostgreSQL 0.3 s and 3 s. If it is ever too slow, the snapshot of variant C can come behind it without a change of the files.
+- The check runs before the breaking script of its version, so it can also test the sync trigger of an expand/contract migration: it writes the old column, as the previous application does, and reads the new table. A SQL test cannot, it also runs after the breaking phase, where the old column is gone.
 
 Limits, for the docs with those under "Scope":
 - Every other migration still runs on empty tables. A `not null` column without a default is found only when its migration has a test. Such a mistake stops the release, it does not lose data without an error as the example does.
+- When the migration fails on one row of the setup, all tests of the version fail, with the same error.
+- Rows that earlier migrations insert are in the tables too (`DemoMSSQL`: 006 inserts three persons). The check selects its own rows.
+- `[SqlFact]` deploys the whole project first, so a broken later migration fails the migration tests too.
 - The code objects do not exist yet when the migrations run, so a trigger of `Code/` does not fire during the move, and in production the one of the previous release does. Reference data that `AfterDeploy/` fills is not there either.
 - A breaking script of an earlier version that uses an object of `Code/` fails in such a test, because the code is not deployed.
 - A mistake that needs both rows and a breaking script that has not run is not found. Example: the sync trigger of version 6 is still there and fires during migration 7. It takes both versions in one release, or a postponed breaking phase.
@@ -78,68 +138,53 @@ One run of the test is enough, because the other state is tested already:
 - A migration without a test of its own is still not checked in the state with them. Deploying the previous release first would do it: the proposal in `ideas/migration-breaking-change-check.md`.
 
 ## Scope
-Decided 2026-12-25 (chat with the maintainer): start with the smallest form, the migration test only, of two files:
-
-- **the data**, run before the migration, in the schema of the previous version;
-- **the check**, run after the migration, with the assertions of the SQL tests (`docs/llms-full.txt` §8.3).
-
-A version may have several tests, one per data case.
-
-```sql
--- the data
-insert into dbo.Person (PersonId, Name, Phone, IsActive)
-values (1, 'Ann', '111', 1), (2, 'Bob', null, 1), (3, 'Eve', '333', 0);
-```
-
-```sql
--- the check
-select PersonId, Phone from dbo.PersonPhones;
-select 'rows-unordered' as assert;
-select * from (values (1, '111'), (3, '333')) v (PersonId, Phone);
-```
-
-This test finds two mistakes of the example: the migration fails on the null phone of Bob, and with that fixed the row of Eve is missing.
+Decided 2026-12-25 (chat with the maintainer): start with the smallest form, the migration test only: the data before the migration, the check after it, with the assertions of the SQL tests (`docs/llms-full.txt` §8.3). A version may have several tests; since 2026-12-27 they share the data ("Files").
 
 Not in this task, each can come later:
 - a breaking test: data → migration → breaking → check, for what the breaking script does to the data;
-- a setting that switches off the foreign keys for the migration tests. Until then the data file fills the referenced tables, or switches the keys off itself, as `setup.test.sql` does (`docs/unit-testing/index.md`, "Replacing dependencies").
+- a test that a migration must fail on bad data;
+- a setting that switches off the foreign keys for the migration tests. Until then the setup fills the referenced tables, or switches the keys off itself, as `setup.test.sql` does (`docs/unit-testing/index.md`, "Replacing dependencies").
 
 What such a test does not show, for the docs: data that nobody thought of (a run on a copy of production is still worth it for a complex move), the time a migration takes and the locks it holds on a large table.
 
 ## Open questions
-To answer before the work starts:
-- [ ] **Where the files are and how they are named.** Not next to the migration: `005.migration.test.sql` is today a second migration of version 5 (`DuplicateMigrationItemException`), and `005.test.sql` is a migration named `test`, so a new type token would be a breaking change of the grammar (§5.1). Not in `Tests/` either: every `.sql` file there is a SQL test. Proposal: a project folder of its own with a folder per data case, `MigrationTests/005/null-phone/data.sql` and `check.sql`. The name of the folder in `settings.json`, like the other folders?
+Answered before the work starts:
+- [x] **Where the files are and how they are named.** Next to the migration, by its number (2026-12-27): "Files" above.
 - [x] **Have the breaking scripts of the earlier versions run when a version is tested?** Yes, all of them, in one run (2026-12-27): "The breaking scripts of the earlier versions" above.
+- [x] The name of the attribute, and where it takes the fixture builder from? No new attribute: `[SqlFact]`, and the test database has the builder of its fixture (2026-12-27).
+- [x] A test for a version that the project does not have is an error? Yes, in a deployment too (2026-12-27): "Rules for the names" above.
 
 Can be answered while working:
-- [ ] The name of the attribute, and where it takes the fixture builder from? `[SqlFact]` takes the project from the `IClassFixture<T>` of the class, whose fixture deploys one database for all tests of the class; a migration test needs only the builder.
+- [ ] The new names make a migration named `005.phones.test.sql` an error. In 3.0.0, with the other breaking changes (`0099-unit-testing-improvements.md`, "Release")? Proposal: yes, otherwise it needs 4.0.0.
 - [ ] BeforeDeploy scripts run in both deployments of a test, as in production? Proposal: yes, a migration may use what they create.
-- [ ] A test for a version that the project does not have is an error?
-- [ ] A test may be edited after its migration was applied: no checksum, no row in the `dblive` tables. A production deployment ignores the folder, but the check for files outside the project folders (§4) must accept it.
+- [ ] `007.<name>.setup.test.sql`, a second setup of a version by the look of it, is an error? Proposal: yes, with the rule of one setup in the message; otherwise it is a test named `<name>.setup` and fails for its missing assert.
+- [ ] A test may be edited after its migration was applied: no checksum, no row in the `dblive` tables. Proposal: yes, a deployment reads only the names of these files.
 
 ## Plan
-- [ ] The questions "before the work starts" answered by the maintainer
-- [ ] The project reads the files: discovery, naming errors, the settings
-- [ ] Deployment up to a version, internal: `DeployParameters` has no such option; the migrations, then their breaking scripts, without the code and AfterDeploy
-- [ ] The core without a test framework in `DbLive.Testing`: one call runs one test, from the new database to its drop
-- [ ] `DbLive.xunit.v3`: a test case per data case; the MSTest recipe
-- [ ] The failure message names the test, the version and the step: the deployment before it, the data, the migration or the check
-- [ ] A migration test in the demo of each engine. `DemoMSSQL` has a migration for it: 007 moves the phones to `PersonPhones`, its breaking script drops the column, and no test checks the move
+- [x] The questions "before the work starts" answered by the maintainer
+- [ ] The project reads the files: the names, the binding by version, the errors of "Rules for the names"
+- [ ] Deployment up to a version, internal: a filtered `ProjectSnapshot`
+- [ ] The run of one test in `DbLive.Testing`, from the new database to its drop
+- [ ] `DbLiveSqlTests.Get` and the tester of `DbLiveTestDatabase`; the documentation of `IDbLiveFixtureBuilder.GetBuilderAsync`
+- [ ] The failure message names the version and the step: the deployment before it, the data, the migration or the check. A failed setup lists the tables it names
+- [ ] A migration test in the demo of each engine. `DemoMSSQL` has a migration for it: 007 moves the phones to `PersonPhones`, its breaking script drops the column, and no test checks the move or the sync trigger
 
 ## Docs to update
-- `docs/llms-full.txt`: §4 (folder), §8 (new section), §9 (setting), §11.6, §13, §17 (errors), §18.7 and §18.5 (a data move has a migration test), §18.12 (MSTest), §19 (the limitation of 0099-05 removed)
+- `docs/llms-full.txt`: §0 (a rule: a migration that moves or changes existing rows has a migration test), §4 (the row of `Migrations`), §5.1 (the names and their errors), §8.1 (discovery) and a new section in §8, §11.4 to §11.6, §13.2, §17 (errors), §18.5 and §18.7 (a data move has a migration test), §18.12 (MSTest runs them too), §19 (the limitation of 0099-05 removed)
 - `docs/llms-full.txt` §5.5 and `docs/deployment/breaking-changes.md`: the rule that a migration works with and without the breaking scripts of the earlier versions; a drop of what it reads goes to its own breaking script
 - `docs/llms.txt`
-- `docs/unit-testing/index.md` or a new page next to `deployment-tests.md`; `docs/deployment/migrations.md`; `docs/project/structure.md`, `docs/project/configuration.md`
+- `docs/unit-testing/index.md` or a new page next to `deployment-tests.md`; `docs/deployment/migrations.md`; `docs/project/structure.md`
 - `README.md`, `docs/index.md`: the block of 0099-05 can promise the check of data moves
 
 ## Done when
 - [ ] Migration tests on SQL Server and PostgreSQL, with unit and integration tests
 - [ ] Every migration test is a test case of its own, and one of them can run alone
+- [ ] A test project with `[SqlFact]`, and one with the MSTest recipe, run them without a change of their C#
 - [ ] The example above: both mistakes fail the test, the corrected migration passes
+- [ ] Every mistake of "Rules for the names" gives its error, and those of the first group stop a deployment
 - [ ] A migration that reads a column dropped by the breaking script of an earlier version fails its test
 - [ ] A migration with `TransactionWrapLevel: None` can be tested
-- [ ] `[SqlFact]`, `[SqlDeployFact]` and a production deployment do the same as before
+- [ ] A project without migration tests: `[SqlFact]`, `[SqlDeployFact]` and a production deployment do the same as before
 - [ ] Docs updated
 
 ## Notes
@@ -168,7 +213,7 @@ Can be answered while working:
   - PostgreSQL: `alter type ... add value` and the use of the value in one transaction fail with `unsafe use of new value`, with a commit between them they pass;
   - In-Memory OLTP, a database with a `memory_optimized_data` filegroup: SQL Server 2017 fails at `create database ... as snapshot of` with Msg 10794; 2022 and 2025 create the snapshot and fail at the revert with Msg 3138 (`FILESTREAM BLOBs are present`).
 - 2026-12-27: a copy on SQL Server too, by backup and restore, instead of the snapshot: 0.2 s and 0.8 s on a small database, 0.4 s and 1.4 s on about 100 MB (verified). The snapshot is preferred: the backup file stays on the server, which matters with `MsSqlFixtureBuilder` (a server of the user), and a snapshot leaves nothing after its drop.
-- Prior art: Sqitch has a `verify` script per change, run after the deployment. It has no test data.
+- Prior art: Sqitch has a `verify` script per change, run after the deployment. It has no test data. Three tools put prepared data in before a migration (their docs, read 2026-12-27): Atlas (`atlas migrate test`: migrate to the version before, insert, migrate, check, in one file), django-test-migrations (`migrate_from`, `prepare()`, `migrate_to`), pytest-alembic (`before_revision_data`: rows bound to the revision under test, as here; its page describes no check of the result).
 - For the later parts, from the idea (not verified):
   - Foreign keys off for the whole test, migration included: switching them back on before the migration checks the fake rows and fails. Then cascade actions do not run, and a migration that adds a foreign key fails on fake rows, so such a test needs the keys on.
   - SQL Server: `alter table ... nocheck constraint all` switches off foreign keys and check constraints and is transactional. PostgreSQL: `session_replication_role = replica` needs a superuser and also switches off ordinary triggers, the sync triggers of an expand/contract migration included; `alter table ... disable trigger all` needs a superuser too. Dropping the keys in the test transaction needs only the owner of the table, but a migration that drops or changes such a key by name fails.
@@ -183,9 +228,25 @@ Can be answered while working:
   `AdventureWorks` (11 large migrations) takes 4.8-5.6 s, `Demo.PostgreSQL.Chinook` 0.6 s, two runs each.
 - 2026-12-27: the maintainer proposed a database per test with these reasons: the tests are seen one by one in the test run, and each is needed for one iteration only. With the measure above, which has no breaking scripts in it, it became the main direction instead of variant C.
 - 2026-12-27: the first proposal was to test without the breaking scripts of the earlier versions, as the test deployments of today. The maintainer's rule and the table in "The breaking scripts of the earlier versions" turned it around: that state is tested already, the one with them is not. From the code of the test deployments, not from an experiment.
+- 2026-12-27: a prototype of this design in a copy of the repository, on SQL Server 2025 and PostgreSQL 19, run by the unchanged `[SqlFact]` classes of `DemoMSSQL.Tests` and `Demo.PostgreSQL.Chinook.Tests`. Verified:
+  - with the files as they are named now: the tests pass on both engines, about 1 s per test on SQL Server (7 migrations) and 0.5 s on PostgreSQL; the files find each other by number across folders (`Old/7.<name>.test.sql`); the sync trigger of `DemoMSSQL` 007 can be tested; the errors of "Rules for the names", except the one for `<version>.setup.tests.sql`, which was decided after it;
+  - with an earlier naming, the same mechanism: rows that the migration loses fail the check; a migration that reads a column dropped by an earlier breaking script fails at the migration step (SQL Server); a setup with a wrong column fails with the columns of the table in the message (SQL Server); the MSTest demo runs the tests without a change;
+  - of the unit tests of DbLive two fail, both expected: one compares the `Tester` object of `DbLiveTestDatabase`, one the list of the test files of the demo.
+- 2026-12-27: what an agent expects. Two agents that saw only parts of the public docs and a demo project, not this task, were asked to write such a test by guessing. Both put the data and the check into one file with a comment between them, and both expected `[SqlFact]` to run it without new C#. One put it next to the migration, the other into `Tests/`. Both read the earlier migrations to find the columns of the table; one asked for an error that lists them.
+- 2026-12-27: a third agent looked for silent mistakes in the formats. The two worst: a new attribute (the file is there, no test class runs it, the build is green), and test data in a file that is a migration after a typo in its name.
 
 ### Other variants considered
 Not rejected: the direction above is the main one for now.
+
+#### The files, other forms
+About the files only, the mechanism is the same. All from 2026-12-27.
+- **A folder of its own**, `MigrationTests/007/null-phone/data.sql` and `check.sql`, with a setting for its name: the first proposal of this task. Far from the migration, a new folder and a new setting to learn.
+- **One file with a directive between the data and the check**, `-- dblive: migrate`: the data and the expected rows are seen together. Rejected by the maintainer: directives are fragile.
+- **One file with a result set between them**, `select 'migration' as act;`, that C# waits for (an idea of the maintainer): the server does not stop there. While the client is at that result set, the statements after it have run, and a check that reads a new column fails the script before its data is inserted (verified on both engines). So the file would have to be split by its text, a directive again.
+- **A folder per version with a plain `setup.test.sql`**, `Migrations/007/setup.test.sql`: the maintainer: in `Migrations/` the number binds the files, folders only organize them.
+- **`<version>.data.sql`**: a valid migration name today, and a likely one for seed data.
+- **A C# API** (deploy up to a version, run SQL, migrate, check) in a `[Fact]`: every test has to assert the result itself, and the tests of the database would no longer be all in SQL.
+- **A new attribute** instead of `[SqlFact]`: in a project that has only `[SqlFact]` nothing runs the files, and nothing says so.
 
 #### Variant A: a test per data case, rolled back
 Versions are deployed one by one, because the tests of version 5 need the database at version 4:
