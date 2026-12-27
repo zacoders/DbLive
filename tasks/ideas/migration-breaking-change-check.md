@@ -73,4 +73,4 @@ Open questions:
 - `tasks/0096-46-remove-undo.md` (why: a rollback relies on expand/contract)
 
 ## See also
-- `tasks/0099-16-migration-tests.md`: tests of a migration on prepared data; it deploys the versions one by one too
+- `tasks/0099-16-migration-tests.md`: tests of a migration on prepared data; it also needs a deployment up to a version
