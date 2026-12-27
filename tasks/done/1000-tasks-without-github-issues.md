@@ -2,8 +2,12 @@
 type: chore
 priority: medium
 created: 2026-12-27
+closed: 2026-12-27
 ---
 # Tasks and ideas only in files, GitHub Issues only for reports of users
+
+## Release note
+None. How the repository keeps its tasks, and the links in the release notes.
 
 ## Problem
 Work was kept in two places: tasks and ideas in `tasks/`, and older plans in GitHub Issues, which the maintainer hardly used. Nine issues were open: one was done already (#97), one had a task file (#99), the other seven had no file in `tasks/`.
@@ -24,10 +28,10 @@ Maintainer, 2026-12-27 (chat):
 - [x] `release-notes.cs` links to the task files; `Development.md` says so
 - [x] The open issues that are still worth something are files (the table below)
 - [x] `README.md`, `docs/features/index.md` and `docs/llms-full.txt` §19 do not say that SQLite and MySQL are planned
-- [ ] The files are on GitHub, and the nine issues are closed with the comments below
+- [x] The files are on GitHub, and the nine issues are closed with the comments below
 
-## Open issues to close
-Each gets a comment with a link to its file at a commit (`https://github.com/zacoders/DbLive/blob/<commit>/tasks/...`): a link to a branch breaks when the branch is deleted or the file moves.
+## Closed issues
+Each got a comment with a link to its file at a commit (`https://github.com/zacoders/DbLive/blob/<commit>/tasks/...`): a link to a branch breaks when the branch is deleted or the file moves.
 
 | Issue | File | Close as |
 | --- | --- | --- |
@@ -46,3 +50,9 @@ Each gets a comment with a link to its file at a commit (`https://github.com/zac
 - Turning Issues off was considered and dropped: it would break the 112 links in the release notes of 2.0.0 and the link to #71 in `docs/features/project-id.md`, and users would have no place to report a bug.
 - Release notes, verified on 2026-12-27 on the tasks closed since 2.0.0: the 25 listed notes have a link each, every linked file exists, and the rest of the text is the same as before.
 - `tasks/done/XXXX-195-recipe-drop-old-versions-by-name.md` never got its number. Its note is `None.`, so it is not in the release notes; without a number a link would show the file name.
+
+## Result
+- `tasks/README.md`, `AGENTS.md`: tasks have their own numbers from `1000` on, a task found during another one gets the next free number, GitHub Issues are the inbox of users.
+- `.github/scripts/release-notes/`: a note links to its task file at the tag of the release instead of the issue.
+- Five new ideas and one rejected idea from the open issues. The docs no longer say that SQLite and MySQL are planned.
+- 2026-12-27: the nine issues are closed, each with a comment that links to its file at commit `4804a79`. No open issue is left.
