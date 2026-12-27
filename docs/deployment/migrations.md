@@ -62,6 +62,10 @@ The migration is marked as applied, and `set noexec off` at the end is not neede
 
 `SET SHOWPLAN_XML ON` (also `SHOWPLAN_ALL` and `SHOWPLAN_TEXT`) returns the query plans of the statements after it instead of running them. It is usually left in a script after a look at a plan, so the deployment fails with `The script left SHOWPLAN on: ...`, and the migration is not marked as applied. Remove the statement and deploy again.
 
+### No SQL test in a migration
+
+A migration that returns a result set whose first column is `assert` or `expect` is a [test under a wrong name](../unit-testing/index.md#a-test-under-a-wrong-name), for example `002.users-check.sql`. It fails with `The script is a SQL test: ...`, its rows are rolled back, and it is not marked as applied. Move it to the `Tests` folder. A [test of a migration](../unit-testing/migration-tests.md) is named `002.users-check.test.sql`, next to the migration of version 2.
+
 ## Checksums
 
 Before deploying, DbLive compares every **applied** migration and breaking script with the file in the project. The checksum covers the text, including whitespace and comments, but not line endings: a Windows checkout (CRLF) and a Linux checkout (LF) of the same file have the same checksum.

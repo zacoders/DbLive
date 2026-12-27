@@ -10,7 +10,8 @@ internal class CodeItemDeployResult
 	/// False when the file failed in a transaction that its error ended (<see cref="IDbLiveDA.IsTransactionUsableAsync"/>):
 	/// no later statement may run; and when the file ended the transaction it ran in with COMMIT or ROLLBACK
 	/// (<see cref="DbLiveTransactionEndedException"/>), left a transaction open (<see cref="DbLiveTransactionLeftOpenException"/>) or
-	/// left SHOWPLAN on (<see cref="DbLiveShowPlanLeftOnException"/>), which it does on every run; and when the file failed inside a transaction it began, which the data access rolled back with the
+	/// left SHOWPLAN on (<see cref="DbLiveShowPlanLeftOnException"/>), which it does on every run; and when the file is a SQL test
+	/// (<see cref="DbLiveTestDeployedException"/>); and when the file failed inside a transaction it began, which the data access rolled back with the
 	/// deployment transaction (<see cref="DbLiveSqlException.RolledBackWithTransactionLeftOpen"/>). The deployment then fails with this
 	/// error at once, not with the error of a retry.
 	/// </summary>

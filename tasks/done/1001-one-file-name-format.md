@@ -14,7 +14,7 @@ All names: https://zacoders.github.io/DbLive/project/structure/#file-names
 
 To upgrade, build and run the tests, or deploy to a test database. Nothing runs before the errors are fixed, and a project whose names are right already has nothing to do.
 
-1. `settings.json` has `TestFilePatterns`: **first** rename every file of `Code` that matches its patterns to `<name>.test.sql`, then delete the key. A test left under another name can be deployed as code.
+1. `settings.json` has `TestFilePatterns`: **first** rename every file of `Code` that matches its patterns to `<name>.test.sql`, then delete the key. A test left under another name runs as code and stops the deployment.
 2. `InvalidScriptNamesException` lists all wrong names of the project at once, each with its right name. Rename the files as it says. The usual ones:
 
    | Until now | Now |

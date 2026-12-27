@@ -209,14 +209,14 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		string sqlStatement,
 		TranIsolationLevel isolationLevel,
 		TimeSpan timeout
-	) => ExecuteScriptAsync(sqlStatement, isolationLevel, timeout, ownTransaction: false, findCommitBeforeError: true);
+	) => ExecuteScriptAsync(sqlStatement, isolationLevel, timeout, ownTransaction: false, isTestSetup: true);
 
 	private async Task ExecuteScriptAsync(
 		string sqlStatement,
 		TranIsolationLevel isolationLevel,
 		TimeSpan timeout,
 		bool ownTransaction,
-		bool findCommitBeforeError = false
+		bool isTestSetup = false
 	)
 	{
 		try
@@ -235,13 +235,13 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			{
 				_ = await ExecuteGuardedAsync(
 					sqlConnection,
-					() => ExecuteBatchesAsync(sqlConnection, batches, timeout),
-					findCommitBeforeError
+					() => ExecuteBatchesAsync(sqlConnection, batches, timeout, isTestSetup),
+					findCommitBeforeError: isTestSetup
 				).ConfigureAwait(false);
 			}
 			else
 			{
-				await ExecuteWithoutTransactionAsync(sqlConnection, batches, timeout).ConfigureAwait(false);
+				await ExecuteWithoutTransactionAsync(sqlConnection, batches, timeout, isTestSetup).ConfigureAwait(false);
 			}
 		}
 		catch (Exception e) when (e is not DbLiveSqlException)
@@ -307,7 +307,13 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// file, not of each batch.
 	// An error of a batch names the line of the file where the batch starts: SQL Server counts the line of an error from the start of
 	// its batch, or of the procedure or the dynamic SQL where it is, and does not say which batch failed.
-	private static async Task ExecuteBatchesAsync(SqlConnection sqlConnection, IReadOnlyList<ScriptBatch> batches, TimeSpan timeout)
+	// The result sets of setup.test.sql are ignored, also an assert: it is not deployed.
+	private static async Task ExecuteBatchesAsync(
+		SqlConnection sqlConnection,
+		IReadOnlyList<ScriptBatch> batches,
+		TimeSpan timeout,
+		bool isTestSetup = false
+	)
 	{
 		ScriptTimeout scriptTimeout = ScriptTimeout.Start(timeout);
 
@@ -325,7 +331,14 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 			try
 			{
-				_ = await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+				if (!isTestSetup && SqlTestColumn.CanBeIn(batch.Text))
+				{
+					await ExecuteUnlessTestAsync(cmd, scriptTimeout).ConfigureAwait(false);
+				}
+				else
+				{
+					_ = await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+				}
 			}
 			catch (SqlException e) when (IsCommandTimeout(e))
 			{
@@ -338,6 +351,51 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 					CaughtUncommittableError = IsCaughtUncommittableError(e)
 				};
 			}
+		}
+	}
+
+	/// <summary>
+	/// Runs a batch and fails when it returns the result set of a SQL test. The batch runs to its end first, as with
+	/// <c>ExecuteNonQueryAsync</c>: the server does not wait for the reader.
+	/// <para>
+	/// Not for every batch: a reader is not the same as <c>ExecuteNonQueryAsync</c> (verified with Microsoft.Data.SqlClient 6.1.8, 1002).
+	/// It throws at the first error after a result set, without the errors after it. And its command timeout starts again on every result
+	/// set, so the token limits the batch to the time of the script.
+	/// </para>
+	/// </summary>
+	/// <exception cref="DbLiveTestDeployedException">The batch returned the result set of a test, with or without an error after it.</exception>
+	/// <exception cref="ExecutionTimeoutException">The time of the script ran out.</exception>
+	private static async Task ExecuteUnlessTestAsync(SqlCommand cmd, ScriptTimeout scriptTimeout)
+	{
+		using CancellationTokenSource cancellation = scriptTimeout.CreateCancellation();
+		string? testColumn = null;
+
+		try
+		{
+			using SqlDataReader reader = await cmd.ExecuteReaderAsync(cancellation.Token).ConfigureAwait(false);
+
+			do
+			{
+				if (reader.FieldCount > 0 && SqlTestColumn.IsName(reader.GetName(0)))
+				{
+					testColumn ??= reader.GetName(0);
+				}
+			}
+			while (await reader.NextResultAsync(cancellation.Token).ConfigureAwait(false));
+		}
+		// SqlClient throws a SqlException or an OperationCanceledException, depending on where the cancel finds it.
+		catch (Exception e) when (cancellation.IsCancellationRequested)
+		{
+			throw scriptTimeout.Expired(e);
+		}
+		catch (SqlException e) when (testColumn is not null && !IsCommandTimeout(e))
+		{
+			throw new DbLiveTestDeployedException(testColumn, e);
+		}
+
+		if (testColumn is not null)
+		{
+			throw new DbLiveTestDeployedException(testColumn);
 		}
 	}
 
@@ -387,11 +445,16 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// </summary>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open.</exception>
 	/// <exception cref="DbLiveShowPlanLeftOnException">The script left SHOWPLAN on.</exception>
-	private static async Task ExecuteWithoutTransactionAsync(SqlConnection sqlConnection, IReadOnlyList<ScriptBatch> batches, TimeSpan timeout)
+	private static async Task ExecuteWithoutTransactionAsync(
+		SqlConnection sqlConnection,
+		IReadOnlyList<ScriptBatch> batches,
+		TimeSpan timeout,
+		bool isTestSetup
+	)
 	{
 		try
 		{
-			await ExecuteBatchesAsync(sqlConnection, batches, timeout).ConfigureAwait(false);
+			await ExecuteBatchesAsync(sqlConnection, batches, timeout, isTestSetup).ConfigureAwait(false);
 		}
 		catch
 		{

@@ -22,6 +22,19 @@ Write a test for every code object, at least one that calls it. A successful dep
 
 Write a [migration test](migration-tests.md) for every migration that moves or changes existing rows. In the test database it runs on empty tables, so a mistake in it shows nowhere else. The rest of this page is about the tests in `Tests` and `Code`.
 
+### A test under a wrong name
+
+`Code/get_user_test.sql` and `Code/GetUserTests.sql` have the names of code objects, so DbLive runs them as code. Only a test returns a result set whose first column is `assert` or `expect`, so a deployed script that returns one stops the deployment:
+
+```text
+Deploy code file error. File path: Code/get_user_test.sql. The file is a SQL test, so it is not retried.
+The script is a SQL test: it returns a result set whose first column is 'assert'. DbLive does not deploy tests. Name the file '<name>.test.sql', or move it to the Tests folder, where a test can have any name. ...
+```
+
+This holds for every deployed script: code files, migrations, breaking scripts, `BeforeDeploy` and `AfterDeploy`. The tests deploy the project to a test database first, so the first `dotnet test` finds the file. Code files and migrations run in a transaction, and nothing of the test stays. A script without one (`BeforeDeploy`, `AfterDeploy`, a breaking script of the `Code` folder, a migration with `TransactionWrapLevel: None`) leaves what it committed.
+
+Test data under a wrong name has no assert and is not found: its name is always `setup.test.sql`.
+
 ## Anatomy of a test
 
 ```sql

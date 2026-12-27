@@ -242,14 +242,14 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		string sqlStatement,
 		TranIsolationLevel isolationLevel,
 		TimeSpan timeout
-	) => ExecuteScriptAsync(sqlStatement, isolationLevel, timeout, ownTransaction: false, findCommitBeforeError: true);
+	) => ExecuteScriptAsync(sqlStatement, isolationLevel, timeout, ownTransaction: false, isTestSetup: true);
 
 	private async Task ExecuteScriptAsync(
 		string sqlStatement,
 		TranIsolationLevel isolationLevel,
 		TimeSpan timeout,
 		bool ownTransaction,
-		bool findCommitBeforeError = false
+		bool isTestSetup = false
 	)
 	{
 		try
@@ -271,13 +271,13 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 				_ = await ExecuteGuardedAsync(
 					cnn,
 					sqlStatement,
-					script => ExecuteCommandAsync(cnn, script, timeout),
-					findCommitBeforeError
+					script => ExecuteCommandAsync(cnn, script, timeout, isTestSetup),
+					findCommitBeforeError: isTestSetup
 				).ConfigureAwait(false);
 			}
 			else
 			{
-				await ExecuteWithoutTransactionAsync(cnn, sqlStatement, timeout).ConfigureAwait(false);
+				await ExecuteWithoutTransactionAsync(cnn, sqlStatement, timeout, isTestSetup).ConfigureAwait(false);
 			}
 		}
 		catch (Exception e) when (e is not DbLiveSqlException)
@@ -306,11 +306,11 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// does (verified with Npgsql 10.0.1): the rollback here does not rely on it.
 	/// </summary>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction block open.</exception>
-	private static async Task ExecuteWithoutTransactionAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout)
+	private static async Task ExecuteWithoutTransactionAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout, bool isTestSetup)
 	{
 		try
 		{
-			_ = await ExecuteCommandAsync(cnn, sqlStatement, timeout).ConfigureAwait(false);
+			_ = await ExecuteCommandAsync(cnn, sqlStatement, timeout, isTestSetup).ConfigureAwait(false);
 		}
 		catch
 		{
@@ -325,19 +325,43 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		}
 	}
 
-	private static async Task<int> ExecuteCommandAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout)
+	// Fails also when the script returned the result set of a SQL test: it is a test under a wrong name. The result sets of setup.test.sql
+	// are ignored, also an assert: it is not deployed.
+	private static async Task<int> ExecuteCommandAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout, bool isTestSetup = false)
 	{
 		ScriptTimeout scriptTimeout = ScriptTimeout.Start(timeout);
 		using CancellationTokenSource cancellation = scriptTimeout.CreateCancellation();
 		using NpgsqlCommand cmd = CreateScriptCommand(cnn, sqlStatement);
+		string? testColumn = null;
 
 		try
 		{
-			return await cmd.ExecuteNonQueryAsync(cancellation.Token).ConfigureAwait(false);
+			// by the text first, as on SQL Server, where a reader is not the same: one rule for both.
+			if (isTestSetup || !SqlTestColumn.CanBeIn(sqlStatement))
+			{
+				return await cmd.ExecuteNonQueryAsync(cancellation.Token).ConfigureAwait(false);
+			}
+
+			using NpgsqlDataReader reader = await cmd.ExecuteReaderAsync(cancellation.Token).ConfigureAwait(false);
+
+			do
+			{
+				if (reader.FieldCount > 0 && SqlTestColumn.IsName(reader.GetName(0)))
+				{
+					testColumn ??= reader.GetName(0);
+				}
+			}
+			while (await reader.NextResultAsync(cancellation.Token).ConfigureAwait(false));
+
+			return testColumn is null ? reader.RecordsAffected : throw new DbLiveTestDeployedException(testColumn);
 		}
 		catch (OperationCanceledException e) when (cancellation.IsCancellationRequested && !IsTransactionAborted())
 		{
 			throw scriptTimeout.Expired(e);
+		}
+		catch (PostgresException e) when (testColumn is not null && e.SqlState != TransactionEndedSqlState)
+		{
+			throw new DbLiveTestDeployedException(testColumn, e);
 		}
 		// not the error of the check at the end of the script, which is for ExecuteGuardedAsync.
 		catch (PostgresException e) when (e.SqlState != TransactionEndedSqlState)

@@ -96,6 +96,8 @@ An applied script of the Migrations folder is found by its version and type, so 
 !!! warning "Two names that DbLive cannot check"
     `Code/get_user_test.sql` can be a function, and `Migrations/008.drop-phone-breaking.sql` a migration, so DbLive reads them as such. A test and a breaking script have their type after a **dot**: `get_user.test.sql`, `008.drop-phone.breaking.sql`.
 
+    A test under such a name stops the deployment [when it runs](../unit-testing/index.md#a-test-under-a-wrong-name). Nothing finds the breaking script: it drops the column with the release.
+
 ## Migration files
 
 **Version.** The first part of the name, a whole number of digits only, at most 9223372036854775807 (64-bit). `001`, `1` and `20260808104925` are valid, `+001` and `-5` are not; `001` and `1` are the same version. For teams, use UTC timestamps (`yyyyMMddHHmmss`) so that branches do not collide, and set `"EnforceTimestampVersion": true` to reject anything else.

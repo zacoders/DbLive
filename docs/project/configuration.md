@@ -60,7 +60,7 @@ Invalid project settings file settings.json: The JSON property 'TransactionWrapl
 | `AfterDeployFolder` | `AfterDeploy` |
 | `CodeSubFoldersDeploymentOrder` | `[]`: `Code` subfolders deployed first, in the listed order, before all other code |
 
-The names of the files are fixed, see [File names](structure.md#file-names). The key `TestFilePatterns` of DbLive 2 is an error: first rename every file of `Code` that matches its patterns to `<name>.test.sql`, then delete the key. A test under another name would be deployed as code.
+The names of the files are fixed, see [File names](structure.md#file-names). The key `TestFilePatterns` of DbLive 2 is an error: first rename every file of `Code` that matches its patterns to `<name>.test.sql`, then delete the key. A test under another name runs as code, and its assert [stops the deployment](../unit-testing/index.md#a-test-under-a-wrong-name).
 
 Folder settings are relative to the scripts folder, and `CodeSubFoldersDeploymentOrder` entries are relative to `Code`. Both can be nested paths written with either separator: `"dbo/functions"` and `"dbo\\functions"` work the same on Windows and Linux. An entry in `CodeSubFoldersDeploymentOrder` that matches no code files is logged as a warning.
 

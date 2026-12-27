@@ -71,6 +71,8 @@ internal interface IDbLiveDA
 	/// whole transaction; the error is thrown, with <see cref="DbLiveSqlException.RolledBackWithTransactionLeftOpen"/> set.
 	/// On SQL Server a script that left <c>SHOWPLAN_*</c> on fails with <see cref="DbLiveShowPlanLeftOnException"/>, and one that left
 	/// <c>NOEXEC</c> on does not: DbLive turns the setting off before its own statements.
+	/// A script that returned the result set of a SQL test (<see cref="SqlTestColumn"/>) fails with <see cref="DbLiveTestDeployedException"/>;
+	/// so does a code file.
 	/// </summary>
 	/// <param name="sqlStatement">The script; on SQL Server with <c>GO</c> batches.</param>
 	/// <param name="isolationLevel">The isolation level of the session when no ambient transaction runs; in one, the level of that transaction applies.</param>
@@ -79,6 +81,7 @@ internal interface IDbLiveDA
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the ambient transaction.</exception>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open: on PostgreSQL only without a transaction of DbLive.</exception>
 	/// <exception cref="DbLiveShowPlanLeftOnException">The script left SHOWPLAN on (SQL Server).</exception>
+	/// <exception cref="DbLiveTestDeployedException">The script is a SQL test.</exception>
 	/// <exception cref="ExecutionTimeoutException">The script ran longer than <paramref name="timeout"/>.</exception>
 	Task ExecuteNonQueryAsync(
 		string sqlStatement,
@@ -89,7 +92,8 @@ internal interface IDbLiveDA
 	/// <summary>
 	/// Executes <c>setup.test.sql</c> in the transaction of its test, as <see cref="ExecuteNonQueryAsync"/> does. It also finds a COMMIT
 	/// of that transaction before an error of the script, as <see cref="ExecuteQueryMultipleAsync"/> does for the test: the error alone
-	/// would not say that the committed rows stay in the database, where other tests see them.
+	/// would not say that the committed rows stay in the database, where other tests see them. The result sets of the file are ignored,
+	/// also the one of a test.
 	/// </summary>
 	/// <param name="sqlStatement">The content of the file; on SQL Server with <c>GO</c> batches.</param>
 	/// <param name="isolationLevel">The isolation level of the session when no ambient transaction runs; in one, the level of that transaction applies.</param>
