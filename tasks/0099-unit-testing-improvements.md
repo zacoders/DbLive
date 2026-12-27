@@ -65,9 +65,8 @@ Other breaking changes that go with it, not about tests (maintainer, 2026-12-25)
 - the default PostgreSQL image is `postgres:19` (0099-18);
 - on PostgreSQL a `SET` or a temporary table of a migration no longer reaches the next migration (0099-17-02, 0099-24; maintainer, 2026-12-27);
 - in `Migrations/` a file `<version>.<name>.test.sql`, such as `005.phones.test.sql`, is a test of its version, no longer a migration (0099-16; maintainer, 2026-12-27);
-- one strict format of file names: the type last, no short forms, an unknown type is an error, and the setting `TestFilePatterns` is removed (1001; maintainer, 2026-12-27).
-
-Proposed for the same release, not decided: a script that returns the assert of a test fails the deployment (1002).
+- one strict format of file names: the type last, no short forms, an unknown type is an error, and the setting `TestFilePatterns` is removed (1001; maintainer, 2026-12-27);
+- a script that returns the assert of a test, a test under a wrong name, fails the deployment (1002; maintainer, 2026-12-27).
 
 Every merge to `main` is a release, so all of these are merged with one PR, whose title starts with `BREAKING CHANGE:`.
 
