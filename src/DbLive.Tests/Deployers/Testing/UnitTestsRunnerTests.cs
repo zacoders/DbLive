@@ -6,6 +6,7 @@ namespace DbLive.Tests.Deployers.Testing;
 public class UnitTestsRunnerTests
 {
 	private const string FailedInParallel = "FAILED in parallel with other tests, will run again alone: {filePath}. Error Message: {errorMessage}";
+	private const string MigrationTestsNotRun = "The tests of the migrations are not run here: {MigrationTestsCount}. Each needs a new database: [SqlFact] runs them.";
 	private const string PassedAlone = "Tests that failed in parallel with other tests and passed alone: {PassedAloneCount}. Their errors are in the warnings above.";
 
 	[Fact]
@@ -44,6 +45,28 @@ public class UnitTestsRunnerTests
 		// Assert
 		await mockSet.DbLiveProject.Received().GetTestsAsync();
 		await mockSet.UnitTestItemRunner.Received(2).RunTestAsync(Arg.Any<TestItem>());
+		mockSet.Logger.DidNotReceive().Information(MigrationTestsNotRun, Arg.Any<int>());
+	}
+
+	[Fact]
+	public async Task Tests_of_migrations_are_counted_in_the_log_and_not_run()
+	{
+		MockSet mockSet = new();
+		mockSet.DbLiveProject.GetTestsAsync().Returns([]);
+		mockSet.DbLiveProject.GetMigrationTestsAsync().Returns([
+			new MigrationTestItem
+			{
+				Version = 7,
+				Name = "007.phones.test.sql",
+				FileData = GetFileData("Migrations/007.phones.test.sql"),
+				SetupFileData = GetFileData("Migrations/007.setup.test.sql")
+			}
+		]);
+
+		await mockSet.CreateUsingMocks<UnitTestsRunner>().RunAllTestsAsync();
+
+		mockSet.Logger.Received(1).Information(MigrationTestsNotRun, 1);
+		await mockSet.UnitTestItemRunner.DidNotReceive().RunTestAsync(Arg.Any<TestItem>());
 	}
 
 

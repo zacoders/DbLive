@@ -23,7 +23,7 @@ await deployer.DeployAsync(DeployParameters.Default);
 |------|------------------|
 | **Migrations** | Applies versioned scripts once per database, in order. Each version can have a **breaking** script for the contract phase. |
 | **Code** | Deploys procedures, functions, views and triggers from one file per object, and re-runs a file only when it changes. |
-| **SQL tests** | Runs `.sql` tests in transactions that are always rolled back, as ordinary xUnit tests in Visual Studio and CI, against a temporary database built from your scripts (in Docker or on a local server). |
+| **SQL tests** | Runs `.sql` tests in transactions that are always rolled back, as ordinary xUnit tests in Visual Studio and CI, against a temporary database built from your scripts (in Docker or on a local server). A migration that moves data is [tested on rows prepared for it](unit-testing/migration-tests.md). |
 | **Zero downtime** | Destructive changes run in a separate **breaking** deployment, after the old application version is gone. |
 | **Rollback** | A release is rolled back by rolling back the application: before its breaking phase the database serves both versions. DbLive does not roll back a database; an older build deployed by mistake fails with `DatabaseAheadOfProjectException` and changes nothing. See [Roll back a release](deployment/migrations.md#roll-back-a-release). |
 | **Safety** | A deployment stops before any of your scripts runs when an older build is deployed by mistake, an applied migration was edited (checksums, `Strict` by default) or the database belongs to another project (`ProjectId`). Breaking changes run only in a separate breaking deployment, and a deployment never runs SQL tests. |
@@ -41,7 +41,7 @@ await deployer.DeployAsync(DeployParameters.Default);
 |---------|----------|
 | [Project](project/index.md) | Project setup, [folder structure and file naming](project/structure.md), [`settings.json`](project/configuration.md) |
 | [Deployment](deployment/index.md) | Pipeline and `DeployParameters`, [migrations](deployment/migrations.md), [code](deployment/code.md), [breaking changes](deployment/breaking-changes.md) |
-| [Unit Testing](unit-testing/index.md) | Test files, assertions, `setup.test.sql`, xUnit integration, [deployment tests](unit-testing/deployment-tests.md) |
+| [Unit Testing](unit-testing/index.md) | Test files, assertions, `setup.test.sql`, xUnit integration, [migration tests](unit-testing/migration-tests.md), [deployment tests](unit-testing/deployment-tests.md) |
 | [Features](features/index.md) | ProjectId, checksums and other features |
 | [Examples](examples/index.md) | Demo projects and walkthroughs |
 | [For AI agents](ai-agents.md) | `llms.txt` and the single-file reference for coding assistants |

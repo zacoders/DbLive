@@ -18,6 +18,15 @@ internal class UnitTestsRunner(
 		_logger.Information("Running Tests.");
 
 		IReadOnlyCollection<TestItem> tests = await _project.GetTestsAsync().ConfigureAwait(false);
+		IReadOnlyList<MigrationTestItem> migrationTests = await _project.GetMigrationTestsAsync().ConfigureAwait(false);
+
+		if (migrationTests.Count > 0)
+		{
+			_logger.Information(
+				"The tests of the migrations are not run here: {MigrationTestsCount}. Each needs a new database: [SqlFact] runs them.",
+				migrationTests.Count
+			);
+		}
 
 		TestsRunResults runResults = new();
 		ConcurrentBag<string> failedTests = [];

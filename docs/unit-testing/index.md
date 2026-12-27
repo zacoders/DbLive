@@ -14,10 +14,13 @@ Tutorial: [Add a Stored Procedure and a Unit Test](stored-proc-and-unit-test.md)
 |----------|-----------------------|
 | `Tests` and its subfolders | every `.sql` file except `setup.test.sql` |
 | `Code` and its subfolders | files matching `TestFilePatterns`: `test.*.sql`, `t.*.sql`, `*.test.sql`, `*.t.sql` by default, except `setup.test.sql` |
+| `Migrations` and its subfolders | `<version>.<name>.test.sql`: a [test of the migration](migration-tests.md) of that version, on the rows of `<version>.setup.test.sql` |
 
 Keep a test next to the object it tests (`Code/dbo/GetUser.sql` and `Code/dbo/GetUser.test.sql`). Use `Tests` for checks that span several objects or verify data rules.
 
 Write a test for every code object, at least one that calls it. A successful deployment does not show that the code works: SQL Server creates a procedure that reads a table that does not exist, and PostgreSQL creates a `plpgsql` function that reads a missing table or column. Both fail only when they are called, in a test or in production.
+
+Write a [migration test](migration-tests.md) for every migration that moves or changes existing rows. In the test database it runs on empty tables, so a mistake in it shows nowhere else. The rest of this page is about the tests in `Tests` and `Code`.
 
 ## Anatomy of a test
 
@@ -560,7 +563,7 @@ new MsSqlFixtureBuilder(Assembly.Load("MyDb"), "Server=localhost;Database=master
 - The container builders start one container per test process with [Testcontainers](https://dotnet.testcontainers.org/): `dotnet test` runs each test project in a process of its own, with a container of its own. The first fixture starts it; fixtures that start at the same time wait for that start and share the container. Testcontainers removes it when the process ends, unless its resource reaper is turned off (`TESTCONTAINERS_RYUK_DISABLED=true`, set on some CI runners). Docker must be running.
 - With `MsSqlFixtureBuilder` and `PostgreSqlFixtureBuilder` the fixture drops its database at the end of the tests. A test run that stops before that, in the debugger, by Ctrl+C or by a crash, leaves the database on the server, and nothing removes it later. Find such databases when no tests run, and drop them: `select name from sys.databases where name like 'DbLive--%';` (PostgreSQL: `select datname from pg_database where datname like 'dblive--%';`).
 - The default images are `mcr.microsoft.com/mssql/server:2025-latest` and `postgres:19`. A new major version of the database engine in them comes only in a major DbLive release (see [Versioning](../versioning.md)). Pass another image as the second argument: `new PostgreSqlContainerFixtureBuilder(project, "postgres:17")`. Each image gets its own container.
-- For a database set up in another way (a server from the configuration, a container with other options), implement `IDbLiveFixtureBuilder` (namespace `DbLive`). `GetBuilderAsync()` is called once per fixture and returns a new `DbLiveBuilder` with the provider, the connection string of a new database and the project; the fixture or the deployment test disposes it at the end, so never return a shared one. `GetProjectAssembly()` returns the SQL project assembly; test discovery reads the tests from it. The ready-made builders are a few lines each, for example [MsSqlFixtureBuilder](https://github.com/zacoders/DbLive/blob/main/src/DbLive.MSSQL/MsSqlFixtureBuilder.cs).
+- For a database set up in another way (a server from the configuration, a container with other options), implement `IDbLiveFixtureBuilder` (namespace `DbLive`). `GetBuilderAsync()` returns a new `DbLiveBuilder` with the provider, the connection string of a new database and the project. It is called once per fixture and once more for each [migration test](migration-tests.md), so every call must give another builder and another database name: a migration test that gets the same one again fails with `InvalidOperationException` and drops nothing. The fixture, the test or the deployment test disposes the builder at the end, so never return a shared one. `GetProjectAssembly()` returns the SQL project assembly; test discovery reads the tests from it. The ready-made builders are a few lines each, for example [MsSqlFixtureBuilder](https://github.com/zacoders/DbLive/blob/main/src/DbLive.MSSQL/MsSqlFixtureBuilder.cs).
 
 ### 2. SQL tests: `[SqlFact]`
 
@@ -608,6 +611,10 @@ dotnet test --filter "DisplayName~GetUser"
 - When no test matches the filter, `dotnet test` prints `No test matches the given testcase filter` and exits with 0, as after a successful run. In a script or for an AI agent, make it an error: `dotnet test --filter "DisplayName~GetUser" -- RunConfiguration.TreatNoTestsAsError=true`. On Microsoft.Testing.Platform the filter is the same, and the exit code is 8 without that option.
 - On [MSTest](#mstest) the property is `Name`: `dotnet test --filter "Name~GetUser"`. `DisplayName` finds no test there.
 
+### Migration tests
+
+The tests in `Migrations` are test cases of `[SqlFact]` too, after the others. Each deploys a new database of its own: see [Migration Tests](migration-tests.md).
+
 ### Deployment tests
 
 `[SqlDeployFact]` deploys the project to an empty database the way production does (the release, the breaking phase, the breaking phase again) and checks that the second breaking deployment does not change the schema. It takes the same fixture builders: [Deployment Tests](deployment-tests.md).
@@ -631,8 +638,8 @@ To stay on xUnit v2, remove `DbLive.xunit` and use the types of `DbLive.Testing`
 | Type | What it does |
 |------|--------------|
 | `DbLiveDeploymentTest.RunAsync(fixtureBuilder, writeLine, dropDatabaseOnComplete)` | The [deployment test](deployment-tests.md), in one test: a new database, three deployments, all SQL tests after the release and after the breaking phase, the schema check. |
-| `DbLiveSqlTests.Get(assembly)` | The SQL tests of the project, one `SqlTestInfo` per file: the test cases of a data-driven test. Reads the dll of the SQL project and needs no database. |
-| `DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnDispose)` | A new database for a test class, deployed once (migrations, code and breaking changes, no tests). `Tester.RunTestAsync` runs one SQL test on it, `ConnectionString` is for [C# tests](#c-tests-on-the-test-database), `DisposeAsync` drops it. |
+| `DbLiveSqlTests.Get(assembly)` | The SQL tests of the project, one `SqlTestInfo` per file, also the [tests of the migrations](migration-tests.md): the test cases of a data-driven test. Reads the dll of the SQL project and needs no database. |
+| `DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnDispose)` | A new database for a test class, deployed once (migrations, code and breaking changes, no tests). `Tester.RunTestAsync` runs one SQL test on it, or a test of a migration in one more new database; `ConnectionString` is for [C# tests](#c-tests-on-the-test-database), `DisposeAsync` drops it. |
 
 ```csharp
 using DbLive.MSSQL;
@@ -773,7 +780,7 @@ DbLiveBuilder builder = new DbLiveBuilder()
 await builder.CreateTester().RunAllTestsAsync();
 ```
 
-`RunAllTestsAsync` does not deploy. Do not call it in a production deployer (see [Isolation and parallelism](#isolation-and-parallelism)).
+`RunAllTestsAsync` does not deploy. Do not call it in a production deployer (see [Isolation and parallelism](#isolation-and-parallelism)). It does not run the [tests of the migrations](migration-tests.md), which need a new database each, and logs how many there are.
 
 On SQL Server, C# tests in the same process that connect with the same connection string can get a connection of DbLive from the pool at the isolation level of the last SQL test (`Serializable` by default): SQL Server does not reset the level of a pooled connection. Give DbLive another `Application Name` (see [A deployer](../deployment/index.md#a-deployer)).
 

@@ -19,8 +19,11 @@ public class DbLiveTestDatabaseTests
 
 		await dbLive.Received(1).DeployAsync(Arg.Is<DeployParameters>(p =>
 			p.CreateDbIfNotExists && p.DeployMigrations && p.DeployCode && p.DeployBreaking && !p.RepairMigrationChecksums));
-		Assert.Same(tester, database.Tester);
 		await tester.DidNotReceive().RunAllTestsAsync();
+
+		await database.Tester.RunAllTestsAsync();
+
+		await tester.Received(1).RunAllTestsAsync();
 	}
 
 	[Fact]

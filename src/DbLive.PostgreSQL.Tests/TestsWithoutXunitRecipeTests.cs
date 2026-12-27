@@ -45,8 +45,15 @@ public class TestsWithoutXunitRecipeTests(PostgreSqlFixture _fixture, ITestOutpu
 		// the cleanup of the test class
 		await database.DisposeAsync();
 
-		Assert.NotEmpty(testCases);
-		Assert.False(await DbExistsAsync(fixtureBuilder.Names[0]));
+		// one more database for each test of a migration.
+		int migrationTests = testCases.Count(test => test.RelativePath.StartsWith("Migrations/", StringComparison.Ordinal));
+		Assert.NotEqual(0, migrationTests);
+		Assert.NotEqual(migrationTests, testCases.Count);
+		Assert.Equal(1 + migrationTests, fixtureBuilder.Names.Distinct().Count());
+		foreach (string name in fixtureBuilder.Names)
+		{
+			Assert.False(await DbExistsAsync(name));
+		}
 	}
 
 	private async Task<bool> DbExistsAsync(string name)

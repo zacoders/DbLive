@@ -15,8 +15,10 @@ namespace DbLive.xunit;
 ///     : DbLiveTestFixture(new MsSqlContainerFixtureBuilder(typeof(MyDbMarker).Assembly), dropDatabaseOnComplete: true);
 /// </code>
 /// </example>
-/// <param name="fixtureBuilder">Gives the builder of a new database and the SQL project assembly, from which discovery reads the tests.</param>
-/// <param name="dropDatabaseOnComplete">Drops the database after the tests of the class.</param>
+/// <param name="fixtureBuilder">Gives the builder of a new database, one more for each test of a migration, and the SQL project assembly,
+/// from which discovery reads the tests.</param>
+/// <param name="dropDatabaseOnComplete">Drops the database after the tests of the class, and the database of each test of a migration
+/// right after the test.</param>
 public class DbLiveTestFixture(
 		IDbLiveFixtureBuilder fixtureBuilder,
 		bool dropDatabaseOnComplete

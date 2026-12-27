@@ -6,6 +6,7 @@ Start with `llms-full.txt`: it is a complete, self-contained reference written f
 
 Key facts an agent must not get wrong:
 - Scripts live in a `Scripts/` folder of a .NET project that references a DbLive package; the `.csproj` names the folder (`<DbLiveScriptsFolder>Scripts</DbLiveScriptsFolder>`), and the package embeds it in the assembly as resources named `DbLive/<path>` when the project builds; `SetProject(assembly)` reads them from the dll. `Scripts/` holds only `settings.json` and the folders `Migrations`, `Code`, `Tests`, `BeforeDeploy`, `AfterDeploy`: any other file or folder stops the deployment.
+- A migration that moves or changes existing rows needs a migration test: `<version>.setup.test.sql` next to it with rows in the old schema, and `<version>.<name>.test.sql` with the check after it. `[SqlFact]` runs each in a new database (MSTest: the same recipe), a deployment never does. In every other test the migration runs on empty tables and passes, whatever it loses.
 - Migration file names: `<version>.<type>.<name>.sql` with type `migration|m|breaking|b`; settings of one script: `<version>.<type>.settings.json` (`<version>.m.s.json`), never `<version>.settings.json`. Applied migrations must never be edited or deleted: a build without an applied version fails with `DatabaseAheadOfProjectException`.
 - There are no undo scripts: DbLive does not roll back a database. Roll back the application before the breaking phase (the database serves both versions), fix a wrong migration with a new one. An `undo`/`u` file in `Migrations` fails with `UndoNotSupportedException`.
 - Code files are re-executed when they change, so they must be re-runnable (`create or alter`).
@@ -27,6 +28,7 @@ Key facts an agent must not get wrong:
 - [Breaking changes](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/deployment/breaking-changes.md): the contract phase
 - [Zero-downtime deployment](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/deployment/zero-downtime.md): step-by-step runbook
 - [SQL unit testing](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/unit-testing/index.md): assertions, `setup.test.sql`, replacing dependencies in plain SQL, xUnit integration
+- [Migration tests](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/unit-testing/migration-tests.md): a data move tested on prepared rows, `<version>.setup.test.sql` and `<version>.<name>.test.sql`
 - [Deployment tests](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/unit-testing/deployment-tests.md): `[SqlDeployFact]`, the breaking phase run twice, schema check
 - [Database as a Service](https://raw.githubusercontent.com/zacoders/DbLive/main/docs/database-as-service.md): the idea behind DbLive, ways to use it (classic, zero downtime, full model), versioned procedure interface, expand/contract
 

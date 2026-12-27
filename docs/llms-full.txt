@@ -33,6 +33,7 @@ Follow these when you create or change files in a DbLive project. Each rule name
 21. **A script that runs in a transaction of DbLive does not end it**: no `COMMIT` or `ROLLBACK` in a migration or breaking script (unless it has `TransactionWrapLevel: None`), a code file, or any script under `TransactionWrapLevel: Deployment`. Not `BEGIN; ... COMMIT;` around a script on PostgreSQL (`BEGIN` inside a transaction is only a warning, and `COMMIT` commits the transaction of DbLive), not a `CATCH` block on SQL Server that runs `if @@trancount > 0 rollback` and does not rethrow the error. A migration that must commit by itself gets `"TransactionWrapLevel": "None"`. No server lets DbLive keep a script from ending its transaction; DbLive finds it afterwards (Section 10). Breaking this → the deployment fails with "The script ended the transaction that DbLive runs it in: ...", the script is not recorded as applied, and what it ran after the end is rolled back; what its `COMMIT` committed stays, and the next deployment runs the script again on top of it. The deployment test (Section 13.3) finds such a script before the release.
 22. **A script commits every transaction it begins, and on SQL Server so does every procedure it calls**: no `BEGIN TRANSACTION` without a `COMMIT` on every path, in any script (also with `TransactionWrapLevel: None`, in BeforeDeploy and AfterDeploy, in a test and in `setup.test.sql`), and no `SET IMPLICIT_TRANSACTIONS ON` in a script. The transaction would be rolled back after the deployment succeeded: by SQL Server when the session is reused, by Npgsql when the connection goes back to the pool. Breaking this → the script fails with "The script left a transaction open: ..." (a SQL Server test with "The test left a transaction open: ..."; a SQL Server script without a transaction of DbLive whose procedure left it open with Msg 266 of SQL Server, `Transaction count after EXECUTE indicates a mismatching number of BEGIN and COMMIT statements.`), and DbLive rolls the transaction back: nothing of a script that runs in a transaction of DbLive stays; a script without one keeps on SQL Server what it ran before `BEGIN TRANSACTION`, on PostgreSQL only what it committed before `BEGIN` (Section 10). On PostgreSQL `BEGIN` inside a transaction of DbLive is only a warning.
 23. **Every code object has a SQL test that calls it.** Write or extend one for each object you create or change (a view: select from it; a trigger: a statement that fires it), and run it (Section 18.11). A successful deployment does not show that the code works: SQL Server creates a procedure that reads a missing table without a message and one that calls a missing procedure with only a warning, and PostgreSQL creates a `plpgsql` function that reads a missing table or column (all verified; the body of a function in `language sql` is checked when it is created). Breaking this → the deployment and the deployment test (Section 13.3) pass, and the first call fails in production.
+24. **A migration that moves or changes existing rows has a migration test** (Section 8.6): `<version>.setup.test.sql` next to it with rows in the old schema, and `<version>.<name>.test.sql` that checks them after the migration. Put rows into the setup that the migration could lose or fail on: a NULL, a duplicate, an inactive row, a row without its parent. Every test database is new, so without this test the migration runs on empty tables, where any `insert ... select` or `update` passes. Breaking this → rows that the migration leaves out are lost in production without an error, and its breaking script drops the only copy.
 
 ---
 
@@ -204,6 +205,7 @@ Paths below are relative to the scripts root. Folder names are configurable in `
 | Folder (default name) | Required | Files picked up | Search | Order |
 |---|---|---|---|---|
 | `Migrations` | no | `*.sql`, `*.json`; any subfolder | recursive | by version number |
+| `Migrations` (tests) | no | `<version>.<name>.test.sql` and their data, `<version>.setup.test.sql` (Section 8.6); `TestFilePatterns` does not change these names | recursive | by relative path; each in a new database, never in a deployment |
 | `Code` | no | `*.sql` except files matching `TestFilePatterns`, breaking scripts and `setup.test.sql` | recursive | groups from `CodeSubFoldersDeploymentOrder` first, then the rest; inside a group the files start by relative path, run in parallel with retries |
 | `Code` (breaking scripts) | no | `breaking.sql`, `b.sql`, `*.breaking.sql`, `*.b.sql` (Section 6.1) | recursive | by relative path; only in the breaking phase |
 | `Tests` | no | every `*.sql` except `setup.test.sql` | each folder, all subfolders | by relative path, one at a time by default (Section 8.2) |
@@ -228,7 +230,7 @@ Other files (`.txt`, `.md`, ...) inside the project folders are ignored, except 
 
 Encoding: every file DbLive reads (scripts, item settings files, `settings.json`) is UTF-8, with or without a BOM; UTF-16 and UTF-32 are read only with a BOM (SSMS saves UTF-16 LE with a BOM, which works). The same rule holds for `SetProject` and `SetScriptsFolder`. A file with bytes that are not UTF-8, such as a script saved in Windows-1252 or Windows-1251 without a BOM (the ANSI code page of an old editor), fails with `FileNotUtf8Exception`, which names the file (`RelativePath`) and where it was read from (the folder or the dll). Reason: read as UTF-8, each of its non-ASCII characters would become `U+FFFD` (`�`) and be deployed so, in comments and in string literals alike (`N'Résumé'` → `N'R�sum�'` in the table); DbLive 1.x did that without an error. The files the deployment runs and `settings.json` are read when the project is loaded (Section 12, step 1), so the deployment stops before it changes anything on the server; a test file fails when the tests are read (`[SqlFact]` discovery, `IDbLiveTester`). There is no setting for another encoding and no detection of it: the same file would give another text and another checksum on another machine. Save the file as UTF-8; for a migration or breaking script that is already applied, see Section 18.2, because converting it changes its checksum. Two cases are not caught: a UTF-8 BOM followed by bytes of another encoding is read with `U+FFFD`, and UTF-16 without a BOM is read as UTF-8 with `\0` characters when its text is ASCII or Cyrillic. Always write files of a DbLive project in UTF-8.
 
-`setup.test.sql` is the test setup file of its folder (Section 8.1), in `Tests/` and in `Code/`. It is never a test and never deployed as code, whatever `TestFilePatterns` contains. The name is fixed: an `init.sql` (the old name) is a test in `Tests/` and a code object in `Code/`.
+`setup.test.sql` is the test setup file of its folder (Section 8.1), in `Tests/` and in `Code/`. It is never a test and never deployed as code, whatever `TestFilePatterns` contains. In `Migrations/` the setup file belongs to a version, not to a folder: `007.setup.test.sql` (Section 8.6). The name is fixed: an `init.sql` (the old name) is a test in `Tests/` and a code object in `Code/`.
 
 A file of `Code/` named like a breaking script (`breaking.sql`, `b.sql`, `*.breaking.sql`, `*.b.sql`, ignoring case) is never a code item and never a test. If its name also matches `TestFilePatterns` (with the defaults: `test.breaking.sql`, `t.b.sql`, `test.b.sql`, `t.breaking.sql`), every read of the project fails with `BreakingScriptMatchesTestPatternException`, which names the file, so the deployment stops when it loads the project (Section 12, step 1), before it changes anything on the server. The breaking names apply only in `Code/`: `Tests/b.sql` is a test, `Migrations/001.b.sql` is the breaking script of version 1.
 
@@ -242,6 +244,8 @@ A file of `Code/` named like a breaking script (`breaking.sql`, `b.sql`, `*.brea
 <version>.<type>.<name>.sql                    script with explicit type
 <version>.<name>.sql                           no type -> Migration
 <version>.<type>.<settings>[.<name>].json      settings of the <type> script of that version
+<version>.<name>.test.sql                      a test of the migration of that version (Section 8.6); a deployment does not run it
+<version>.setup.test.sql                       the data of the tests of that version
 ```
 
 - `<version>`: the first dot-separated part, digits only, parsed as a 64-bit integer (`long`) the same way in every culture. `001`, `1`, `20260808104925` are valid; a sign or a space (`+001`, `-5`, ` 001`) is not, nor a number larger than 9223372036854775807 (`long.MaxValue`). `001` and `1` are the **same** version.
@@ -252,7 +256,8 @@ A file of `Code/` named like a breaking script (`breaking.sql`, `b.sql`, `*.brea
 | `migration`, `m` | Migration (forward change) | `MigrationItemType.Migration` | `MigrationItemType.MigrationSettings` |
 | `breaking`, `b` | Breaking (contract phase) | `MigrationItemType.Breaking` | `MigrationItemType.BreakingSettings` |
 
-- `<name>`: free text, informational only (stored in the database). For a script with an explicit type it is the third part; without a type it is the second part; for a settings file it is the optional fourth part. Further dot-separated parts are ignored.
+- `<name>`: free text, informational only (stored in the database). For a script with an explicit type it is the third part; without a type it is the second part; for a settings file it is the optional fourth part. Further dot-separated parts are ignored, but for a name that ends with `.test.sql` or `.tests.sql` (below).
+- A `.sql` file whose last part is `test` is a test and not a script, whatever its name is: `005.phones.test.sql`, and also `005.b.test.sql`, which DbLive 2 read as a breaking script. The name of a test has no dots and is not empty. A name that only looks like one is an error (`InvalidScriptNamesException`), so that test data never runs as a migration: `007.setup.tests.sql`, `007.phones.old.test.sql`, `007.b.setup.test.sql`, `007.test.sql`. `007.tests.sql` and `007.phones-test.sql` are migrations.
 - If the second part of a `.sql` file is not a type token, the file is a Migration and the second part is its name: `20260808104925.create-users-table.sql` is Migration, name `create-users-table`. A name that equals a type token (`m`, `b`, `migration`, `breaking`) is read as the type. `settings`/`s` is not a type token in a `.sql` name (`005.settings.sql` is a Migration named `settings`).
 - `undo` and `u` are reserved: DbLive has no undo scripts (Section 18.8). A file whose second part is `undo` or `u`, with the extension `.sql` or `.json` (`005.undo.sql`, `005.u.sql`, `005.undo.settings.json`, `005.u.s.json`), fails the deployment before anything runs with `UndoNotSupportedException`, which names the file: delete it. It is not read as a migration named `undo`, which would undo its own version. A third part `undo` is only a name (`005.migration.undo.sql` is a Migration named `undo`). Other extensions are not read (`005.undo.txt` is ignored, like any `.txt` file in `Migrations`).
 - A settings file belongs to one script and needs that script: `<version>.breaking.settings.json` without a breaking script of that version is an error. Settings files of one version do not inherit from each other (Section 9.3).
@@ -268,9 +273,11 @@ Examples:
 005.b.s.json                            settings of Breaking v5
 20260808104925.create-users-table.sql   Migration v20260808104925
 20260808104925.migration.settings.json  settings of that migration (any migration file name)
+007.setup.test.sql                      data for the tests of Migration v7
+007.phones-moved.test.sql               a test of Migration v7
 ```
 
-Errors raised while reading the project:
+Errors raised while reading the project. The names are checked on every read of it, so they also fail the discovery of `[SqlFact]` and `RunAllTestsAsync`:
 
 | Situation | Exception |
 |---|---|
@@ -280,7 +287,9 @@ Errors raised while reading the project:
 | Other `.json` file in Migrations (`004.custom.json`, `004.migration.json`) | `UnknownMigrationSettingsException` (message names the file) |
 | An undo script or its settings file (`005.undo.sql`, `005.u.sql`, `005.undo.settings.json`) | `UndoNotSupportedException` (message names the file) |
 | Two files with the same version and type, in any subfolders (also `001.migration.sql` + `Old/1.m.sql`, `004.m.s.json` + `004.migration.settings.json`) | `DuplicateMigrationItemException` (message names both files) |
-| A version has breaking/settings but no migration file | `MigrationItemMustExistsException` (message names the files of the version) |
+| A version has breaking/settings/tests but no migration file. Also a migration of DbLive 2 named `005.phones.test.sql`, which is a test now | `MigrationItemMustExistsException` (message names the files of the version, and for a test the name that makes it a migration again: `005.phones-test.sql`) |
+| A name that looks like a test and is not one (`007.phones.tests.sql`, `007.setup.tests.sql`, `007.phones.old.test.sql`, `007.breaking.dropped.test.sql`, `007.test.sql`) | `InvalidScriptNamesException` (message lists all such files, each with its right name) |
+| A test without `<version>.setup.test.sql`, a setup without a test, two setups of one version | `MigrationTestFilesException` (message names the file to add or to remove, for every version) |
 | A settings file without its script (`004.b.s.json` without a breaking script) | `MigrationSettingsWithoutScriptException` |
 | A settings file with an unknown key (also the old `MigrationTimeout`), a wrong value (`null`, an enum value that is not the name of a value, such as a number `7` or `"7"`, a `Timeout` that is not `"hh:mm:ss"` or `"d.hh:mm:ss"`), invalid JSON, or `"TransactionWrapLevel": "Deployment"` | `InvalidMigrationItemSettingsException` (message names the file) |
 | `EnforceTimestampVersion: true` and the version is not `yyyyMMddHHmmss` (14 digits as written, so a leading zero fails: `020260808104925`; valid date, year from 2000 to next month's year) | `InvalidMigrationVersionException` |
@@ -334,6 +343,8 @@ Breaking items of migrations:
 - Each breaking script runs **in its own transaction** (version by version), by `<version>.breaking.settings.json` over the project settings. The migration's settings file is not used for the breaking script. If one fails, the breaking scripts of lower versions stay applied.
 - Once applied, a breaking file is checksum-protected like a migration.
 - When none is pending, the log says `No migration breaking scripts to apply.`
+
+**A migration works with the breaking scripts of the earlier versions applied and without them.** Production has both states: applied when the versions came with different releases, not applied when they are in one release or the breaking phase was postponed. DbLive does not know the releases. A migration that reads a column which the breaking script of an earlier version drops works in one release with it and fails later, on a database that got the versions one by one: put the drop into the breaking script of the version that reads the column last (`007.breaking.sql`, not `005.breaking.sql`). An applied breaking script stays as it is. Without them is the state of every new database: all migrations run before the first breaking script (`[SqlFact]`, `[SqlDeployFact]`). With them only a migration test runs (Section 8.6).
 
 ---
 
@@ -428,6 +439,7 @@ Code/dbo/GetUser.breaking.sql    drop proc if exists dbo.GetUser_v1;
 - `Tests/` and all of its subfolders: every `*.sql` except `setup.test.sql` is a test. Names do not matter.
 - `Code/` and all of its subfolders: only files matching `TestFilePatterns`, except `setup.test.sql`. Convention: put `GetUser.test.sql` next to `GetUser.sql`, at least one test per code object: a deployment does not show that the code works (rule 23). A test file must not also be named like a breaking script (`test.breaking.sql`, `t.b.sql`): `BreakingScriptMatchesTestPatternException` (Section 4).
 - `setup.test.sql` in a folder (in `Tests/` or `Code/`) runs before **each** test in that same folder, in the same transaction. It is not inherited by subfolders.
+- `Migrations/` and all of its subfolders: `<version>.<name>.test.sql` is a test of a migration. It does not run as the sections 8.2 to 8.5 say: Section 8.6.
 - A test is identified by its relative path, ignoring case (for example `Tests/Orders/select-order.test.sql`).
 
 ### 8.2 Execution
@@ -921,6 +933,92 @@ PostgreSQL:
 - `session_replication_role = replica` switches off the foreign keys and the ordinary triggers of all tables until the end of the transaction. Check constraints and `NOT NULL` stay. It needs a superuser (the user of the test container is one). Without one: `alter table orders drop constraint orders_customer_id_fkey;` in the setup, which locks both tables until the rollback.
 - Repeat the argument types exactly: with other types `create or replace` creates an overload, and the code under test may still call the original. Another parameter name fails with `42P13: cannot change name of input parameter "recipient"`, another return type with `42P13: cannot change return type of existing function`.
 
+### 8.6 Tests of a migration
+
+A migration that moves or changes rows is tested on rows prepared for it: the data in the schema before the migration → the migration → the check. No other test does it: every test database is new, so the migrations run on empty tables, and the SQL tests of `Tests/` and `Code/` insert their rows after all of them.
+
+```
+Migrations/
+  007.migration.sql
+  007.breaking.sql
+  007.setup.test.sql                        the data, for all tests of version 7
+  007.phones-moved.test.sql                 a test
+  007.old-app-writes-are-synced.test.sql    another test on the same data
+```
+
+```sql
+-- 007.migration.sql
+create table dbo.PersonPhones (PersonId int not null, Phone nvarchar(20) not null);
+go
+insert into dbo.PersonPhones (PersonId, Phone)
+select PersonId, Phone from dbo.Person where IsActive = 1;   -- two mistakes: inactive persons are left out, and a phone may be null
+```
+
+```sql
+-- 007.setup.test.sql: runs before migration 7, so it uses the columns that the tables have there
+insert into dbo.Person (PersonId, Name, Phone, IsActive)
+values (1, 'Ann', '111', 1), (2, 'Bob', null, 1), (3, 'Eve', '333', 0);
+```
+
+```sql
+-- 007.phones-moved.test.sql: runs after migration 7
+select PersonId, Phone from dbo.PersonPhones;
+select 'rows-unordered' as assert;
+select * from (values (1, '111'), (3, '333')) v (PersonId, Phone);
+```
+
+The test first fails at the migration (`Cannot insert the value NULL into column 'Phone'`), then, with `and Phone is not null` added, at the check (`Expected rows not found: 1`, the row of Eve). It passes with `where Phone is not null`.
+
+Each test runs in a new database of its own (`RunTestAsync` of the tester of a test database, so `[SqlFact]` and the recipes for other frameworks run it without a change of their C#):
+
+1. Create a database, from the fixture builder of the test class.
+2. Deploy the earlier versions, as an earlier release: BeforeDeploy, all migrations below version 7, then all their breaking scripts.
+3. Run `007.setup.test.sql` in a transaction and commit it (SQL Server: `GO` allowed). Timeout `UnitTestItemTimeout`, isolation `TestsTransactionIsolationLevel`.
+4. Deploy version 7: BeforeDeploy, then the migration with its own settings file, committed as in production. Its breaking script does not run.
+5. Run the test as a SQL test (Sections 8.2, 8.3): in a transaction that is rolled back, with `assert` or `expect`, on SQL Server without `GO`.
+6. Drop the database. With `dropDatabaseOnDispose: false` (`dropDatabaseOnComplete` of the fixture) it stays, and the output of the test has its name.
+
+Rules:
+- **A test and its setup come in a pair**, bound to the migration by the version number: in any subfolder of `Migrations`, `7.x.test.sql` belongs to `007.migration.sql`. A version has one setup and any number of tests. The errors: Section 5.1.
+- **No project code**: the code objects, the breaking scripts of `Code/` and AfterDeploy do not run, so a trigger of `Code/` does not fire and reference data of AfterDeploy is not there. A breaking script of an earlier version that uses an object of `Code/` fails.
+- **Rows of earlier migrations are there too.** Give the rows of the setup ids of their own, and select only them in the test. A test that needs only the rows of a migration still has a setup, with a comment in it.
+- **The files can be edited or deleted at any time**, also after the migration was applied: no checksum, no row in the `dblive` tables. Delete them when every production database has the migration; git keeps them. An applied migration does not change, so the test only takes time then.
+- A foreign key needs its parent rows: insert them, or switch the key off in the setup (`alter table dbo.Orders nocheck constraint all` on SQL Server; the migration then sees it switched off too).
+- `TransactionWrapLevel: None` can be tested (`create index concurrently`, `alter database`, batches with `commit`). On PostgreSQL the test can use an enum value that the migration added.
+- **The sync trigger of an expand/contract migration** (Section 18.5) is tested here only: the test writes the old column, as the previous application does, and reads the new one. A SQL test of `Tests/` also runs after the breaking phase, where the old column is gone. Example: `src/Demo/DemoMSSQL/Scripts/Migrations/007.old-app-writes-are-synced.test.sql` of the DbLive repository.
+
+The error message names the version and the step. When the setup fails, it lists the columns, the foreign keys and the checks of the tables that the file names, because no file of the project has the schema before version 7:
+
+```
+The test of migration 7 failed at its data, 'Migrations/007.setup.test.sql'. The file runs before the migration, in the schema of the earlier versions with their breaking scripts.
+Msg 207, Level 16, State 1, Line 1
+Invalid column name 'Id'.
+The tables it names:
+dbo.Person
+  PersonId int not null
+  Name nvarchar(50) not null
+  ...
+```
+
+| The message | Where it failed |
+|---|---|
+| `The test of migration 7 failed before its data: ...` | The deployment of the earlier versions, or one of their breaking scripts |
+| `... failed at its data, '<setup file>'. ...` | `007.setup.test.sql`. The migration did not run |
+| `... failed at the migration, on the data of '<setup file>'. ...` | `007.migration.sql`: all tests of the version fail with it. `Invalid column name` of a column that exists on a new database: the breaking script of an earlier version drops it (Section 5.5) |
+| `... failed at the check, '<test file>', after the migration.` | The assertion or the script of the test |
+
+**`RunAllTestsAsync` does not run them**, and so neither does the deployment test (`[SqlDeployFact]`): it works on one deployed database. It logs `The tests of the migrations are not run here: N. ...`. A project needs `[SqlFact]`, or a test case per `DbLiveSqlTests.Get` in another framework, to run them. `RunTestAsync` of a tester from `DbLiveBuilder.CreateTester()` fails with `NotSupportedException` for such a path: it never creates a database on that server.
+
+Time: a deployment of the migrations per test. Measured in Docker with small generated migrations: 10 migrations about 1 s on SQL Server and 0.3 s on PostgreSQL, 300 migrations 6 s and 3 s. Leave them out of a run with a filter: `dotnet test --filter "DisplayName!~Migrations/"` (MSTest: `Name!~Migrations/`).
+
+What they do not show:
+- Data that nobody thought of. Run a complex move on a copy of production too.
+- How long the migration takes and what it locks on a large table (Section 18.7).
+- What the breaking script does to the data: it does not run. There is no test of a breaking script.
+- A migration without a test: it runs on empty tables, so a `not null` column without a default passes. That mistake stops the release, it does not lose data.
+- A mistake that needs both rows and a breaking script that has not run yet: the sync trigger of version 6 still fires during migration 7 when both are in one release.
+- `[SqlFact]` deploys the whole project first, so a broken later migration fails the migration tests too.
+
 ---
 
 ## 9. `settings.json`
@@ -1128,7 +1226,7 @@ Even with all flags off, a deployment still performs: ProjectId validation, self
 
 ```csharp
 Task RunAllTestsAsync();   // all SQL tests, one at a time by default (NumberOfThreadsForTestsRun), each result logged; throws UnitTestsFailedException (Section 8.2)
-Task<TestRunResult> RunTestAsync(Action<string> writeLine, string relativePath);   // one test: a test case of [SqlFact] or of Section 11.6
+Task<TestRunResult> RunTestAsync(Action<string> writeLine, string relativePath);   // one test: a test case of [SqlFact] or of Section 11.6; also a test of a migration (Section 8.6)
 // TestRunResult (DbLive.Testing): IsSuccess, ErrorMessage, Exception; the output of the test goes to writeLine
 ```
 
@@ -1136,19 +1234,21 @@ Task<TestRunResult> RunTestAsync(Action<string> writeLine, string relativePath);
 
 `RunTestAsync` finds the test by its relative path ignoring case, with `\` taken as `/`: `tests\orders\select-order.test.sql` runs `Tests/Orders/select-order.test.sql`. A path that is not a test of the project throws `KeyNotFoundException`, which names the path (Section 17).
 
+A test of a migration (`Migrations/007.phones-moved.test.sql`, Section 8.6) runs only with the tester of a `DbLiveTestDatabase` (`DbLiveTestFixture.Tester`), in one more new database of its fixture builder. A step that fails is a failed `TestRunResult`. `InvalidOperationException`: the fixture builder gave no new database, so the test did not run, and no database was dropped. The tester of `DbLiveBuilder.CreateTester()` throws `NotSupportedException` for it. `RunAllTestsAsync` runs none of them and logs how many there are.
+
 ### 11.5 `IDbLiveFixtureBuilder` (namespace `DbLive`) and the fixture builders
 
 ```csharp
 public interface IDbLiveFixtureBuilder
 {
-    Task<DbLiveBuilder> GetBuilderAsync();   // once per fixture: provider, connection string of a new database, project
+    Task<DbLiveBuilder> GetBuilderAsync();   // once per fixture and once per migration test: provider, connection string of a new database, project
     Assembly GetProjectAssembly();           // the SQL project assembly; [SqlFact] discovery reads the tests from it
 }
 ```
 
-The caller owns the builder it gets and disposes it at the end, after the drop of the database: `DbLiveTestDatabase` in its `DisposeAsync` (and `DbLiveTestFixture`, built on it), `DbLiveDeploymentTest.RunAsync` at its end (and `DeploymentTest.DeployAsync`, built on it). `GetBuilderAsync` returns a new builder on every call, never a shared one.
+The caller owns the builder it gets and disposes it at the end, after the drop of the database: `DbLiveTestDatabase` in its `DisposeAsync` (and `DbLiveTestFixture`, built on it), `DbLiveDeploymentTest.RunAsync` at its end (and `DeploymentTest.DeployAsync`, built on it). `GetBuilderAsync` returns a new builder with another database name on every call, never a shared one. A test of a migration (Section 8.6) calls it once more, also while the fixture uses its own database; a builder that gives the same database again fails that test with `InvalidOperationException`, and the database is not touched.
 
-Ready-made implementations; each takes the SQL project assembly and gives every `GetBuilderAsync` call a new random database name (`DbLive--<guid>` on SQL Server, `dblive--<guid>` on PostgreSQL). They do not create the database: the fixture's deployment does (`CreateDbIfNotExists = true`).
+Ready-made implementations; each takes the SQL project assembly and gives every `GetBuilderAsync` call a new random database name (`DbLive--<guid>` on SQL Server, `dblive--<guid>` on PostgreSQL). They do not create the database: the fixture's deployment does (`CreateDbIfNotExists = true`), and a test of a migration creates its own.
 
 | Class | Package / namespace | Database |
 |---|---|---|
@@ -1194,7 +1294,8 @@ public static class DbLiveDeploymentTest
 ```
 
 - `DbLiveTestDatabase.DeployAsync` gets a new database from the fixture builder (Section 11.5) and deploys the project in one deployment: migrations, code and the breaking phase, with `CreateDbIfNotExists`, without the SQL tests, as the `[SqlFact]` fixture does (Section 13.2). A failed deployment drops the database when `dropDatabaseOnDispose` is true, disposes the builder and throws the error of the deployment as it is; when the drop fails too, it throws an `AggregateException` with both errors (the setup of a test class has no output for the error of the drop). `DisposeAsync` drops the database when `dropDatabaseOnDispose` is true, ending the sessions still open in it (Section 13.2), disposes the builder also when the drop fails, and does nothing on a second call. `Tester` must not be used after it. `ConnectionString` is the string that the fixture builder gave to `SetDbConnection`, unchanged, with the name of the new database: for C# tests on the test database (Section 8.2).
-- `DbLiveSqlTests.Get` reads the SQL tests of the project assembly: the files of the Tests folder, then the test files of the Code folder (Section 8.1), each sorted by relative path. Synchronous and without a database: it reads only the scripts embedded in the dll, so a static data source of a test framework can call it during discovery, and a new test file appears after a build. An error of the project is thrown, as when a deployment loads it: `ScriptsNotEmbeddedException`, an invalid `settings.json`, the checks of Section 4. `SourceFilePath` is `<ProjectDir>/<DbLiveScriptsFolder>/<relative path>` from the assembly metadata (Section 3.1), as for "go to source" of `[SqlFact]`; the file need not exist on the machine that runs the tests.
+- `Tester.RunTestAsync` runs a SQL test in this database, and a test of a migration in a new one that it creates and, when `dropDatabaseOnDispose` is true, drops right after the test (Section 8.6).
+- `DbLiveSqlTests.Get` reads the SQL tests of the project assembly: the files of the Tests folder, then the test files of the Code folder, then the tests of the migrations (Section 8.1), each sorted by relative path. Pass the path of each to `DbLiveTestDatabase.Tester`. Synchronous and without a database: it reads only the scripts embedded in the dll, so a static data source of a test framework can call it during discovery, and a new test file appears after a build. An error of the project is thrown, as when a deployment loads it: `ScriptsNotEmbeddedException`, an invalid `settings.json`, the checks of Section 4. `SourceFilePath` is `<ProjectDir>/<DbLiveScriptsFolder>/<relative path>` from the assembly metadata (Section 3.1), as for "go to source" of `[SqlFact]`; the file need not exist on the machine that runs the tests.
 - `DbLiveDeploymentTest.RunAsync` is the deployment test of Section 13.3: a new database, the three deployments, the SQL tests after the first two, the schema check. The log of DbLive goes to `writeLine` (`LogTo(writeLine)`, Section 11.1). It throws `UnitTestsFailedException` (a SQL test failed), `SchemaChangedException` (the schema check) or the error of a deployment. With `dropDatabaseOnComplete` it drops the database at the end, also after a failed deployment: an error of that drop goes to `writeLine` and does not replace the error of the deployment.
 - No `CancellationToken`: the API of DbLive takes none.
 
@@ -1302,6 +1403,7 @@ public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
   - A filter that matches no test is not an error in VSTest mode: `No test matches the given testcase filter`, exit code 0. Check that the output counts the test (`Passed: 1`), or add `-- RunConfiguration.TreatNoTestsAsError=true` at the end of the command, then the exit code is 1. On Microsoft.Testing.Platform it is 8.
   - Not with `--no-build` after a change of a script: the scripts are in the dll of the SQL project, so the test would run the old ones.
 - The fixture deploys once per test class (migrations, code and breaking; no tests) into a fresh database, then drops it if `dropDatabaseOnComplete`.
+- The tests of the migrations (`Migrations/007.phones-moved.test.sql`) are test cases too, after the others. Each deploys a new database of its own from the same fixture builder (Section 8.6); no C# changes. `--filter "DisplayName~Migrations/007"` runs those of version 7.
 - `DbLiveTestFixture.ConnectionString` is the connection string of that database, for C# tests (Section 8.2, "C# tests on the test database"): put them in a test class of their own with the same `IClassFixture<T>`, so a database of their own. Before `InitializeAsync` it throws `InvalidOperationException`, as `Tester` does.
 - The drop of the fixtures (`DbLiveTestFixture`, `DeploymentTest`) ends the sessions still open in the database, also the idle connections of the pool. On SQL Server it kills them first when the login may (`VIEW SERVER STATE` and `ALTER ANY CONNECTION`, as `sa` of a container); otherwise `single_user with rollback immediate` ends them, and the drop takes about 3 seconds longer. On Azure SQL Database it runs `drop database` alone: Azure SQL Database has no `single_user`, and its drop ends the sessions itself.
 - A test class without an `IClassFixture<T>` of a `DbLiveTestFixture`, with more than one, or with a fixture that is abstract or has no public parameterless constructor produces one failing test case named after the test method, with the reason and an example: `Invalid fixture for SqlFact: the test class MyTests.SqlTests has no IClassFixture<T> where T derives from DbLiveTestFixture.` The xUnit analyzer rule `xUnit1056` reports an abstract fixture and one without a public constructor at build time.
@@ -1339,6 +1441,8 @@ public class DeploymentTests(ITestOutputHelper output)
 3. `DeployParameters.Breaking` once more: every breaking script of the Code folder runs again (catches a non-idempotent one) and BeforeDeploy/AfterDeploy scripts run a third time; migration breaking scripts are already applied and do not run. The schema must not change.
 
 A script that ends the transaction it runs in (`COMMIT`, `ROLLBACK`, `BEGIN; ... COMMIT;` on PostgreSQL) fails the deployment test on every run, with its file (Section 10). So does a script that leaves a transaction open (`BEGIN TRANSACTION` without `COMMIT`; on PostgreSQL a script without a transaction of DbLive), and a SQL Server test that does it, also in a procedure it calls (Section 8.2).
+
+The deployment test does not run the tests of the migrations (Section 8.6): `[SqlFact]` does.
 
 A deployment where every migration runs once, in one run with the breaking phase, followed by every SQL test on that data, is what the `[SqlFact]` fixture does (Section 13.2): keep both. Limit: on a fresh database an old version such as `_v1` never existed, so dropping an `_v1` that really exists is not tested (it needs the build of the previous release). Keep this test in CI.
 
@@ -1480,13 +1584,17 @@ select relative_path, item_type, status, applied_utc, verified_utc from dblive.c
 | `UnitTestsFailedException` | One or more SQL tests failed in `RunAllTestsAsync` | The message names the first ten failed files, `FailedTests` all of them; why each one failed is in the log (`FAILED: <path>. Error Message: ...`, Section 8.2). The deployment was a separate call and stays committed |
 | `DatabaseNotDeployedException: The database has no DbLive tables ...` | `RunAllTestsAsync` against a database the project was never deployed to, or a wrong connection string | Deploy the project first (Section 8.2), or fix the connection string |
 | `KeyNotFoundException: Test '<path>' not found in the project. ...` | `RunTestAsync` got a path that is not a test of the project: relative to another folder (`Scripts/Tests/...`, an absolute path), a code file, a misspelled name (Section 11.4) | Pass the path relative to the scripts folder, as `[SqlFact]` names the test: `Tests/Orders/select-order.test.sql` |
+| `NotSupportedException: '<path>' is a test of a migration. It needs a new database ...` | `RunTestAsync` of a tester from `DbLiveBuilder.CreateTester()` got a test of a migration (Section 8.6) | Run it with `DbLiveTestDatabase.Tester` or `DbLiveTestFixture.Tester`, as `[SqlFact]` does |
+| `InvalidOperationException: The migration test '<path>' did not run: ...` | A fixture builder of your own gives the same builder or the same database on every call, or the database was not created: it exists already, or the login may not create one (the error of the server is in the message). Nothing was dropped | Return a new `DbLiveBuilder` with a new database name from every `GetBuilderAsync` call (Section 11.5) |
+| `InvalidScriptNamesException: N file(s) have a name that DbLive does not recognize. Rename them: ...` | Files of `Migrations/` look like a migration test and are not named as one: `007.setup.tests.sql`, `007.phones.old.test.sql`, `007.test.sql` (Section 5.1). Nothing ran | Rename each file as its line of the message says (`RelativePaths`: all of them). Never rename test data to a migration: it would run in production |
+| `MigrationTestFilesException: A test of a migration is two files, the data and the check ...` | A version has a test without `<version>.setup.test.sql`, a setup without a test, or two setups (Section 8.6). Also a breaking script of DbLive 2 named `002.b.test.sql`. Nothing ran | Add or remove the file that the message names; a breaking script gets the name `002.breaking.sql` |
 | `ScriptPathsDifferOnlyByCaseException: Files '<path>' and '<path>' differ only by case` | Two files of the project have relative paths that differ only by case (possible on Linux), in any folder, also `.txt`/`.md` files; DbLive identifies files ignoring case (Section 4) | Rename or delete one of the two files (or folders) |
 | `ScriptPathTooLongException: The path of file '<path>' has N characters, and the database stores at most M for ...` | SQL Server: the relative path of a code file or a breaking script of the Code folder is longer than 450 characters, of a BeforeDeploy or AfterDeploy file longer than 444 (Section 4), possible on Linux or on Windows with long paths enabled. It is a key of the `dblive` tables, of at most 900 bytes. Nothing ran. DbLive 1.5 and older ran the file and then failed with Msg 1946 | Shorten the names of the folders or of the file (`RelativePath`) |
 | `FilesOutsideProjectFoldersException: N file(s) of the scripts folder are outside the project folders, so they would never be deployed: ...` | A file is outside `Migrations`, `Code`, `Tests`, `BeforeDeploy`, `AfterDeploy` (or the folders named in `settings.json`) and is not `settings.json` in the root: another folder (`PostDeployment/`), a misspelled `setting.json`, a `README.md` in the root (Section 4) | Rename the folder to a project folder (or set its name in `settings.json`, for example `"AfterDeployFolder": "PostDeployment"`), or move the files out of the scripts root |
 | `FilesInSeveralProjectFoldersException: N file(s) of the scripts folder are in more than one project folder, so DbLive would read each of them more than once: ...` | A project folder is inside another one (`TestsFolder: "Code/Tests"`), two folder settings name one folder, or `CodeFolder: ""` and another project folder has files (Section 4); each named file lists the folder settings it is in | Set the folders in `settings.json` apart (`"TestsFolder": "Tests"`), or move the files; keep `CodeFolder: ""` only for a project of code files |
 | `FileNotUtf8Exception: File '<path>' of <folder or dll> is not UTF-8. ...` | A file of the project (a script, an item settings file, `settings.json`) has bytes that are not UTF-8: it is saved in Windows-1252, Windows-1251 or another ANSI code page without a BOM (Section 4). A file the deployment runs fails when the project is loaded, and nothing ran; a test file fails when the tests are read. DbLive 1.x deployed such a file with `�` in place of each non-ASCII character | Save the file as UTF-8, converting from the encoding it was written in. A migration or breaking script that is already applied: Section 18.2 |
-| `DuplicateMigrationItemException: Files '<path>' and '<path>' are both the <type> item of migration version N ...` | Two files with the same version and type, in any subfolders of `Migrations` (`001.migration.sql` and `Old/1.m.sql`), often two branches merged with the same sequential version. Nothing ran | Renumber the newer file (only if not applied anywhere) or delete the extra one. Both files are in `RelativePaths` |
-| `MigrationItemMustExistsException: Migration version N has no migration script, only '<path>', ...` | Breaking/settings without a migration for that version. Nothing ran | Add the migration file or fix the version of the files (`RelativePaths`). To drop an old version of a code object, use a breaking script of the Code folder instead (Section 6.1) |
+| `DuplicateMigrationItemException: Files '<path>' and '<path>' are both the <type> item of migration version N ...` | Two files with the same version and type, in any subfolders of `Migrations` (`001.migration.sql` and `Old/1.m.sql`), often two branches merged with the same sequential version, or test data named `007.setup.sql` next to `007.migration.sql`. Nothing ran | Renumber the newer file (only if not applied anywhere) or delete the extra one; the data of a migration test is `007.setup.test.sql` (Section 8.6). Both files are in `RelativePaths` |
+| `MigrationItemMustExistsException: Migration version N has no migration script, only '<path>', ...` | Breaking/settings/tests without a migration for that version. Or a migration of DbLive 2 with the name of a test, `005.phones.test.sql`. Nothing ran | Add the migration file or fix the version of the files (`RelativePaths`). Rename a migration that has the name of a test: `005.phones-test.sql`; an applied one is found by its version and does not run again. To drop an old version of a code object, use a breaking script of the Code folder instead (Section 6.1) |
 | `ObsoleteMigrationSettingsFileException: Migration settings file <path> has the old name. ...` | Old per-version `<version>.settings.json` / `<version>.s.json`, in any subfolder of `Migrations`. Nothing ran | Rename the file (`RelativePath`; `FileName` is its name without the folder) to `<version>.migration.settings.json` (the message names it); add `.breaking.settings.json` if the breaking script needs settings too; rename the key `MigrationTimeout` to `Timeout` |
 | `MigrationSettingsWithoutScriptException` | `<version>.breaking.settings.json` without its script | Add the script or delete the settings file |
 | `InvalidMigrationItemSettingsException` | Item settings file with an unknown key (also `MigrationTimeout`), a wrong value (`null`, an enum value that is not the name of a value, such as a number `7` or `"7"`, a `Timeout` that is not `"hh:mm:ss"` or `"d.hh:mm:ss"`), invalid JSON, or `"TransactionWrapLevel": "Deployment"`. Nothing ran | Section 9.3: keys `TransactionWrapLevel` (`Migration`/`None`), `TransactionIsolationLevel`, `Timeout` |
@@ -1503,6 +1611,7 @@ select relative_path, item_type, status, applied_utc, verified_utc from dblive.c
 | Test: `The transaction of the test ended before the test did: ...` | The test, its `setup.test.sql` or the code they call ran `ROLLBACK` or `COMMIT`: on SQL Server usually a `CATCH` block with `if @@trancount > 0 rollback` in a procedure whose error the test catches; on PostgreSQL `COMMIT` or `ROLLBACK` in the test or in `setup.test.sql`. What ran after it was rolled back; what a `COMMIT` committed stays in the database. When the message goes on with `the test, its setup.test.sql or the code they call ran COMMIT, and then came the error below`, it was a `COMMIT`, and the error of the server follows | A test of an error: state it with `expect` instead of catching it (Section 8.3). When the test has to catch it, make the procedure roll back to a savepoint of its own inside a transaction of its caller (Section 8.2). Remove `commit` and `rollback` from tests. A procedure commits only a transaction that it began itself (`if @trancount = 0 commit`). Delete the committed rows from a database that is kept between runs |
 | SQL Server: `Incorrect syntax near 'GO'` in a test | `GO` in a test file | Remove `GO`; move setup into `setup.test.sql` |
 | Test: `The test, its setup.test.sql or the code they call caught an error after which SQL Server allows only a rollback of the whole transaction: ...`, then `SQL Server error: Msg 3998 ...` | SQL Server: the test caught an error that dooms the transaction (`XACT_ABORT ON`, a failed conversion), or a procedure it calls did and did not rethrow it (Section 8.2) | Do not catch the error in the test, state it before the act: `select 'error' as expect, 'a part of its text' as message` (Section 8.3). A procedure that swallows such an error: roll back and rethrow it |
+| Test: `The test of migration N failed ...` | A test of a migration failed; the first line names the step (Section 8.6) | At its data: compare the setup with the columns in the message. At the migration or the check: fix the migration, or the rows that the test expects |
 | Test: `Expected an error, but the test ran without one.` | The act of a test with `expect` raised no error | The tested code accepts what it should reject: fix it, or the input of the test |
 | Test: `The test raised another error than the expected one: ...` | The act raised an error whose text does not contain `message`, or whose number (SQLSTATE) is not `code` (Section 8.3) | Compare the two in the message. `Could not find stored procedure`, a missing parameter or `42883` is a typo in the call; when only the text differs, correct `message` |
 | Test: `The 'expect' result set gives neither 'message' nor 'code', so any error would pass the test. ...` | `select 'error' as expect` alone, or with `NULL` or an empty text | Paste the line that the message gives, after checking that it is the error you mean. Without a line the error comes from the call: check the name and the parameters |
@@ -1569,7 +1678,7 @@ A file that is not UTF-8 and that DbLive 1.x deployed fails with `FileNotUtf8Exc
 Migration: add a nullable column, or a non-null column with a default. Update procedures in `Code/` (new version name if the contract changes). The previous application keeps working: it does not know the column.
 
 ### 18.5 Rename or move a column (expand/contract)
-1. Migration v: add the new column/table, backfill it, add a temporary trigger that keeps old and new in sync.
+1. Migration v: add the new column/table, backfill it, add a temporary trigger that keeps old and new in sync. Next to it a migration test of the backfill and one of the trigger, `<v>.setup.test.sql` and `<v>.<name>.test.sql` (Section 8.6): on the empty tables of a test database a wrong backfill passes, and step 3 drops the only copy of what it left out.
 2. Code: new procedure versions (`..._v2`) use the new structure; old versions keep working.
 3. Breaking v: drop the sync trigger and the old column. Drop the old procedure versions in breaking scripts next to their files (Section 6.1); they run before the migration breaking scripts, so a view or function of the old version that reads the old column is gone before the column is dropped.
 4. Release: deploy `Default` → deploy the new app → drain the old app → deploy `Breaking`. Until `Breaking` runs, the previous application works on the new schema, so a rollback is a rollback of the application (Section 18.8). Run `Breaking` only when the release is confirmed.
@@ -1700,7 +1809,7 @@ end $$;
 ```
 Not in the migration file: with a second statement the file is one implicit transaction, `create index concurrently` fails with `25001` and the `drop` is rolled back. Not `drop index concurrently`: in a `do` block it fails with `25001: DROP INDEX CONCURRENTLY cannot be executed from a function`; the plain `drop index` takes a short exclusive lock on the table. By name only: an index that another session is building concurrently is invalid too. The script is idempotent (BeforeDeploy rule 6); remove it once every database has the index. A breaking script that drops an index online/concurrently needs its own `<v>.breaking.settings.json` `{ "TransactionWrapLevel": "None" }`; the migration's settings file does not apply to it.
 
-Batch large updates, in their own version with `TransactionWrapLevel: None`, re-runnable (each batch picks the rows not done yet). SQL Server: a `while` loop of `update top (n) ...`; each statement commits on its own. PostgreSQL: a file with several statements is one implicit transaction (Section 16), so the batches must commit themselves: a `do` block with `commit` after each batch (or `call` of a procedure that does it), alone in its file:
+Batch large updates, in their own version with `TransactionWrapLevel: None`, re-runnable (each batch picks the rows not done yet), with a migration test (Section 8.6), which runs such a migration as production does. SQL Server: a `while` loop of `update top (n) ...`; each statement commits on its own. PostgreSQL: a file with several statements is one implicit transaction (Section 16), so the batches must commit themselves: a `do` block with `commit` after each batch (or `call` of a procedure that does it), alone in its file:
 ```sql
 do $$
 declare n int;
@@ -1832,6 +1941,7 @@ public class DeploymentTests
 - A `.runsettings` file with `<MSTest><Parallelize><Scope>` overrides the `Parallelize` attribute (verified): `MethodLevel` there brings the deadlocks back although `MSTestSettings.cs` says `ClassLevel`. Typical sign: the SQL tests fail with Msg 1205 in the IDE and pass in `dotnet test`, which uses the file only with `--settings` or the MSBuild property `RunSettingsFilePath`. Fix: `ClassLevel` in the file, or no `<Parallelize>` there. `[DoNotParallelize]` on `SqlTests` holds against the file too (verified).
 - The attribute, not `[DynamicData]`: an error of the project (`ScriptsNotEmbeddedException`, an invalid `settings.json`, the checks of Section 4) then fails the test `Sql` with its own message. `[DynamicData]` reports only `Exception has been thrown by the target of an invocation.` (verified on MSTest 3.6.1 and 4.5.3).
 - MSTest 3: `[ClassCleanup(ClassCleanupBehavior.EndOfClass)]`; without it the databases are dropped at the end of the test assembly. MSTest 4 cleans up at the end of the class and has no `ClassCleanupBehavior`: the argument does not compile there.
+- The tests of the migrations (Section 8.6) are test cases of `Sql` too, each in a new database of its own; the classes above need no change for them (verified on MSTest 4.5.3).
 - A SQL project without a SQL test fails the test `Sql`: `Property or method GetData on SqlTestFilesAttribute returns empty IEnumerable<object[]>.`
 - `dotnet test` works in its default VSTest mode, without a `global.json`.
 - Run one test: `dotnet test --filter "Name~get_user"` (verified on MSTest 4.5.3). Not `DisplayName`, the property of xUnit: with it MSTest finds no test, and `dotnet test` still exits with 0. The rest is in Section 13.2.
@@ -1845,6 +1955,7 @@ public class DeploymentTests
 - With `SetProject`, scripts are read from the dll, so a changed script takes effect only after a build. Use `SetScriptsFolder` to deploy a folder without building.
 - Ready-made test cases and fixtures for xUnit v3 only, 3.0.0 or later (`DbLive.xunit.v3`). In another test framework, xUnit v2 included, the test class calls the types of `DbLive.Testing` itself (Sections 8.2, 11.6); a ready recipe for MSTest is in Section 18.12.
 - Code objects are never dropped automatically; drift made directly in the database is not detected.
+- A migration runs on rows in a test only when it has a migration test (Section 8.6). There is no test of a breaking script on rows.
 - A script that runs in a transaction can end it with `COMMIT` or `ROLLBACK`: no server lets DbLive forbid it. DbLive fails the script and rolls back what it ran after the end, but what its `COMMIT` committed stays (Section 10).
 - PostgreSQL: a function or procedure with the SQL-standard body `begin atomic ... end` cannot be deployed: Npgsql splits the script at the `;` inside it, and the script fails with `42601: syntax error at end of input` (Section 6). Write the body as `as $$ ... $$`, or as `return <expression>` for one expression.
 - Supported engines: SQL Server 2016 SP1 or later / Azure SQL and PostgreSQL 13 or later (Section 2).

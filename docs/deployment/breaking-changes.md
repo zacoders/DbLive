@@ -30,6 +30,22 @@ Make breaking scripts tolerant (`if exists`): a breaking script that failed with
 
 The breaking phase is the point of no return: once it has dropped the old column, the previous application cannot run any more, and DbLive has no undo scripts. Run it only when the release is confirmed, never for a release whose application was rolled back. See [Roll back a release](migrations.md#roll-back-a-release).
 
+### With and without the earlier breaking scripts
+
+A migration must work with the breaking scripts of the earlier versions applied and without them. Production has both states: they are applied when the versions came with different releases, and not applied when both versions are in one release or the breaking phase was postponed.
+
+A migration that reads a column which the breaking script of an earlier version drops works in one release with it, and fails on a database that got the versions one by one. Put the drop into the breaking script of the version that reads the column last:
+
+```
+005.breaking.sql      drops Person.Phone           wrong: migration 7 still reads it
+007.migration.sql     copies Person.Phone
+007.breaking.sql      drops Person.Phone           right
+```
+
+A breaking script that is already applied stays as it is.
+
+Every new test database has the state without them: all migrations run before the first breaking script. Only a [migration test](../unit-testing/migration-tests.md) runs a migration with them applied.
+
 ## Dropping an old procedure version
 
 When a procedure's contract changes, its file deploys `_v2` and the old `_v1` stays in the database for the old application (see [Code Deployment](code.md#versioned-interface)). Drop `_v1` in a breaking script of the Code folder, next to the file:
@@ -219,7 +235,7 @@ if object_id('dbo.GetUser_v1') is null
 drop proc if exists dbo.GetUser_v1;
 ```
 
-The test database is new, so an old version such as `_v1` never existed there: dropping an `_v1` that really exists is not tested. See [Deployment Tests](../unit-testing/deployment-tests.md).
+The test database is new, so an old version such as `_v1` never existed there: dropping an `_v1` that really exists is not tested. The tables have only the rows that the migrations insert, so what a breaking script does to existing rows is not tested either. Before it drops the only copy of moved data, test the move with a [migration test](../unit-testing/migration-tests.md). See [Deployment Tests](../unit-testing/deployment-tests.md).
 
 ## What DbLive cannot check
 

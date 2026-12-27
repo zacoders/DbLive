@@ -46,7 +46,8 @@ public class MigrationsTests
 		Assert.Equal(["Migrations/001.migration.sql", "Migrations/Old/1.m.sql"], ex.RelativePaths);
 		Assert.Equal(
 			"Files 'Migrations/001.migration.sql' and 'Migrations/Old/1.m.sql' are both the Migration item of migration version 1: "
-			+ "a version has one file of each type. Rename or delete one of them.",
+			+ "a version has one file of each type. Rename or delete one of them. "
+			+ "A test of the migration is named '001.<name>.test.sql', the data of its tests '001.setup.test.sql'.",
 			ex.Message
 		);
 	}
@@ -154,9 +155,9 @@ public class MigrationsTests
 		DbLiveProject sqlProject = mockSet.CreateUsingMocks<DbLiveProject>();
 
 		mockSet.ScriptSource.AddFiles(
-			"Migrations/002.m.test.sql",
-			"Migrations/002.m.s.test.json",
-			"Migrations/002.b.test.sql"
+			"Migrations/002.m.users.sql",
+			"Migrations/002.m.s.users.json",
+			"Migrations/002.b.users.sql"
 		);
 
 		IReadOnlyList<Migration> migrations = await sqlProject.GetMigrationsAsync();
@@ -177,7 +178,7 @@ public class MigrationsTests
 			"Migrations/001.b.01.sql",
 			"Migrations/002.m.first.sql",
 			"Migrations/002.m.s.json",
-			"Migrations/002.b.test.sql",
+			"Migrations/002.b.second.sql",
 			"Migrations/003.m.sql",
 			"Migrations/003.b.sql"
 		);
@@ -191,7 +192,7 @@ public class MigrationsTests
 		Assert.Equal(3, migrationItems.Count);
 		Assert.Equal("Migrations/002.m.first.sql", migrationItems[MigrationItemType.Migration].FileData.RelativePath);
 		Assert.Equal("Migrations/002.m.s.json", migrationItems[MigrationItemType.MigrationSettings].FileData.RelativePath);
-		Assert.Equal("Migrations/002.b.test.sql", migrationItems[MigrationItemType.Breaking].FileData.RelativePath);
+		Assert.Equal("Migrations/002.b.second.sql", migrationItems[MigrationItemType.Breaking].FileData.RelativePath);
 	}
 
 	[Fact]

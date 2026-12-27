@@ -28,6 +28,12 @@ internal class DbLive(
 		// after them an older DbLive may no longer deploy the database; a database created here would stay empty.
 		ProjectSnapshot project = await _projectLoader.LoadAsync().ConfigureAwait(false);
 
+		if (parameters.UpToMigrationVersion is long lastVersion)
+		{
+			_logger.Information("Deploying the migrations up to version {Version}, without the code.", lastVersion);
+			project = project.UpToMigration(lastVersion);
+		}
+
 		if (parameters.RecreateDatabase)
 		{
 			await _da.DropDbAsync().ConfigureAwait(false);

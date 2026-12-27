@@ -29,18 +29,25 @@ public class DbLiveSqlTestsTests
 	}
 
 	[Fact]
-	public void Get_TestsOfTheTestsFolder_ThenOfTheCodeFolder_EachSortedByRelativePath()
+	public void Get_TestsOfTheTestsFolder_ThenOfTheCodeFolder_ThenOfTheMigrations_EachSortedByRelativePath()
 	{
 		string[] paths = [.. DbLiveSqlTests.Get(Assembly.Load("DemoMSSQL")).Select(test => test.RelativePath)];
 
 		string[] testsFolder = [.. paths.Where(path => path.StartsWith("Tests/", StringComparison.Ordinal))];
 		string[] codeFolder = [.. paths.Where(path => path.StartsWith("Code/", StringComparison.Ordinal))];
+		string[] migrations = [.. paths.Where(path => path.StartsWith("Migrations/", StringComparison.Ordinal))];
 		Assert.NotEmpty(testsFolder);
 		Assert.NotEmpty(codeFolder);
+		Assert.NotEmpty(migrations);
 		Assert.Equal(
-			[.. testsFolder.Order(StringComparer.OrdinalIgnoreCase), .. codeFolder.Order(StringComparer.OrdinalIgnoreCase)],
+			[
+				.. testsFolder.Order(StringComparer.OrdinalIgnoreCase),
+				.. codeFolder.Order(StringComparer.OrdinalIgnoreCase),
+				.. migrations.Order(StringComparer.OrdinalIgnoreCase)
+			],
 			paths
 		);
+		Assert.DoesNotContain(paths, path => path.EndsWith("setup.test.sql", StringComparison.OrdinalIgnoreCase));
 	}
 
 	[Fact]

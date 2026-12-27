@@ -2,8 +2,28 @@
 type: feature
 priority: medium
 created: 2026-11-02
+closed: 2026-12-27
+breaking: true
 ---
 # Tests of a migration on prepared data
+
+## Release note
+**A migration that moves data can be tested on rows prepared for it. A file `<version>.<name>.test.sql` in `Migrations` is such a test now, and no longer a migration.** Before, nothing checked a data move: in a test database the migrations run on empty tables, so a wrong `insert ... select` passed all tests and lost rows in production.
+
+```
+Migrations/
+  007.migration.sql
+  007.setup.test.sql           the rows, in the schema before migration 7
+  007.phones-moved.test.sql    the check after it, with the assertions of the SQL tests
+```
+
+`[SqlFact]` runs each such test in a new database, and so does the MSTest recipe, both without a change of your C#: the earlier versions with their breaking scripts, the rows, the migration, the check. A failed test names the step, and when the rows do not fit, the columns of their tables. `RunAllTestsAsync` and the deployment test do not run these tests, a deployment never does. How to write one: https://zacoders.github.io/DbLive/unit-testing/migration-tests/
+
+To upgrade, build and run the tests, or deploy to a test database. Nothing to do unless an error names your files; nothing runs before it:
+
+- `005.phones.test.sql`, a migration until now, is a test. Rename it to `005.phones-test.sql`. The same for a breaking script with such a name: `005.b.test.sql` → `005.breaking.sql`. An applied file is found by its version and does not run again.
+- A migration whose name has more parts and ends with `.test.sql` or `.tests.sql`, such as `005.dbo.Users.test.sql`, stops with `InvalidScriptNamesException`, which gives the new name of each file. `005.test.sql` too.
+- When you wrote your own `IDbLiveFixtureBuilder`: `GetBuilderAsync` is called once more for each test of a migration, and must return a new builder with a new database name each time. Without such tests nothing changes.
 
 ## Goal
 A migration that moves existing data can be tested on data prepared for it: data → migration → check → rollback.
@@ -176,12 +196,12 @@ Answered before the work starts:
 
 ## Plan
 - [x] The questions "before the work starts" answered by the maintainer
-- [ ] The project reads the files: the names of 1001, the binding by version, the pairs, the errors of "Rules for the names" with their hints
-- [ ] Deployment up to a version, internal: a filtered `ProjectSnapshot`
-- [ ] The run of one test in `DbLive.Testing`, from the new database to its drop
-- [ ] `DbLiveSqlTests.Get` and the tester of `DbLiveTestDatabase`; the documentation of `IDbLiveFixtureBuilder.GetBuilderAsync`
-- [ ] The failure message names the version and the step: the deployment before it, the data, the migration or the check. A failed setup lists the tables it names
-- [ ] A migration test in the demo of each engine. `DemoMSSQL` has a migration for it: 007 moves the phones to `PersonPhones`, its breaking script drops the column, and no test checks the move or the sync trigger
+- [x] The project reads the files: the names of 1001, the binding by version, the pairs, the errors of "Rules for the names" with their hints
+- [x] Deployment up to a version, internal: a filtered `ProjectSnapshot`
+- [x] The run of one test in `DbLive.Testing`, from the new database to its drop
+- [x] `DbLiveSqlTests.Get` and the tester of `DbLiveTestDatabase`; the documentation of `IDbLiveFixtureBuilder.GetBuilderAsync`
+- [x] The failure message names the version and the step: the deployment before it, the data, the migration or the check. A failed setup lists the tables it names
+- [x] A migration test in the demo of each engine. `DemoMSSQL` has a migration for it: 007 moves the phones to `PersonPhones`, its breaking script drops the column, and no test checks the move or the sync trigger
 
 ## Docs to update
 - `docs/llms-full.txt`: §0 (a rule: a migration that moves or changes existing rows has a migration test), §4 (the row of `Migrations`), §5.1 (the names and their errors), §8.1 (discovery) and a new section in §8, §11.4 to §11.6, §13.2, §17 (errors), §18.5 and §18.7 (a data move has a migration test), §18.12 (MSTest runs them too), §19 (the limitation of 0099-05 removed)
@@ -191,16 +211,16 @@ Answered before the work starts:
 - `README.md`, `docs/index.md`: the block of 0099-05 can promise the check of data moves
 
 ## Done when
-- [ ] Migration tests on SQL Server and PostgreSQL, with unit and integration tests
-- [ ] Every migration test is a test case of its own, and one of them can run alone
-- [ ] A test project with `[SqlFact]`, and one with the MSTest recipe, run them without a change of their C#
-- [ ] The example above: both mistakes fail the test, the corrected migration passes
-- [ ] The names are those of 1001
-- [ ] Every mistake of "Rules for the names" gives its error and stops a deployment
-- [ ] A migration that reads a column dropped by the breaking script of an earlier version fails its test
-- [ ] A migration with `TransactionWrapLevel: None` can be tested
-- [ ] A project without migration tests: `[SqlFact]`, `[SqlDeployFact]` and a production deployment do the same as before
-- [ ] Docs updated
+- [x] Migration tests on SQL Server and PostgreSQL, with unit and integration tests
+- [x] Every migration test is a test case of its own, and one of them can run alone
+- [x] A test project with `[SqlFact]`, and one with the MSTest recipe, run them without a change of their C#
+- [x] The example above: both mistakes fail the test, the corrected migration passes
+- [x] The names are those of 1001
+- [x] Every mistake of "Rules for the names" gives its error and stops a deployment
+- [x] A migration that reads a column dropped by the breaking script of an earlier version fails its test
+- [x] A migration with `TransactionWrapLevel: None` can be tested
+- [x] A project without migration tests: `[SqlFact]`, `[SqlDeployFact]` and a production deployment do the same as before
+- [x] Docs updated
 
 ## Notes
 - 2026-11-02: came up as an idea after 0096-32 and 0096-32-02 (`tasks/ideas/migration-step-tests.md`), with tests for the migration, the breaking script and the undo.
@@ -251,6 +271,16 @@ Answered before the work starts:
 - 2026-12-27: a third agent looked for silent mistakes in the formats. The two worst: a new attribute (the file is there, no test class runs it, the build is green), and test data in a file that is a migration after a typo in its name.
 - 2026-12-27: the same agent compared the rules for the names, with a model of them that uses the pattern matching of DbLive. It chose the patterns of the project without the version, and pairs instead of forbidden names. Of 72 combinations of names for the data and the test (version 7 has a migration, version 8 has none), the data became a migration or a breaking script without an error in 30 with no extra rule and in 16 with the pairs.
 - 2026-12-27: the maintainer chose the strict format of 1001, and with it fixed names for the tests. The names by `TestFilePatterns`, which the prototype above has, are dropped. Reason: with a pattern of its own, such as `*.spec.sql`, a project deploys `GetUser.test.sql` as code (verified), and that is the name an agent writes.
+- 2026-12-27, found while implementing:
+  - All mistakes in the names of `Migrations/` are found on every read of the project, so also at the discovery of `[SqlFact]` and in `RunAllTestsAsync`. Before, the errors of the migrations came only when a deployment loaded them.
+  - No name of a migration is offered for a file named as test data, on purpose: whoever follows the hint would deploy the test rows.
+  - A breaking script of 2.0.0 can have the name of a test too, `002.b.test.sql` or `002.breaking.test.sql`. It is as loud as `005.phones.test.sql`: the test has no setup, and the error gives the name `002.breaking.sql`.
+  - The test creates its database itself, before the first deployment, and fails when it exists. So only a database that the test created is changed and dropped (verified on both engines with a builder that gives an existing database).
+  - The two mistakes of the example, the dropped column, `TransactionWrapLevel: None`, a project in one transaction, a value added to a PostgreSQL enum, a renamed applied migration: integration tests, verified on SQL Server 2025 and PostgreSQL 19.
+  - The filters `DisplayName~007.phones-moved` and `DisplayName!~Migrations/` work on xUnit, `Name~` and `Name!~` on MSTest (verified on the demos).
+  - `Demo.PostgreSQL.Chinook` had no migration that changes rows, so it got one, `20261227120000.fill-billing-state.sql`.
+  - 0099-05 is not done yet, so §19 has no limit of it to remove, and `README.md` and `docs/index.md` have no block to change. 0099-05 itself is corrected.
+  - A note in 1001 says that this task was done already. Its code was not found in any branch, so it was written here.
 
 ### Other variants considered
 Not rejected: the direction above is the main one for now.
@@ -345,6 +375,18 @@ Against it:
 - Objects of the server (logins, jobs) are not reverted: a migration with `create login` fails when it runs again, unless it checks that the login exists (not verified).
 - Azure SQL Database has no database snapshots (not verified), so the tests need SQL Server.
 - The tests share one database that moves from version to version, so they do not run alone or in any order, and a test case of its own per test is hard to give.
+
+## Result
+A migration is tested on prepared rows, as "Files" and "Direction" describe: `<version>.setup.test.sql` and `<version>.<name>.test.sql`, one new database per test, run by `[SqlFact]` and the MSTest recipe without a change of their C#.
+
+- **Names**: `MigrationFiles` and `MigrationTestFileNameParser` in `src/DbLive/Project`. New exceptions `InvalidScriptNamesException` (all wrong names in one error; 1001 can extend it) and `MigrationTestFilesException` (the pairs of all versions in one error). `MigrationItemMustExistsException` and `DuplicateMigrationItemException` have the hints. The other names of 1001 are not a part of this task: the old order, the short forms, unknown types and `TestFilePatterns` are as before.
+- **Deployment up to a version**: `ProjectSnapshot.UpToMigration`, with the internal `DeployParameters.UpToMigrationVersion`.
+- **The run**: `MigrationTestRunner` and `TestDatabaseTester` in `src/DbLive/Testing`. The tester of `DbLiveBuilder.CreateTester()` refuses such a test with `NotSupportedException`; `RunAllTestsAsync` logs how many it did not run.
+- **The data step**: `NamedTables` in `src/DbLive/Schema` lists the columns, foreign keys and checks of the tables that a failed setup names.
+- No new value in the `dblive` tables: `MinCompatibleVersion` stays.
+- **Demos**: two tests of migration 007 in `DemoMSSQL`, the move and the sync trigger; a new migration with a test in `Demo.PostgreSQL.Chinook`.
+- **Docs**: a new page `docs/unit-testing/migration-tests.md`, §8.6 of `docs/llms-full.txt`, the rule about the earlier breaking scripts in `docs/deployment/breaking-changes.md`, and the pages listed above.
+- **Tests**: `MigrationTestFilesTests`, `MigrationTestRunTests` and `NamedTablesTests` (unit), `MigrationTestTests` for each engine (integration), and the recipe without xUnit in `TestsWithoutXunitRecipeTests`. The demos run their migration tests on xUnit v3 and MSTest.
 
 ## See also
 - `1001-one-file-name-format.md`: one strict format of names for all folders. The rule for the names here is its part for the tests

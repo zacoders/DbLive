@@ -9,6 +9,8 @@ Scripts/
     20260808104925.create-users.sql
     20260812090000.split-phones.sql
     20260812090000.breaking.sql
+    20260812090000.setup.test.sql
+    20260812090000.phones-moved.test.sql
     20260815120000.indexes.sql
     20260815120000.migration.settings.json
   Code/                                optional
@@ -27,7 +29,8 @@ Scripts/
 
 | Folder | Required | Picked up | Runs |
 |--------|----------|-----------|------|
-| `Migrations` | no | `*.sql` and `*.json`, including subfolders | Once per database, in version order |
+| `Migrations` | no | `*.sql` (except tests) and `*.json`, including subfolders | Once per database, in version order |
+| `Migrations` (tests) | no | `<version>.<name>.test.sql` and `<version>.setup.test.sql`, including subfolders | From xUnit, each in a new database; never in a deployment |
 | `Code` | no | `*.sql` (except test files, breaking scripts and `setup.test.sql`), including subfolders | When the file is new or changed |
 | `Code` (breaking scripts) | no | `breaking.sql`, `b.sql`, `*.breaking.sql`, `*.b.sql`, including subfolders, sorted by relative path | On **every** breaking deployment, before the breaking scripts of migrations |
 | `Tests` | no | every `*.sql` except `setup.test.sql`, including subfolders | From xUnit, or with `RunAllTestsAsync()` |
@@ -55,6 +58,8 @@ On SQL Server, the path of a code file or of a breaking script under `Code`, rel
 <version>.<type>.<name>.sql
 <version>.<name>.sql                 (no type: a migration)
 <version>.<item>.settings.json       (settings of the migration or breaking script)
+<version>.<name>.test.sql            (a test of the migration)
+<version>.setup.test.sql             (the data of the tests of the migration)
 ```
 
 **Version.** The first part of the name, a whole number of digits only, at most 9223372036854775807 (64-bit). `001`, `1` and `20260808104925` are valid, `+001` and `-5` are not; `001` and `1` are the same version. For teams, use UTC timestamps (`yyyyMMddHHmmss`) so that branches do not collide, and set `"EnforceTimestampVersion": true` to reject anything else.
@@ -70,6 +75,8 @@ There are no undo scripts. A file whose type part is `undo` or `u` (`005.undo.sq
 
 **Name.** Free text, for humans only. If the second part of the file name is not a type, the file is a migration and that part is its name: `20260808104925.create-users.sql` is a migration named `create-users`.
 
+**Tests.** A `.sql` file whose last part is `test` is a [migration test](../unit-testing/migration-tests.md) and never runs in a deployment: `007.phones-moved.test.sql`, with its data in `007.setup.test.sql`. The name of a test has no dots. A name that only looks like a test (`007.setup.tests.sql`, `007.phones.old.test.sql`, `007.test.sql`) stops the deployment with `InvalidScriptNamesException`, which gives the right name, so test data never runs as a migration. For a migration use a name without that part: `005.phones-test.sql`.
+
 **Extension.** `.sql` for scripts, `.json` for settings, in any case: `001.migration.SQL` is a migration.
 
 **Settings.** A `.json` file `<version>.<item>.settings.json` holds the [settings](configuration.md#item-settings) of one script of that version: `migration` or `breaking`. Short forms combine: `<version>.m.s.json`, `<version>.b.settings.json`, `<version>.breaking.s.json`. A settings file needs its script. The old `<version>.settings.json` is rejected with a hint to the new name.
@@ -82,6 +89,8 @@ There are no undo scripts. A file whose type part is `undo` or `u` (`005.undo.sq
 | `004.migration.settings.json` | 4 | settings of the migration | |
 | `005.b.s.json` | 5 | settings of the breaking script | |
 | `20260808104925.create-users.sql` | 20260808104925 | migration | create-users |
+| `007.setup.test.sql` | 7 | data of the tests of the migration | |
+| `007.phones-moved.test.sql` | 7 | test of the migration | phones-moved |
 
 Migrations are matched by version and type, not by path. You can move old migrations into a subfolder such as `Migrations/Old/` at any time. Their rows in `dblive.migration` keep the old `relative_path`.
 
@@ -96,6 +105,7 @@ Any `*.sql` file under `Code` that is not a test and not a breaking script is a 
 - In `Tests`, every `.sql` file except `setup.test.sql` is a test.
 - In `Code`, files matching `TestFilePatterns` are tests: `test.*.sql`, `t.*.sql`, `*.test.sql`, `*.t.sql` by default. Keep `GetUser.test.sql` next to `GetUser.sql`.
 - `setup.test.sql` runs before each test in the **same** folder (not in subfolders), in `Tests` and in `Code`. It is not a test and is never deployed as code.
+- In `Migrations`, `<version>.<name>.test.sql` is a test of the migration of that version, and `<version>.setup.test.sql` is its data. These names are fixed; `TestFilePatterns` does not change them. See [Migration Tests](../unit-testing/migration-tests.md).
 
 See [Unit Testing](../unit-testing/index.md).
 

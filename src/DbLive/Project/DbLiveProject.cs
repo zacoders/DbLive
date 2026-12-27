@@ -31,7 +31,7 @@ internal class DbLiveProject(
 	// read and hashed once.
 	// A failed listing or read is not kept: the next call tries again.
 	private readonly object _filesLock = new();
-	private IReadOnlyList<string>? _files;
+	private ProjectFiles? _files;
 	private readonly ConcurrentDictionary<string, Task<FileData>> _fileData = new(StringComparer.Ordinal);
 
 	public async Task<IReadOnlyList<CodeGroup>> GetCodeGroupsAsync()
@@ -132,44 +132,13 @@ internal class DbLiveProject(
 	{
 		DbLiveSettings projectSettings = await settingsAccessor.GetProjectSettingsAsync().ConfigureAwait(false);
 
-		// a project without migrations (code only) is valid.
-		List<string> migrationFiles = GetFolderFiles(
-			GetFiles(projectSettings),
-			ToFolder(projectSettings.MigrationsFolder),
-			["*.sql", "*.json"],
-			[]
-		);
-
-		List<MigrationItemInfo> migrationItems = [];
-
-		foreach (string relativePath in migrationFiles)
-		{
-			MigrationItemInfo migrationItemInfo = MigrationFileNameParser.GetMigrationInfo(relativePath);
-
-			if (projectSettings.EnforceTimestampVersion)
-			{
-				migrationVersionValidator.Validate(migrationItemInfo.RelativePath);
-			}
-
-			migrationItems.Add(migrationItemInfo);
-		}
-
+		// the versions are sorted, and their files were checked by name. A project without migrations (code only) is valid.
 		List<Migration> migrations = [];
-		foreach (IGrouping<long, MigrationItemInfo> migrationGroup in migrationItems.ToLookup(i => i.Version))
+		foreach ((long migrationVersion, IReadOnlyList<MigrationItemInfo> versionItems) in GetProjectFiles(projectSettings).MigrationFiles.Migrations)
 		{
-			long migrationVersion = migrationGroup.Key;
 			Dictionary<MigrationItemType, MigrationItem> items = [];
-			foreach (MigrationItemInfo item in migrationGroup)
+			foreach (MigrationItemInfo item in versionItems)
 			{
-				if (items.TryGetValue(item.MigrationItemType, out MigrationItem? definedItem))
-				{
-					throw new DuplicateMigrationItemException(
-						migrationVersion,
-						item.MigrationItemType,
-						definedItem.FileData.RelativePath,
-						item.RelativePath
-					);
-				}
 				MigrationItem migrationItem = new()
 				{
 					MigrationItemType = item.MigrationItemType,
@@ -179,33 +148,42 @@ internal class DbLiveProject(
 				items.Add(item.MigrationItemType, migrationItem);
 			}
 
-			if (!items.ContainsKey(MigrationItemType.Migration))
-			{
-				throw new MigrationItemMustExistsException(migrationVersion, [.. migrationGroup.Select(i => i.RelativePath)]);
-			}
-
 			foreach (MigrationItem settingsItem in items.Values.Where(i => MigrationItemTypeMapper.IsSettings(i.MigrationItemType)))
 			{
-				MigrationItemType scriptType = MigrationItemTypeMapper.GetScriptType(settingsItem.MigrationItemType);
-				if (!items.ContainsKey(scriptType))
-				{
-					throw new MigrationSettingsWithoutScriptException(settingsItem.FileData.RelativePath, migrationVersion, scriptType);
-				}
-
 				// parsing here, so an invalid settings file stops the deployment before anything is deployed.
 				_ = SettingsTools.GetMigrationItemSettings(settingsItem.FileData.Content, settingsItem.FileData.RelativePath);
 			}
 
 			Migration migration = new()
 			{
-				Version = migrationGroup.Key,
+				Version = migrationVersion,
 				Items = items
 			};
 			migrations.Add(migration);
 		}
 
-		// sort by version to ensure stable order
-		return migrations.OrderBy(m => m.Version).ToList().AsReadOnly();
+		return migrations.AsReadOnly();
+	}
+
+	/// <inheritdoc/>
+	public async Task<IReadOnlyList<MigrationTestItem>> GetMigrationTestsAsync()
+	{
+		DbLiveSettings projectSettings = await settingsAccessor.GetProjectSettingsAsync().ConfigureAwait(false);
+
+		List<MigrationTestItem> tests = [];
+
+		foreach ((MigrationTestFileInfo test, MigrationTestFileInfo setup) in GetProjectFiles(projectSettings).MigrationFiles.Tests)
+		{
+			tests.Add(new MigrationTestItem
+			{
+				Version = test.Version,
+				Name = Path.GetFileName(test.RelativePath),
+				FileData = await ReadFileDataAsync(test.RelativePath).ConfigureAwait(false),
+				SetupFileData = await ReadFileDataAsync(setup.RelativePath).ConfigureAwait(false)
+			});
+		}
+
+		return tests.AsReadOnly();
 	}
 
 	public async Task<IReadOnlyCollection<TestItem>> GetTestsAsync()
@@ -302,13 +280,19 @@ internal class DbLiveProject(
 		}
 	}
 
-	private IReadOnlyList<string> GetFiles(DbLiveSettings projectSettings)
+	private IReadOnlyList<string> GetFiles(DbLiveSettings projectSettings) => GetProjectFiles(projectSettings).Files;
+
+	private ProjectFiles GetProjectFiles(DbLiveSettings projectSettings)
 	{
 		lock (_filesLock)
 		{
 			return _files ??= ReadFiles(projectSettings);
 		}
 	}
+
+	/// <param name="Files">All files of the project.</param>
+	/// <param name="MigrationFiles">Those of the Migrations folder, by version.</param>
+	private sealed record ProjectFiles(IReadOnlyList<string> Files, MigrationFiles MigrationFiles);
 
 	/// <summary>
 	/// All files of the project. Every read checks all of them, whatever folder the files are in, so a deployment stops at the load
@@ -330,7 +314,8 @@ internal class DbLiveProject(
 	/// A file of the Code folder is named as a breaking script and matches TestFilePatterns (test.breaking.sql),
 	/// so it would be both.
 	/// </exception>
-	private IReadOnlyList<string> ReadFiles(DbLiveSettings projectSettings)
+	/// <remarks>The names of the files of the Migrations folder have more errors: <see cref="MigrationFiles.Read"/>.</remarks>
+	private ProjectFiles ReadFiles(DbLiveSettings projectSettings)
 	{
 		IReadOnlyList<string> files = scriptSource.GetFiles();
 
@@ -392,7 +377,13 @@ internal class DbLiveProject(
 			throw new BreakingScriptMatchesTestPatternException(breakingTestFile);
 		}
 
-		return files;
+		return new ProjectFiles(
+			files,
+			MigrationFiles.Read(
+				GetFolderFiles(files, ToFolder(projectSettings.MigrationsFolder), ["*.sql", "*.json"], []),
+				projectSettings.EnforceTimestampVersion ? migrationVersionValidator.Validate : null
+			)
+		);
 	}
 
 	/// <summary>

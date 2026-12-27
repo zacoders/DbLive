@@ -158,7 +158,7 @@ DbLive expects a clear separation of **migrations**, **code**, and **tests**. Yo
 
 | Folder | Purpose |
 |--------|--------|
-| **Migrations** | Schema and data changes in version order. Optional `*.breaking.sql` per version for breaking changes. |
+| **Migrations** | Schema and data changes in version order. Optional `*.breaking.sql` per version for breaking changes, and `*.test.sql` for [tests of a data move](docs/unit-testing/migration-tests.md). |
 | **Code** | Stored procedures, views, functions, etc. Paired `*.test.sql` files run as unit tests, paired `*.breaking.sql` files drop old object versions in the breaking phase. |
 | **Tests** | Standalone SQL tests (e.g. cross-object checks, data rules). |
 | **BeforeDeploy** / **AfterDeploy** | Scripts run on every deployment, before migrations or after breaking changes (optional; must be idempotent). |
@@ -166,6 +166,7 @@ DbLive expects a clear separation of **migrations**, **code**, and **tests**. Yo
 Naming examples:
 
 - Migrations: `001.migration.sql`, `002.migration.sql`, `002.breaking.sql`
+- Tests of a migration: `002.setup.test.sql` (its data), `002.phones-moved.test.sql`
 - Code: `GetUser.sql`, `GetUser.test.sql`
 - Tests: every `.sql` file in `Tests`; in `Code`, files matching `test.*.sql`, `t.*.sql`, `*.test.sql` or `*.t.sql` (patterns configurable): such a file is a test and is not deployed as code
 
@@ -184,7 +185,7 @@ Use SQL tests to:
 
 - Verify stored procedures and views
 - Check data rules and constraints
-- Validate migration outcomes
+- Test a migration that moves data, on rows prepared for it ([below](#tests-of-a-migration))
 
 Tests are plain SQL. DbLive.xunit.v3 provides the `[SqlFact]` attribute and fixture for xUnit v3, so each SQL test file becomes a test case; for MSTest there is a [recipe](docs/unit-testing/index.md#mstest). The fixture is one line; `DbLive.Testcontainers.MSSQL` starts SQL Server in Docker for it ([Unit Testing](docs/unit-testing/index.md#running-tests-in-visual-studio-and-ci-xunit)):
 
@@ -301,6 +302,20 @@ select OrderId from dbo.Orders
 -- Assert
 select assert = 'row-count=3'
 ```
+
+### Tests of a migration
+
+In a test database the migrations run on empty tables, so a migration that loses rows passes every other test. Put the rows into `<version>.setup.test.sql` and the check into `<version>.<name>.test.sql`, next to the migration:
+
+```text
+Scripts/
+  Migrations/
+    007.migration.sql
+    007.setup.test.sql           rows in the schema before migration 7
+    007.phones-moved.test.sql    the check after it, with the same assertions
+```
+
+`[SqlFact]` runs each such test in a new database: the earlier versions, the rows, the migration, the check. A deployment never runs them. See [Migration Tests](docs/unit-testing/migration-tests.md).
 
 ### Test isolation and rollback
 

@@ -18,7 +18,8 @@ public class DbLiveTestFixtureTests
 
 		await fixture.InitializeAsync();
 
-		Assert.Same(tester, fixture.Tester);
+		await fixture.Tester.RunAllTestsAsync();
+		await tester.Received(1).RunAllTestsAsync();
 		await fixture.DisposeAsync();
 	}
 

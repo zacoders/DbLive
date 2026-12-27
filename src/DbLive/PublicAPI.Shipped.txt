@@ -66,12 +66,16 @@ DbLive.InvalidMigrationVersionException.FileName.get -> string!
 DbLive.InvalidMigrationVersionException.RelativePath.get -> string!
 DbLive.InvalidProjectSettingsException
 DbLive.InvalidProjectSettingsException.RelativePath.get -> string!
+DbLive.InvalidScriptNamesException
+DbLive.InvalidScriptNamesException.RelativePaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
 DbLive.MigrationChecksumMismatchException
 DbLive.MigrationDeploymentException
 DbLive.MigrationItemMustExistsException
 DbLive.MigrationItemMustExistsException.RelativePaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
 DbLive.MigrationSettingsWithoutScriptException
 DbLive.MigrationSettingsWithoutScriptException.RelativePath.get -> string!
+DbLive.MigrationTestFilesException
+DbLive.MigrationTestFilesException.RelativePaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
 DbLive.NotSupportedTransactionIsolationLevelException
 DbLive.ObsoleteMigrationSettingsFileException
 DbLive.ObsoleteMigrationSettingsFileException.FileName.get -> string!

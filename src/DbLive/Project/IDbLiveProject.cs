@@ -31,6 +31,12 @@ internal interface IDbLiveProject
 	Task<IReadOnlyCollection<TestItem>> GetTestsAsync();
 
 	/// <summary>
+	/// The tests of the migrations, <c>&lt;version&gt;.&lt;name&gt;.test.sql</c> of the Migrations folder, each with the data of its
+	/// version, sorted by relative path, ordinal, ignoring case. Not among <see cref="GetTestsAsync"/>: each runs in a database of its own.
+	/// </summary>
+	Task<IReadOnlyList<MigrationTestItem>> GetMigrationTestsAsync();
+
+	/// <summary>
 	/// Gets list of items from the folder and its subfolders.
 	/// </summary>
 	/// <param name="projectFolder"></param>

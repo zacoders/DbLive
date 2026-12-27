@@ -11,6 +11,10 @@ namespace DbLive.xunit;
 /// is the one of the fixture of the test class: its <c>IClassFixture&lt;T&gt;</c> where <c>T</c> derives from
 /// <see cref="DbLiveTestFixture"/>. Discovery creates that fixture to read the SQL tests from the project assembly of its fixture
 /// builder, so it needs a public parameterless constructor.
+/// <para>
+/// The tests of the migrations (<c>Migrations/007.phones-moved.test.sql</c>) are test cases too. Each runs in a new database of its own,
+/// from the fixture builder of the fixture.
+/// </para>
 /// </summary>
 /// <example>
 /// <code>

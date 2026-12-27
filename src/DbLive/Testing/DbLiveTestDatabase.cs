@@ -30,6 +30,10 @@ public sealed class DbLiveTestDatabase : IAsyncDisposable
 	/// <summary>
 	/// The tester of the deployed database: one SQL test by its relative path (<see cref="IDbLiveTester.RunTestAsync"/>), or all of them.
 	/// Not to be used after <see cref="DisposeAsync"/>.
+	/// <para>
+	/// A test of a migration (<c>Migrations/007.phones-moved.test.sql</c>) does not run in this database: <see cref="IDbLiveTester.RunTestAsync"/>
+	/// gets one more new database from the fixture builder for it, and drops it after the test when <c>dropDatabaseOnDispose</c> is true.
+	/// </para>
 	/// </summary>
 	public IDbLiveTester Tester { get; }
 
@@ -46,8 +50,10 @@ public sealed class DbLiveTestDatabase : IAsyncDisposable
 	/// and the breaking phase, without the SQL tests. A failed deployment drops the database when <paramref name="dropDatabaseOnDispose"/>
 	/// is true and disposes the builder, then throws its error.
 	/// </summary>
-	/// <param name="fixtureBuilder">Gives the builder of a new database. The test database disposes the builder.</param>
-	/// <param name="dropDatabaseOnDispose">Drops the database in <see cref="DisposeAsync"/>, and after a failed deployment.</param>
+	/// <param name="fixtureBuilder">Gives the builder of a new database, and of one more for each test of a migration. The test database
+	/// disposes the builders.</param>
+	/// <param name="dropDatabaseOnDispose">Drops the database in <see cref="DisposeAsync"/>, and after a failed deployment. Also drops the
+	/// database of each test of a migration, right after the test.</param>
 	/// <returns>The deployed test database. Dispose it after the tests.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="fixtureBuilder"/> is null.</exception>
 	/// <exception cref="AggregateException">The deployment failed, and so did the drop of the database after it: both errors.</exception>
@@ -61,7 +67,11 @@ public sealed class DbLiveTestDatabase : IAsyncDisposable
 		try
 		{
 			IDbLive deployer = builder.CreateDeployer();
-			IDbLiveTester tester = builder.CreateTester();
+			TestDatabaseTester tester = new(
+				builder.CreateTester(),
+				builder.CreateProject,
+				new MigrationTestRunner(fixtureBuilder, builder, dropDatabaseOnDispose)
+			);
 			string connectionString = builder.GetRequiredService<IDbLiveDbConnection>().ConnectionString;
 
 			await deployer.DeployAsync(new DeployParameters

@@ -13,9 +13,14 @@ namespace DbLive.Testing;
 public static class DbLiveSqlTests
 {
 	/// <summary>
-	/// Reads the SQL tests of the SQL project assembly: the files of the Tests folder, then the test files of the Code folder, each sorted
-	/// by relative path. Reads the embedded scripts only, without a database, so a static data source of a test framework can call it
-	/// during discovery. A new test file appears after a build of the SQL project.
+	/// Reads the SQL tests of the SQL project assembly: the files of the Tests folder, then the test files of the Code folder, then the
+	/// tests of the migrations (<c>Migrations/007.phones-moved.test.sql</c>), each sorted by relative path. The files with test data
+	/// (<c>setup.test.sql</c>) are not tests. Reads the embedded scripts only, without a database, so a static data source of a test
+	/// framework can call it during discovery. A new test file appears after a build of the SQL project.
+	/// <para>
+	/// Pass each path to the tester of a <see cref="DbLiveTestDatabase"/>: a test of a migration runs in a new database of its own, which
+	/// the tester of a <see cref="DbLiveBuilder"/> does not create.
+	/// </para>
 	/// </summary>
 	/// <param name="projectAssembly">The SQL project assembly, the one the fixture builder deploys
 	/// (<see cref="IDbLiveFixtureBuilder.GetProjectAssembly"/>).</param>
@@ -32,12 +37,13 @@ public static class DbLiveSqlTests
 
 #pragma warning disable VSTHRD002 // Avoid problematic synchronous waits: the project load reads embedded resources, and every await in it has ConfigureAwait(false).
 
-		IReadOnlyCollection<TestItem> tests = builder
-			.SetProject(projectAssembly)
-			.CreateProject()
-			.GetTestsAsync()
-			.GetAwaiter()
-			.GetResult();
+		IDbLiveProject project = builder.SetProject(projectAssembly).CreateProject();
+
+		string[] tests =
+		[
+			.. project.GetTestsAsync().GetAwaiter().GetResult().Select(test => test.FileData.RelativePath),
+			.. project.GetMigrationTestsAsync().GetAwaiter().GetResult().Select(test => test.FileData.RelativePath)
+		];
 
 #pragma warning restore VSTHRD002
 
@@ -45,10 +51,10 @@ public static class DbLiveSqlTests
 
 		return
 		[
-			.. tests.Select(test => new SqlTestInfo(
-				test.FileData.RelativePath,
+			.. tests.Select(relativePath => new SqlTestInfo(
+				relativePath,
 				// the relative path uses '/', the full path for the IDE uses the OS separator.
-				sourceScriptsPath is null ? null : Path.GetFullPath(Path.Combine(sourceScriptsPath, test.FileData.RelativePath))
+				sourceScriptsPath is null ? null : Path.GetFullPath(Path.Combine(sourceScriptsPath, relativePath))
 			))
 		];
 	}

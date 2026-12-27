@@ -124,6 +124,8 @@ go
 
 If the copy fails halfway, the next deployment runs it again from the first row: the no-op update is safe to repeat. DemoMSSQL has few rows and copies them with one `update` at the end of migration 007.
 
+The test database is new, so the copy runs on an empty table there and passes, whatever it leaves out. Test the copy and the trigger on prepared rows with [migration tests](../unit-testing/migration-tests.md), as DemoMSSQL does: after the breaking phase the new table has the only copy of the phones.
+
 An index on a large, live table is built the same way: in a migration of its own without a transaction - see [Transactions](#transactions) below.
 
 ### Step 2 - Add a new procedure version, do not mutate the old one
@@ -210,6 +212,7 @@ Before you deploy, confirm each of these - DbLive provides the rails, but backwa
 
 - [ ] The migration only **expands** (no dropped or renamed columns/tables that a running app uses).
 - [ ] Reshaped storage has a **sync trigger** keeping old and new in step during the transition.
+- [ ] A migration that moves or changes rows has a [migration test](../unit-testing/migration-tests.md): in every other test it runs on empty tables.
 - [ ] Interface contract changes add a **new procedure version** rather than mutating the old one; implementation-only changes keep the name.
 - [ ] Procedures stay **thin** - data access and atomic DB operations, not application business logic.
 - [ ] The new application references the **correct version** (`_v2`, not `_v1`) and never queries internal tables directly.

@@ -11,42 +11,22 @@ internal static class MigrationFileNameParser
 		string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(fileName);
 		string[] fileParts = fileNameWithoutExtension.Split('.');
 
-		string migrationVersionStr = GetVersionPart(relativePath);
 		string migrationFilePart2 = fileParts.Length > 1 ? fileParts[1] : "";
 		string migrationFilePart3 = fileParts.Length > 2 ? fileParts[2] : "";
 		string migrationFilePart4 = fileParts.Length > 3 ? fileParts[3] : "";
 
-		// DbLive has no undo scripts: an undo file left in the project would run as a migration named "undo"
-		// and undo its own version, an undo settings file would be an unknown settings file.
-		if (migrationFilePart2.ToLowerInvariant() is "undo" or "u")
-		{
-			throw new UndoNotSupportedException(relativePath);
-		}
+		ThrowIfUndo(relativePath);
 
-		MigrationItemType? migrationType = migrationFilePart2.ToLowerInvariant() switch
-		{
-			"migration" => MigrationItemType.Migration,
-			"m" => MigrationItemType.Migration,
-			"breaking" => MigrationItemType.Breaking,
-			"b" => MigrationItemType.Breaking,
-			_ => null
-		};
+		MigrationItemType? migrationType = GetScriptType(migrationFilePart2);
 
-		// digits only, in any culture: no sign, no spaces, no culture's minus sign.
-		if (!long.TryParse(migrationVersionStr, NumberStyles.None, CultureInfo.InvariantCulture, out long version))
-		{
-			string errorMessage = migrationVersionStr.Length > 0 && migrationVersionStr.All(char.IsAsciiDigit)
-				? $"The version '{migrationVersionStr}' is larger than {long.MaxValue.ToString(CultureInfo.InvariantCulture)}."
-				: $"The version part '{migrationVersionStr}' must be digits only.";
-			throw new InvalidMigrationVersionException(relativePath, errorMessage);
-		}
+		long version = GetVersion(relativePath);
 
 		if (IsExtension(fileExtension, ".json"))
 		{
 			// <version>.settings.json was one settings file for the whole version.
 			if (IsSettingsPart(migrationFilePart2))
 			{
-				throw new ObsoleteMigrationSettingsFileException(relativePath, migrationVersionStr);
+				throw new ObsoleteMigrationSettingsFileException(relativePath, GetVersionPart(relativePath));
 			}
 
 			if (!migrationType.HasValue || !IsSettingsPart(migrationFilePart3))
@@ -78,6 +58,50 @@ internal static class MigrationFileNameParser
 	/// The version part of the file name as written, leading zeros included: the text before the first dot ("001" of "001.migration.sql").
 	/// </summary>
 	public static string GetVersionPart(string relativePath) => Path.GetFileName(relativePath).Split('.')[0];
+
+	/// <exception cref="InvalidMigrationVersionException">The version part is not digits only, or the number is too large.</exception>
+	public static long GetVersion(string relativePath)
+	{
+		string versionPart = GetVersionPart(relativePath);
+
+		// digits only, in any culture: no sign, no spaces, no culture's minus sign.
+		if (!long.TryParse(versionPart, NumberStyles.None, CultureInfo.InvariantCulture, out long version))
+		{
+			string errorMessage = versionPart.Length > 0 && versionPart.All(char.IsAsciiDigit)
+				? $"The version '{versionPart}' is larger than {long.MaxValue.ToString(CultureInfo.InvariantCulture)}."
+				: $"The version part '{versionPart}' must be digits only.";
+			throw new InvalidMigrationVersionException(relativePath, errorMessage);
+		}
+
+		return version;
+	}
+
+	/// <summary>
+	/// DbLive has no undo scripts: an undo file left in the project would run as a migration named "undo" and undo its own version,
+	/// an undo settings file would be an unknown settings file, and <c>007.undo.test.sql</c> a test.
+	/// </summary>
+	/// <exception cref="UndoNotSupportedException">The type of the file is <c>undo</c> or <c>u</c>.</exception>
+	public static void ThrowIfUndo(string relativePath)
+	{
+		string[] fileParts = Path.GetFileNameWithoutExtension(relativePath).Split('.');
+
+		if (fileParts.Length > 1 && fileParts[1].ToLowerInvariant() is "undo" or "u")
+		{
+			throw new UndoNotSupportedException(relativePath);
+		}
+	}
+
+	/// <summary>
+	/// The type that a part of a file name stands for, ignoring case: <c>migration</c>, <c>m</c>, <c>breaking</c>, <c>b</c>. Null for any other part.
+	/// </summary>
+	public static MigrationItemType? GetScriptType(string filePart) => filePart.ToLowerInvariant() switch
+	{
+		"migration" => MigrationItemType.Migration,
+		"m" => MigrationItemType.Migration,
+		"breaking" => MigrationItemType.Breaking,
+		"b" => MigrationItemType.Breaking,
+		_ => null
+	};
 
 	private static bool IsSettingsPart(string filePart)
 		=> filePart.ToLowerInvariant() is "settings" or "s";

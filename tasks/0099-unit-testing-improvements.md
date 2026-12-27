@@ -30,7 +30,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [x] `0099-13-demo-tests-on-xunit-v3.md`: the demo tests on xUnit v3, out of `DbLive.xunit.v3.Tests`
 - [x] `0099-14-test-projects-on-xunit-v3.md`: DbLive's own test projects on xUnit v3
 - [x] `0099-15-remove-dblive-xunit.md`: the package `DbLive.xunit` (xUnit v2) is removed
-- [ ] `0099-16-migration-tests.md`: a migration that moves data is tested on data prepared for it
+- [x] `0099-16-migration-tests.md`: a migration that moves data is tested on data prepared for it
 - [x] `0099-17-drop-net8-and-net9.md`: the packages, the tests and the demos on `net10.0` only
 - [x] `0099-17-01-array-with-null-text-on-net9.md`: on .NET 9 and later `rows` misses a difference in a PostgreSQL array of ranges with a NULL element
 - [x] `0099-17-02-npgsql-11.md`: DbLive works with Npgsql 11, which resets the session inside a transaction; the minimum stays Npgsql 10

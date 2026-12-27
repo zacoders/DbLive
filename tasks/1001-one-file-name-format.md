@@ -105,7 +105,7 @@ Seven of the 66 names of the experiment (Notes), accepted:
 - [ ] One parser for the names of all folders: the folder and the file name in, the kind of the file or an error with the new name out
 - [ ] One exception with all wrong names. It replaces `BreakingScriptMatchesTestPatternException` (a file has one type now), `ObsoleteMigrationSettingsFileException` and `UnknownMigrationSettingsException`; `UndoNotSupportedException` stays, its message says what to do instead of an undo script, and covers `007.phones.undo.sql` too
 - [ ] `TestFilePatterns` removed, with its own error
-- [ ] The migration tests of 0099-16 by the fixed names
+- [x] The migration tests of 0099-16 by the fixed names (done in 0099-16)
 - [ ] In `DemoMSSQL` `003.m.orders.sql` → `003.orders.sql`; in `Demo.PostgreSQL.Chinook` `20260208142812.migration.settings.json` → `20260208142812.indexes.settings.json`; `TestFilePatterns` out of `settings.json` of `DemoMSSQL` and `AdventureWorks`. The template needs no change
 - [x] The tests of one case in the demos are named `<object>.<case>.test.sql`: four in `DemoMSSQL`, one in `Demo.PostgreSQL.Chinook`
 
@@ -137,6 +137,7 @@ Seven of the 66 names of the experiment (Notes), accepted:
     | the strict format | 7 |
 
 - 2026-12-27: 0099-16 is done, says the maintainer. Its code is not in this branch yet (6ac2d3c), so its names above are from its task file.
+- 2026-12-27: 0099-16 is implemented, with the names above. What is there for this task: `InvalidScriptNamesException`, one error with all wrong names, each with its right one, and `MigrationFiles.Read`, which checks the names of `Migrations/` on every read of the project. An error already: `008.setup.tests.sql`, `008.migration.setup.test.sql`, `008.breaking.phone-dropped.test.sql`, `008.breaking.setup.test.sql` of the table under "Problem", and `007.phones.setup.test.sql`, `005.test.sql` of "What becomes an error". `Code/` and the other names of `Migrations/` are as before.
 
 ### Other formats considered
 - **The old order still valid** (the first proposal): two orders to learn, `007.b.setup.test.sql` stays a breaking script, and a typo stays a migration.
@@ -146,5 +147,5 @@ Seven of the 66 names of the experiment (Notes), accepted:
 - **`TestFilePatterns` kept, `.test.sql` always a test besides**: an agent still has to read `settings.json` to name a test, and the list of the types is not closed.
 
 ## See also
-- `0099-16-migration-tests.md`: "Rules for the names"
+- `done/0099-16-migration-tests.md`: "Rules for the names"
 - `1002-test-deployed-as-code.md`: the misnamed tests that no rule for the names finds

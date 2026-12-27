@@ -8,6 +8,8 @@ Migrations change the **internal state** of the database: tables, columns, index
 2. **Never delete an applied migration or change its version.** A build without an applied version [fails](#which-migrations-run) with `DatabaseAheadOfProjectException`.
 3. **Only expand.** A migration must keep the running application working: add tables, nullable columns or columns with defaults, indexes, sync triggers. Put drops and renames of things the application still uses into the version's [breaking script](breaking-changes.md). Then the previous application runs on the new schema too, and a release is [rolled back](#roll-back-a-release) without touching the database.
 4. **Fix a wrong migration with a new one.** DbLive has no undo scripts.
+5. **Test a migration that moves or changes rows** with a [migration test](../unit-testing/migration-tests.md): in every other test it runs on empty tables, where a wrong `insert ... select` passes.
+6. **Do not read what an earlier version drops.** A migration works [with and without the earlier breaking scripts](breaking-changes.md#with-and-without-the-earlier-breaking-scripts).
 
 ## Which migrations run
 
@@ -117,7 +119,9 @@ A migration that runs inside a transaction is limited by `MigrationTimeout`, 12 
 |-----------|-------|
 | `InvalidMigrationVersionException` | The version is not digits only (also a file such as `config.json` in `Migrations`), is larger than 9223372036854775807, or is not `yyyyMMddHHmmss` with `EnforceTimestampVersion`. The message names the file by its relative path. |
 | `DuplicateMigrationItemException` | Two files with the same version and type, in any subfolders (`001.migration.sql` and `Old/1.m.sql` count). The message names both files. |
-| `MigrationItemMustExistsException` | A breaking or settings file without a migration file of the same version. The message names the files of the version. |
+| `MigrationItemMustExistsException` | A breaking file, a settings file or a test without a migration file of the same version. Also a migration of DbLive 2 with the name of a test, `005.phones.test.sql`: rename it to `005.phones-test.sql`. The message names the files of the version. |
+| `InvalidScriptNamesException` | Files that look like a [migration test](../unit-testing/migration-tests.md) and are not named as one, for example `007.setup.tests.sql` or `007.phones.old.test.sql`. The message lists all of them with the right names. |
+| `MigrationTestFilesException` | A migration test without `<version>.setup.test.sql`, a setup without a test, or two setups of one version. The message names the file to add or to remove. |
 | `UndoNotSupportedException` | An undo script or its settings file (`005.undo.sql`, `005.u.sql`, `005.undo.settings.json`): DbLive has no undo scripts. Delete the file. |
 | `UnknownMigrationSettingsException` | A `.json` file in `Migrations` that is not `<version>.<item>.settings.json`. The message names the file by its relative path. |
 | `ObsoleteMigrationSettingsFileException` | The old `<version>.settings.json`; the message names the file by its relative path and the new name. |

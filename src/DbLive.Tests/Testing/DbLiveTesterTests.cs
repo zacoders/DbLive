@@ -260,6 +260,33 @@ public class DbLiveTesterTests
 		await mockSet.UnitTestsRunner.DidNotReceive().RunAllTestsAsync();
 	}
 
+	/// <summary>This tester has one database, which may be any: it creates no other one on that server.</summary>
+	[Fact]
+	public async Task RunTest_refuses_a_test_of_a_migration()
+	{
+		MockSet mockSet = new();
+		mockSet.DbLiveProject.GetTestsAsync().Returns([]);
+		mockSet.DbLiveProject.GetMigrationTestsAsync().Returns([
+			new MigrationTestItem
+			{
+				Version = 7,
+				Name = "007.phones.test.sql",
+				FileData = GetFileData("Migrations/007.phones.test.sql"),
+				SetupFileData = GetFileData("Migrations/007.setup.test.sql")
+			}
+		]);
+		DbLiveTester tester = mockSet.CreateUsingMocks<DbLiveTester>();
+
+		NotSupportedException ex = await Assert.ThrowsAsync<NotSupportedException>(() => tester.RunTestAsync(_ => { }, @"migrations\007.phones.test.sql"));
+
+		Assert.StartsWith(@"'migrations\007.phones.test.sql' is a test of a migration. It needs a new database", ex.Message);
+		Assert.Empty(mockSet.DbLiveDA.ReceivedCalls());
+		Assert.Empty(mockSet.UnitTestItemRunner.ReceivedCalls());
+
+		// the data of the tests is not a test.
+		_ = await Assert.ThrowsAsync<KeyNotFoundException>(() => tester.RunTestAsync(_ => { }, "Migrations/007.setup.test.sql"));
+	}
+
 	[Fact]
 	public async Task RunAllTests_passes_on_the_failure_of_the_tests()
 	{

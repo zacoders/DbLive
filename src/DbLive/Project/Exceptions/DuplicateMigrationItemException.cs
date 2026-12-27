@@ -16,6 +16,9 @@ public sealed class DuplicateMigrationItemException : Exception
 		: base(
 			$"Files '{relativePath}' and '{otherRelativePath}' are both the {migrationItemType} item of migration version {migrationVersion}: "
 			+ "a version has one file of each type. Rename or delete one of them."
+			+ (migrationItemType == MigrationItemType.Migration
+				? $" A test of the migration is named '{GetVersionPart(relativePath)}.<name>.test.sql', the data of its tests '{GetVersionPart(relativePath)}.setup.test.sql'."
+				: "")
 		)
 	{
 		MigrationVersion = migrationVersion;
@@ -27,6 +30,9 @@ public sealed class DuplicateMigrationItemException : Exception
 	/// The relative paths of the two files.
 	/// </summary>
 	public IReadOnlyList<string> RelativePaths { get; private set; }
+
+	// the version as the file has it, with its leading zeros.
+	private static string GetVersionPart(string relativePath) => MigrationFileNameParser.GetVersionPart(relativePath);
 
 	internal long MigrationVersion { get; private set; }
 	internal MigrationItemType MigrationItemType { get; private set; }

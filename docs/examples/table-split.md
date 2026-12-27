@@ -68,6 +68,8 @@ flowchart LR
 
 The trigger keeps new writes in sync; the rows that already exist still have to be copied. How to do it is up to the SQL developers; this is one example. DemoMSSQL copies them with one `update` that fires the trigger, which is fine for a small table. On a large, busy table a single statement in one transaction would lock the table for the whole copy. Instead, copy the data in the background in small batches, in a migration that runs without a transaction (`"TransactionWrapLevel": "None"` in its [item settings file](../project/configuration.md#item-settings)), so each batch commits on its own. On PostgreSQL put the loop in a `do` block with a `commit` after each batch, alone in its file: a file with several statements runs as one implicit transaction ([example](../project/configuration.md#item-settings)). Such a script must be re-runnable: if it stops halfway, the next deployment runs it again from the start.
 
+Test the move on prepared rows with a [migration test](../unit-testing/migration-tests.md). In all other tests the table is empty when the migration runs, so a copy that leaves rows out passes, and the breaking script then drops their only copy.
+
 ## In DemoMSSQL
 
 The demo implements the storage side of this example (no `GetPerson` procedures):
@@ -75,6 +77,7 @@ The demo implements the storage side of this example (no `GetPerson` procedures)
 | Step | Artifact | What happens |
 |------|----------|--------------|
 | Migration | [007.migration.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql) | New `PersonPhones` table and sync trigger; existing rows are copied; the legacy `PhoneNumber` column stays |
+| Migration tests | [007.phones-moved.test.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.phones-moved.test.sql), [007.old-app-writes-are-synced.test.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.old-app-writes-are-synced.test.sql) | On the rows of [007.setup.test.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.setup.test.sql): every phone is copied, and what the old application writes reaches the new table |
 | Deploy (`Default`) | your pipeline | Old and new storage both work |
 | App deploy | your pipeline | The new application version uses the new storage through the updated procedures |
 | Breaking | [007.breaking.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.breaking.sql) | Drop the sync trigger and the legacy `PhoneNumber` column |

@@ -386,6 +386,38 @@ public class DbLiveTests
 		await mockSet.DbLiveInternalDeployer.DidNotReceiveWithAnyArgs().DeployAsync(default!, default!);
 	}
 
+	/// <summary>
+	/// For the tests of migrations: the code, its breaking scripts and AfterDeploy may need a table of a later migration.
+	/// </summary>
+	[Fact]
+	public async Task Deploy_up_to_a_migration_deploys_only_the_migrations_up_to_it_and_BeforeDeploy()
+	{
+		MockSet mockSet = new();
+		GenericItem script = new() { Name = "a.sql", FileData = new FileData { Content = "", RelativePath = "a.sql" } };
+		Migration[] migrations = [.. new long[] { 5, 6, 7, 8 }.Select(version => new Migration { Version = version, Items = [] })];
+		mockSet.ProjectLoader.LoadAsync().Returns(new ProjectSnapshot
+		{
+			Migrations = migrations,
+			CodeGroups = [new CodeGroup { Path = "Code" }],
+			CodeBreakingItems = [script],
+			BeforeDeployItems = [script],
+			AfterDeployItems = [script]
+		});
+		DeployParameters parameters = new() { UpToMigrationVersion = 6 };
+
+		await mockSet.CreateUsingMocks<DbLive>().DeployAsync(parameters);
+
+		await mockSet.DbLiveInternalDeployer.Received(1).DeployAsync(
+			Arg.Is<ProjectSnapshot>(p =>
+				p.Migrations.SequenceEqual(migrations.Take(2))
+				&& p.BeforeDeployItems.Count == 1
+				&& p.CodeGroups.Count == 0
+				&& p.CodeBreakingItems.Count == 0
+				&& p.AfterDeployItems.Count == 0),
+			parameters
+		);
+	}
+
 	[Fact]
 	public void Database_is_not_created_by_default()
 	{
