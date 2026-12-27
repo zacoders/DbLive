@@ -63,6 +63,7 @@ Draft agreed in the chat of 2026-12-25:
 - 2026-12-25: no comparison page either (chat with the maintainer). Its reader is an agent, and an agent does not take the word of a vendor about other tools: it reads their docs itself, in about a minute for four tools (tried). A table about them gets old. What an agent cannot find elsewhere is what DbLive gives and where its limits are.
 - 2026-12-25: a first draft of this text was a list of cases where DbLive does not fit. The maintainer: nobody would use DbLive after reading it. It also counted design decisions (no undo, no plan) as reasons against.
 - 2026-12-25: EF Core is not in the block. There the application owns the tables, the opposite of a database on its own: `ideas/ef-core-owns-the-tables.md`.
+- 2026-12-27, maintainer: 1004 goes first. The block and the limitations then go into the files it leaves.
 
 ## See also
-- `ideas/llms-full-core-and-reference.md`: `llms-full.txt` has 279 KB now, about 100 000 tokens, and `llms.txt` tells an agent to read it first
+- `1004-llms-full-core-and-reference.md`: splits `llms-full.txt` into a core and a reference

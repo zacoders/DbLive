@@ -18,7 +18,7 @@ Came up 2026-11-27, from a review of DbLive by an agent that was asked what woul
 - [ ] Which file: `AGENTS.md` (Codex, Copilot, Cursor and others read it), `CLAUDE.md` (Claude Code; this repository imports `AGENTS.md` into it with `@AGENTS.md`), or both? Not verified per tool.
 - [ ] Where: the template's output folder is usually inside a repository that has its own `AGENTS.md` at the root. Does each tool read a file in a subfolder? A template option to leave the file out? Adding an option is not breaking; removing it later is (`docs/versioning.md`).
 - [ ] The link: the published docs follow `main`, so a project on an older DbLive reads the rules of the newer one. Link to the `llms-full.txt` of the template's version on GitHub (the tag), or copy it into the project?
-- [ ] How the file stays in sync with Section 0: is it the core of `llms-full-core-and-reference.md`, the same text in both places, or generated from one source? Does a check in CI compare them?
+- [ ] How the file stays in sync with Section 0: is it the core of `1004-llms-full-core-and-reference.md`, the same text in both places, or generated from one source? Does a check in CI compare them?
 - [ ] Does the package test of the template (`.github/scripts/package-tests/Template.cs`) check that the file is created?
 
 ## Docs to update
@@ -26,5 +26,5 @@ Came up 2026-11-27, from a review of DbLive by an agent that was asked what woul
 - `docs/gettingstarted.md`, `docs/llms-full.txt` §18.1, if they list what the template creates
 
 ## See also
-- `tasks/ideas/llms-full-core-and-reference.md`: the core of the reference, of which this file could be the shortest form
+- `tasks/1004-llms-full-core-and-reference.md`: the core of the reference, of which this file could be the shortest form
 - `tasks/ideas/simulated-users-from-docs.md`: a way to measure whether an agent with this file does the scenarios as well as one that read the whole reference
