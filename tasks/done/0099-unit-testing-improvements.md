@@ -2,8 +2,12 @@
 type: feature
 priority: medium
 created: 2026-11-03
+closed: 2026-12-27
 ---
 # Unit testing improvements
+
+## Release note
+None. The parts of this task have release notes of their own.
 
 ## Goal
 Rich tools for unit tests of database objects: assertions, tests of errors, more test frameworks, and tests that run in parallel without disturbing each other. A test isolates the object under test from its dependencies in plain SQL, in `setup.test.sql` (0099-01).
@@ -18,6 +22,7 @@ Tests are now written mostly by LLMs. Prefer what they already know: plain SQL o
 - [x] `rejected/0099-04-several-assertions-per-test.md`: several assertions in one test; rejected on 2026-12-24, one `rows` already compares several result sets
 - [x] `0099-05-database-on-its-own-verified.md`: the README and the docs say first what DbLive is for: a database developed on its own, every change verified
 - [x] `0099-06-test-frameworks.md`: SQL tests on xUnit v3 (`DbLive.xunit.v3`) and MSTest (a recipe in the docs), over a core without a test framework; NUnit and TUnit only if a user needs them (0099-06-01 to 0099-06-05)
+- [x] `0099-07-microsoft-extensions-logging.md`: DbLive logs to `Microsoft.Extensions.Logging`, with a minimum level for the console and the delegate (0099-07-01 and 0099-07-02 found on the way)
 - [x] `0099-08-rerun-deadlocked-tests.md`: a test that fails while the tests run in parallel (deadlock) runs again, alone
 - [x] `0099-08-01-tests-see-objects-of-other-tests.md`: a test that changes database objects runs alone, no other test sees them
 - [x] `0099-08-02-one-test-at-a-time-by-default.md`: `NumberOfThreadsForTestsRun` is 1 by default
@@ -71,7 +76,7 @@ Other breaking changes that go with it, not about tests (maintainer, 2026-12-25)
 Every merge to `main` is a release, so all of these are merged with one PR, whose title starts with `BREAKING CHANGE:`.
 
 ## Done when
-- [ ] Every task above closed, or its decision not to do it recorded in its Notes
+- [x] Every task above closed, or its decision not to do it recorded in its Notes
 
 ## Notes
 - 2026-11-03: the testing tasks found during #96 (outside review of 2026-10-31) moved here: 0096-29 → 0099-01, 0096-23 → 0099-02, 0096-24 → 0099-03, 0096-28 → 0099-04.
@@ -82,3 +87,13 @@ Every merge to `main` is a release, so all of these are merged with one PR, whos
 - 2026-12-24: an agent went through the testing features as a user, with test runs on SQL Server 2025 and PostgreSQL 18 (chat with the maintainer). The maintainer agreed to: 0099-09, 0099-10 and 0099-11 added, `message` of 0099-03 as a part of the text, 0099-04 rejected, NUnit and TUnit only if needed. The agent's view of the rest, not a decision: no new kinds of assert and no more work on parallel tests; the next large feature is a test of a migration on prepared data (`tasks/ideas/migration-step-tests.md`, Notes).
 - 2026-12-25: the maintainer decided to remove `DbLive.xunit` and to move everything to xUnit v3 (0099-13 to 0099-15). Before, 0099-06 kept the package for xUnit v2.
 - 2026-12-25: the maintainer named the main advantage of DbLive: the database is developed separately from the applications, and everything done to it is easy to verify. So 0099-05 is no longer a comparison page but the text that says this first, and the idea `tasks/ideas/migration-step-tests.md` became 0099-16: a data move is the one change that no test verifies.
+
+## Result
+Every part is closed or rejected (0099-01, 0099-04, 0099-06-04, 0099-06-05, 0099-10-02 and 0099-20 are rejected). What a user of the packages gets:
+- **Assertions**: rows in any order, tests that expect an error, a mandatory assert, and a failed test that shows every difference with the rows that came.
+- **Migrations**: a migration that moves data is tested on rows prepared for it.
+- **Frameworks**: xUnit v3 and a recipe for MSTest, over types that need no test framework. `DbLive.xunit` (xUnit v2) is removed.
+- **Parallel tests**: one at a time by default, a deadlocked test runs again alone, a test that changes objects runs alone.
+- **Docs**: they say first what DbLive is for, a database developed on its own with every change verified.
+
+Not released yet: "Release" above says what goes into 3.0.0 and how the PR is titled. The ideas `migration-breaking-change-check.md` and `query-plan-tests.md` stay in `tasks/ideas/`.

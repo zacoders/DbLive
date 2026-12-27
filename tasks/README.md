@@ -21,7 +21,7 @@ Only a part of a task, split out because the task is too large for one file, tak
 
 A number is not a GitHub number. Write `1003`, never `#1003`: GitHub turns `#1003` into a link to an issue or a pull request.
 
-Numbers below `1000` are from the time when a top-level task took the number of its GitHub issue (until 2026-12-27): `0096-documentation.md` was #96. A task found during such a task was numbered under it (`0096-04-...`, after 99 `0096-100-...`), so most tasks under `0096` have nothing to do with documentation. These files keep their names, because other files refer to them. New parts of an open task `0099` still go under it.
+Numbers below `1000` are from the time when a top-level task took the number of its GitHub issue (until 2026-12-27): `0096-documentation.md` was #96. A task found during such a task was numbered under it (`0096-04-...`, after 99 `0096-100-...`), so most tasks under `0096` have nothing to do with documentation. These files keep their names, because other files refer to them.
 
 The branch for a task is its file name without `.md`: `1000-tasks-without-github-issues`.
 
