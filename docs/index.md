@@ -1,10 +1,24 @@
 # DbLive
 
-**Database lifecycle management for .NET**: versioned migrations, re-runnable code objects, SQL unit tests and zero-downtime releases in one workflow, for **SQL Server** and **PostgreSQL**.
+**Develop the database on its own, and verify every change.** DbLive is a .NET library for SQL Server and PostgreSQL: versioned migrations, code deployment, SQL unit tests and zero-downtime releases in one workflow.
 
-DbLive treats the database as versioned, testable, deployable code. Your SQL lives in a .NET project, is reviewed like any other code, is tested in CI, and is deployed by a few lines of C#.
+With DbLive the database is a **separate service**: a project with its own interface, tests and releases. You, or your AI agent, change it without the code of the applications that use it, and these can be in any language. One command, `dotnet test`, builds a new database from your scripts and shows whether the change is right:
 
-DbLive is built around one idea: the database is a **separate service** with its own interface, release cycle and tests, so it can be deployed without stopping the applications that use it. The model is optional: you can use DbLive as an ordinary migration tool and adopt the rest later. See [Database as a Service](database-as-service.md).
+- **The deployment**: the project is deployed as in production, the release and then the breaking phase.
+- **The objects**: to check a procedure, function or view, write the simplest test, one that runs it. A successful deployment does not show that it works: the server creates a procedure that reads a missing table, and the first call fails.
+- **The data**: tests check constraints, reference data and data rules, and a migration that moves rows is tested on rows prepared for it.
+
+```sql
+-- GetUser.test.sql: the simplest test
+exec dbo.GetUser @UserId = 1;
+select 'no-error' as assert;
+```
+
+Every test is isolated and leaves nothing behind, and a failed one says what differs, by row and column.
+
+One DbLive project per database: the applications are its clients, and a release does not stop them. The model is optional: you can use DbLive as an ordinary migration tool and adopt the rest later. See [Database as a Service](database-as-service.md).
+
+The SQL lives in a .NET project, is reviewed like any other code, and is deployed by a few lines of C#:
 
 ```csharp
 IDbLive deployer = new DbLiveBuilder()
@@ -62,7 +76,7 @@ Source code and issues: [github.com/zacoders/DbLive](https://github.com/zacoders
 
 ## Requirements
 
-- .NET 10 or later for the SQL project, its deployer and the test project. An application that only calls the database can run on any .NET version.
+- .NET 10 or later for the SQL project, its deployer and the test project. An application that only calls the database can be in any language.
 - SQL Server 2016 SP1 or later, Azure SQL Database or Azure SQL Managed Instance.
 - PostgreSQL 13 or later. `DbLive.PostgreSQL` works with Npgsql 10 (10.0.1 or later) and Npgsql 11.
 

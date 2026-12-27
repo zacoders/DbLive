@@ -2,6 +2,8 @@
 
 A `dotnet new` template for [DbLive](https://github.com/zacoders/DbLive): a database project with migrations, code and SQL tests, deployed by a small console app and tested with xUnit v3 against a database in Docker.
 
+With DbLive the database is developed on its own, separately from the applications, and one command, `dotnet test`, verifies every change: the deployment, the objects and the data.
+
 ```bash
 dotnet new install DbLive.Templates
 dotnet new dblive -n MyDb --provider mssql      # or --provider postgresql

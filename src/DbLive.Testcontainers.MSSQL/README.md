@@ -2,6 +2,8 @@
 
 Runs the SQL tests of a [DbLive](https://github.com/zacoders/DbLive) project against SQL Server in Docker. `MsSqlContainerFixtureBuilder` starts one container per test process with [Testcontainers](https://dotnet.testcontainers.org/) and gives every test fixture a new database with a random name. It brings `DbLive.MSSQL` and `Testcontainers.MsSql`; Docker must be running.
 
+With DbLive the database is developed on its own, separately from the applications, and one command, `dotnet test`, verifies every change: the deployment, the objects and the data.
+
 ```csharp
 using DbLive.MSSQL;
 using DbLive.xunit;

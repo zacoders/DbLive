@@ -159,6 +159,16 @@ The builder does not dispose the factory, nor a Serilog logger passed to `LogTo`
 
 Steps 3 to 6 are explained in [Zero-Downtime Deployment](zero-downtime.md). Until step 6 a release is rolled back by rolling back the application; the database stays (see [Roll back a release](migrations.md#roll-back-a-release)).
 
+### Values that differ between environments
+
+The address of an API or an email address is not the same in test and in production. Do not put such a value into a script: the same scripts go to every environment, and the tests check them as they are. A migration creates the table and its row, and the release pipeline writes the value in a step of its own, after step 3 and without DbLive:
+
+```sql
+update dbo.Settings set ApiUrl = @ApiUrl;
+```
+
+The pipeline keeps the value of each environment, as it keeps the connection string.
+
 ## One deployment at a time
 
 Two deployments of one database at the same time would both read which migrations are applied and both run the new ones: a migration that changes data would run twice without an error. So a deployment locks the database (step 3 of [What a deployment does](#what-a-deployment-does)) and holds the lock to its end, also when it fails. A deployment that starts meanwhile fails at once with `DeploymentInProgressException`, before it reads or changes anything. It does not wait for the lock: two pipeline runs would then deploy their builds in either order, and the older build could deploy its code over the newer one.

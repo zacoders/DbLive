@@ -2,6 +2,8 @@
 
 Database lifecycle management for .NET: versioned SQL migrations, re-runnable code objects (procedures, functions, views), SQL unit tests, and a separate breaking-changes phase for zero-downtime releases.
 
+With DbLive the database is developed on its own, separately from the applications, and one command, `dotnet test`, verifies every change: the deployment, the objects and the data.
+
 This is the core package. Install it through a database provider:
 
 - `DbLive.MSSQL`: SQL Server and Azure SQL

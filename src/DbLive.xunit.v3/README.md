@@ -7,6 +7,8 @@ xUnit v3 integration for [DbLive](https://github.com/zacoders/DbLive) (`xunit.v3
 - `ConnectionString` of the fixture connects C# tests to the test database: the data access code of your application against the deployed procedures, or two sessions at once.
 - `LogToXUnitOutput(ITestOutputHelper)` sends DbLive logs to the test output.
 
+With DbLive the database is developed on its own, separately from the applications, and one command, `dotnet test`, verifies every change: the deployment, the objects and the data.
+
 The fixture gets its database from a fixture builder: `MsSqlContainerFixtureBuilder` or `PostgreSqlContainerFixtureBuilder` for a server in Docker (packages `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`), `MsSqlFixtureBuilder` or `PostgreSqlFixtureBuilder` for a server you run (in the provider packages). Every fixture and every test of a migration gets a new database with a random name.
 
 ```csharp

@@ -44,5 +44,5 @@ Not tried: PostgreSQL, `[SqlFact]` and `[SqlDeployFact]` with such a fixture, sc
 - [ ] Is it worth it? The recipe helps projects that already use EF Core, but it weakens the main message. Take it up when a user asks?
 
 ## See also
-- `tasks/0099-05-database-on-its-own-verified.md`: the main message
+- `tasks/done/0099-05-database-on-its-own-verified.md`: the main message
 - `docs/llms/csharp-api.txt` §11.5 (`IDbLiveFixtureBuilder`), `docs/llms/test-frameworks.txt` §11.6 (`DbLiveTestDatabase`)

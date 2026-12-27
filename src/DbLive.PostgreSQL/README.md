@@ -2,6 +2,8 @@
 
 PostgreSQL provider for [DbLive](https://github.com/zacoders/DbLive): versioned migrations, re-runnable code objects, SQL unit tests and zero-downtime breaking changes for .NET.
 
+With DbLive the database is developed on its own, separately from the applications, and one command, `dotnet test`, verifies every change: the deployment, the objects and the data.
+
 ```csharp
 using DbLive;
 using DbLive.PostgreSQL;

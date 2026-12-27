@@ -1,6 +1,13 @@
 # DbLive
 
-> DbLive is a .NET library for database lifecycle management on SQL Server and PostgreSQL. It deploys a folder of SQL scripts: versioned migrations, re-runnable code objects (procedures, functions, views, triggers), and a separate breaking phase for zero-downtime releases. SQL unit tests run in rolled-back transactions against a temporary database built from the same scripts.
+> DbLive is a .NET library to develop a SQL Server or PostgreSQL database on its own, separately from the applications that use it, and to verify every change with one command, `dotnet test`. It deploys a folder of SQL scripts: versioned migrations, re-runnable code objects (procedures, functions, views, triggers), and a separate breaking phase for zero-downtime releases.
+
+**Why DbLive.** You cannot see whether the SQL you wrote works: the server creates a procedure that reads a missing table, and the first call fails. `dotnet test` tells you. It builds a new database from the scripts and checks
+- **the deployment**: as in production, the release and then the breaking phase;
+- **the objects**: the simplest test of a procedure, function or view just runs it;
+- **the data**: constraints, reference data and data rules, and a migration that moves rows, on rows prepared for it.
+
+Every test is isolated and leaves nothing behind, and a failed one says what differs, by row and column. One DbLive project per database: the applications are its clients, in any language.
 
 **How to read this.** This page is the main part of the reference for AI agents: read all of it. The details are in the files listed under "Reference" at the end, one topic each. Before you write a file or fix an error, open the files that the list names for that task; the other ones can wait. "Section 5.2" is a heading in one of them, and the list says in which. The rules come from the source code of DbLive (`main` branch). If the installed package behaves differently, the source wins: `src/DbLive/`.
 
@@ -50,9 +57,10 @@ The arrow names what happens when a rule is broken.
 20. **One deployment of a database at a time.** Limit the pipeline job to one run, and do not call `DeployAsync` at the startup of an application that runs in several instances. → `DeploymentInProgressException` (Section 12.1)
 21. **A deployed script does not end the transaction that DbLive runs it in**: no `COMMIT` or `ROLLBACK`, no `BEGIN; ... COMMIT;` around a PostgreSQL script, no `CATCH` that rolls back and does not rethrow. A migration that has to commit by itself gets `"TransactionWrapLevel": "None"` in its settings file. → `The script ended the transaction that DbLive runs it in` (Section 10)
 22. **A script commits every transaction it begins**, on every path, and on SQL Server so does every procedure it calls. No `SET IMPLICIT_TRANSACTIONS ON`. → `The script left a transaction open` (Section 10)
-23. **Every code object has a SQL test that calls it.** Write or extend one for each object you create or change, and run it. A successful deployment does not show that the code works: both servers create a procedure that reads a missing table, and the first call fails in production. (Section 8.1)
+23. **Every code object has a SQL test that calls it.** Write or extend one for each object you create or change, and run it. The simplest one only runs the object: `exec dbo.GetUser @UserId = 1; select 'no-error' as assert;`. A successful deployment does not show that the code works: both servers create a procedure that reads a missing table, and the first call fails in production. (Section 8.1)
 24. **A migration that moves or changes existing rows has a migration test**: `<version>.setup.test.sql` with rows in the old schema, and `<version>.<name>.test.sql` with the check. Every test database is new, so in all other tests the migration runs on empty tables and passes, whatever it loses. (Section 8.6)
 25. **The type is the last part of a file name, and a full word.** Take no names from other tools (`up`, `down`, `spec`, `tests`). → `InvalidScriptNamesException`, whose message has the right name of every file. One mistake is not caught: `008.drop-phone-breaking.sql`, with a dash, is a migration and drops the column with the release. (Section 4.1)
+26. **A value that differs between environments is not in a script**: the address of an API, an email address. The same scripts go to every environment. The release pipeline writes the value in a step of its own after the deployment, not through DbLive: `update dbo.Settings set ApiUrl = @ApiUrl`. → production works with a wrong value (Section 18.10)
 
 **File names**: `[<version>.][<name>.]<type>.sql`, in every folder. These are all of them.
 

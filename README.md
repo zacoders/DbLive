@@ -4,11 +4,23 @@
 [![CI](https://github.com/zacoders/DbLive/actions/workflows/cicd.yml/badge.svg?branch=main)](https://github.com/zacoders/DbLive/actions/workflows/cicd.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Database Lifecycle Management for .NET** — versioned migrations, code deployment, SQL unit tests, and zero-downtime releases in one workflow.
+**Develop the database on its own, and verify every change.** DbLive is a .NET library for SQL Server and PostgreSQL: versioned migrations, code deployment, SQL unit tests and zero-downtime releases in one workflow.
 
-DbLive treats the database as **versioned, testable, deployable code**. Use it when you want schema and SQL logic in source control, tested and deployed as part of CI/CD like any other code.
+With DbLive the database is a **separate service**: a project with its own interface, tests and releases. You, or your AI agent, change it without the code of the applications that use it, and these can be in any language. One command, `dotnet test`, builds a new database from your scripts and shows whether the change is right:
 
-DbLive is built around one idea: the database is a **separate service** with its own interface, release cycle and tests, so it can be deployed without stopping the applications that use it. The model is optional: you can use DbLive as an ordinary migration tool and adopt the rest later.
+- **The deployment**: the project is deployed as in production, the release and then the breaking phase.
+- **The objects**: to check a procedure, function or view, write the simplest test, one that runs it. A successful deployment does not show that it works: the server creates a procedure that reads a missing table, and the first call fails.
+- **The data**: tests check constraints, reference data and data rules, and a migration that moves rows is tested on rows prepared for it.
+
+```sql
+-- GetUser.test.sql: the simplest test
+exec dbo.GetUser @UserId = 1;
+select 'no-error' as assert;
+```
+
+Every test is isolated and leaves nothing behind, and a failed one says what differs, by row and column.
+
+One DbLive project per database: the applications are its clients, and a release does not stop them. The model is optional: you can use DbLive as an ordinary migration tool and adopt the rest later.
 
 > **The idea:** [Database as a Service](docs/database-as-service.md) explains the model, zero-downtime releases and the ways to use DbLive.
 >

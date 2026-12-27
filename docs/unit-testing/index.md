@@ -18,7 +18,12 @@ Tutorial: [Add a Stored Procedure and a Unit Test](stored-proc-and-unit-test.md)
 
 Keep a test next to the object it tests (`Code/dbo/GetUser.sql` and `Code/dbo/GetUser.test.sql`). Several tests of one object are named `<object>.<case>.test.sql`: `GetUser.not-found.test.sql`. Use `Tests` for checks that span several objects or verify data rules.
 
-Write a test for every code object, at least one that calls it. A successful deployment does not show that the code works: SQL Server creates a procedure that reads a table that does not exist, and PostgreSQL creates a `plpgsql` function that reads a missing table or column. Both fail only when they are called, in a test or in production.
+Write a test for every code object, at least one that calls it. A successful deployment does not show that the code works: SQL Server creates a procedure that reads a table that does not exist, and PostgreSQL creates a `plpgsql` function that reads a missing table or column. Both fail only when they are called, in a test or in production. The simplest test, which only runs the object, finds that:
+
+```sql
+exec dbo.GetUser @UserId = 1;
+select 'no-error' as assert;
+```
 
 Write a [migration test](migration-tests.md) for every migration that moves or changes existing rows. In the test database it runs on empty tables, so a mistake in it shows nowhere else. The rest of this page is about the tests in `Tests` and `Code`.
 
