@@ -62,6 +62,12 @@ The migration is marked as applied, and `set noexec off` at the end is not neede
 
 `SET SHOWPLAN_XML ON` (also `SHOWPLAN_ALL` and `SHOWPLAN_TEXT`) returns the query plans of the statements after it instead of running them. It is usually left in a script after a look at a plan, so the deployment fails with `The script left SHOWPLAN on: ...`, and the migration is not marked as applied. Remove the statement and deploy again.
 
+### EXECUTE AS and REVERT
+
+On SQL Server a script that runs `EXECUTE AS USER` or `EXECUTE AS LOGIN` must go back with `REVERT`. SQL Server raises no error when it does not, but it ends the session when the next script gets it. So the deployment fails with `The script did not go back to its user: ...`, and the migration is not marked as applied. In a transaction of DbLive nothing of the script stays; with `TransactionWrapLevel: None` all of it stays, and the next deployment runs it again.
+
+Add `REVERT` in the database where `EXECUTE AS` ran, and do not use `WITH NO REVERT`. `EXEC ('...') AS USER = '...'` goes back by itself.
+
 ### No SQL test in a migration
 
 A migration that returns a result set whose first column is `assert` or `expect` is a [test under a wrong name](../unit-testing/index.md#a-test-under-a-wrong-name), for example `002.users-check.sql`. It fails with `The script is a SQL test: ...`, its rows are rolled back, and it is not marked as applied. Move it to the `Tests` folder. A [test of a migration](../unit-testing/migration-tests.md) is named `002.users-check.test.sql`, next to the migration of version 2.

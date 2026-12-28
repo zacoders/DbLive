@@ -71,6 +71,9 @@ internal interface IDbLiveDA
 	/// whole transaction; the error is thrown, with <see cref="DbLiveSqlException.RolledBackWithTransactionLeftOpen"/> set.
 	/// On SQL Server a script that left <c>SHOWPLAN_*</c> on fails with <see cref="DbLiveShowPlanLeftOnException"/>, and one that left
 	/// <c>NOEXEC</c> on does not: DbLive turns the setting off before its own statements.
+	/// On SQL Server a script that ran <c>EXECUTE AS</c> without <c>REVERT</c> fails with <see cref="DbLiveUserNotRevertedException"/>,
+	/// and nothing of it stays in a transaction of DbLive; after an error of the script only the error is thrown. The next script gets a
+	/// session of the user of the connection either way. The same for the test and its <c>setup.test.sql</c> below.
 	/// A script that returned the result set of a SQL test (<see cref="SqlTestColumn"/>) fails with <see cref="DbLiveTestDeployedException"/>;
 	/// so does a code file.
 	/// </summary>
@@ -81,6 +84,7 @@ internal interface IDbLiveDA
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the ambient transaction.</exception>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open: on PostgreSQL only without a transaction of DbLive.</exception>
 	/// <exception cref="DbLiveShowPlanLeftOnException">The script left SHOWPLAN on (SQL Server).</exception>
+	/// <exception cref="DbLiveUserNotRevertedException">The script did not go back from EXECUTE AS (SQL Server).</exception>
 	/// <exception cref="DbLiveTestDeployedException">The script is a SQL test.</exception>
 	/// <exception cref="ExecutionTimeoutException">The script ran longer than <paramref name="timeout"/>.</exception>
 	Task ExecuteNonQueryAsync(
@@ -103,6 +107,7 @@ internal interface IDbLiveDA
 	/// <see cref="DbLiveTransactionEndedException.ScriptError"/> when it committed the transaction and then failed, on PostgreSQL also when
 	/// it rolled it back.</exception>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open (SQL Server).</exception>
+	/// <exception cref="DbLiveUserNotRevertedException">The script did not go back from EXECUTE AS (SQL Server).</exception>
 	/// <exception cref="ExecutionTimeoutException">The script ran longer than <paramref name="timeout"/>.</exception>
 	Task ExecuteTestSetupAsync(
 		string sqlStatement,
@@ -129,6 +134,7 @@ internal interface IDbLiveDA
 	/// a rollback before it, is a <see cref="DbLiveSqlException"/>.</exception>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open (SQL Server). With
 	/// <see cref="DbLiveTransactionLeftOpenException.ScriptError"/> when a procedure did, and the server raised Msg 266 for it.</exception>
+	/// <exception cref="DbLiveUserNotRevertedException">The script did not go back from EXECUTE AS and raised no error (SQL Server).</exception>
 	/// <exception cref="ExecutionTimeoutException">The script ran longer than <paramref name="timeout"/>.</exception>
 	Task<List<SqlResult>> ExecuteQueryMultipleAsync(
 		string sqlStatement,

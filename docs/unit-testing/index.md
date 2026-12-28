@@ -556,6 +556,28 @@ The test left a transaction open: the test, its setup.test.sql or the code they 
 
 A `begin transaction` without `commit` in the test itself fails it the same way, without Msg 266. When one procedure begins a transaction and another one commits it, nothing is left open, but the test fails with Msg 266 as your application does. A balanced `begin transaction ... commit` is fine: the transaction of the test is rolled back as usual. On PostgreSQL `BEGIN` inside the transaction of a test is only a warning.
 
+### Code that runs as another user
+
+A test runs as the owner of the test database, who may do everything. To check that your application has the rights it needs, run the code as a user with only those rights. On SQL Server:
+
+```sql
+create user TestApplication without login;
+grant execute on dbo.AddOrder to TestApplication;
+
+select 'error' as expect, 'Id must be positive.' as message;
+exec ('exec dbo.AddOrder @Id = -1') as user = 'TestApplication';
+```
+
+The user is gone after the test, with everything else that it created.
+
+`exec ('...') as user = '...'` goes back to the user of the test by itself, also after an error. With `execute as user = '...'` the test has to go back itself, with `revert`. A test or a `setup.test.sql` that ends without an error and does not go back fails:
+
+```text
+The script did not go back to its user: it ran EXECUTE AS without REVERT. ...
+```
+
+SQL Server raises no error for a missing `revert`. It ends the session when the next test gets it, so without this check another test would fail. When the test ends with an error, also with the one it expects, DbLive goes back to the user itself: the error may have skipped the `revert`.
+
 ## Running tests in Visual Studio and CI (xUnit)
 
 `DbLive.xunit.v3` turns every SQL test file into an xUnit v3 test case. There is no DbLive package for xUnit v2 ([Coming from DbLive.xunit](#coming-from-dblivexunit-xunit-v2)). For a new solution, `dotnet new dblive` creates the SQL project together with this test project, its fixture and both test classes ([Getting Started](../gettingstarted.md#with-the-template)). To add the tests to an existing SQL project, create a test project next to it (here `MyDb`) and reference it. Run the commands in the folder that contains the project folder `MyDb`, not inside it (after [Getting Started](../gettingstarted.md), `cd ..` first): a project created inside `MyDb` becomes part of it, because the SDK compiles every `.cs` file under the project folder, and `MyDb` stops building.

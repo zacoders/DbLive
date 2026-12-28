@@ -56,9 +56,9 @@ internal class CodeItemDeployer(
 			string errorMessage = $"Deploy code file error. File path: {codeItem.FileData.RelativePath}";
 
 			// a file that ended the transaction it ran in with COMMIT or ROLLBACK ends it on every run, and a file that left a transaction
-			// open or SHOWPLAN on does so on every run, as a SQL test returns its result set. In the deployment transaction nothing is left to retry it in (the data access rolled back
-			// the transaction that the file left open); in a transaction of its own a retry would run on top of what its COMMIT committed,
-			// or fail the same way. A file that failed inside a transaction it began (SQL Server) left the deployment transaction usable,
+			// open or SHOWPLAN on, or did not go back from EXECUTE AS, does so on every run, as a SQL test returns its result set. In the
+			// deployment transaction nothing is left to retry it in (the data access rolled back the transaction that the file left open);
+			// in a transaction of its own a retry would run on top of what its COMMIT committed, or fail the same way. A file that failed inside a transaction it began (SQL Server) left the deployment transaction usable,
 			// but the data access rolled it back with the transaction of the file: it is not the error that ended it.
 			string? notRetried = ex switch
 			{
@@ -66,6 +66,7 @@ internal class CodeItemDeployer(
 				DbLiveTransactionEndedException => "The file ended its transaction",
 				DbLiveTransactionLeftOpenException => "The file left a transaction open",
 				DbLiveShowPlanLeftOnException => "The file left SHOWPLAN on",
+				DbLiveUserNotRevertedException => "The file did not go back to its user",
 				DbLiveTestDeployedException => "The file is a SQL test",
 				DbLiveSqlException { RolledBackWithTransactionLeftOpen: true } when Transaction.Current is not null =>
 					"The file failed inside a transaction that it began, and DbLive rolled back the deployment transaction with it",

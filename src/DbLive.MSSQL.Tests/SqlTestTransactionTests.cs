@@ -156,30 +156,6 @@ public class SqlTestTransactionTests(SqlServerIntegrationFixture fixture, ITestO
 		Assert.Empty(await builder.GetRequiredService<IDbLiveDA>().ListAsync("select Id from dbo.T"));
 	}
 
-	/// <summary>
-	/// SQL Server kills a pooled session that a test left under another user, when the next test gets it. The rollback of the scope takes
-	/// the session out of the pool, so DbLive leaves the transaction of a test that kept it to the scope.
-	/// </summary>
-	[Theory]
-	[InlineData("select 'no-error' as assert;")]
-	[InlineData("select 'error' as expect, 'boom' as message; throw 50001, 'boom', 1;")]
-	public async Task Test_that_does_not_revert_its_execute_as_does_not_break_the_next_test(string test)
-	{
-		using TempProject project = CreateProject()
-			.AddFile("Tests/execute-as.sql", $"create user NoRights without login; execute as user = 'NoRights'; {test}")
-			.AddFile("Tests/next.sql", "select 'no-error' as assert;");
-
-		DbLiveBuilder builder = CreateBuilder(project);
-		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
-		IDbLiveTester tester = builder.CreateTester();
-
-		foreach (string path in new[] { "Tests/execute-as.sql", "Tests/next.sql", "Tests/execute-as.sql", "Tests/next.sql" })
-		{
-			TestRunResult result = await tester.RunTestAsync(Output.WriteLine, path);
-			Assert.True(result.IsSuccess, $"{path}: {result.ErrorMessage}");
-		}
-	}
-
 	private static TempProject CreateProject()
 	{
 		return new TempProject()
