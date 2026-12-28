@@ -2,7 +2,12 @@
 namespace DbLive.Testing;
 
 /// <summary>
-/// Runs the SQL tests of the project against a deployed database. Created by <see cref="DbLiveBuilder.CreateTester"/>.
+/// Runs the SQL tests of the project in a deployed database: <see cref="DbLiveTestDatabase.Tester"/> in a new one that is dropped at the
+/// end, the tester of <see cref="DbLiveBuilder.CreateTester"/> in the database of the connection string.
+/// <para>
+/// Run the tests only in a temporary database, not in a local, a QA or a production one that stays: a test is rolled back, but rows that
+/// the code under test commits stay for good.
+/// </para>
 /// </summary>
 public interface IDbLiveTester
 {
@@ -12,7 +17,8 @@ public interface IDbLiveTester
 	/// (<c>create</c>, <c>alter</c>, <c>drop</c>, <c>truncate</c> in the test or in its <c>setup.test.sql</c>) then runs after the others,
 	/// alone, so no other test sees the changed objects. A test that fails in parallel runs once more, alone, and the second result counts:
 	/// such tests can fail because of each other, for example with a deadlock.
-	/// Writes nothing to the <c>dblive</c> tables. Not part of a deployment: a production deployer does not call it.
+	/// Writes nothing to the <c>dblive</c> tables. Does not deploy, and is not part of a deployment: a production deployer does not call it.
+	/// Call it in a temporary database only, as <see cref="DbLiveDeploymentTest"/> does.
 	/// <para>
 	/// Does not run the tests of the migrations (<c>Migrations/007.phones-moved.test.sql</c>), and logs how many there are: each needs a
 	/// new database, and this method works on a deployed one. <c>[SqlFact]</c> runs them.

@@ -1,6 +1,5 @@
 using DbLive;
 using DbLive.MSSQL;
-using DbLive.Testing;
 using DbLive.xunit;
 using System.Reflection;
 
@@ -32,12 +31,6 @@ public class LocalDeployTests(ITestOutputHelper _output)
 			}
 		);
 
-		IDbLiveTester tester = builder.CreateTester();
-
-		await tester.RunAllTestsAsync();
-
 		await deployer.DeployAsync(DeployParameters.Breaking);
-
-		await tester.RunAllTestsAsync();
 	}
 }

@@ -43,7 +43,7 @@ On every deploy, DbLive compares the settings value with `dblive.version.project
 
 ### Before the SQL tests
 
-[`RunAllTestsAsync()`](../unit-testing/index.md#testing-a-database-that-is-already-deployed) only compares, it never stores the value. A database with another value or with none fails with `ProjectIdMismatchException`, and no test runs. A deployment of the project stores the value, so this stops only tests run against a database the project was not deployed to.
+[`RunAllTestsAsync()`](../unit-testing/index.md#running-the-tests-with-code-of-your-own) only compares, it never stores the value. A database with another value or with none fails with `ProjectIdMismatchException`, and no test runs. A deployment of the project stores the value, so this stops only tests run against a database the project was not deployed to.
 
 ## Storage
 

@@ -483,10 +483,10 @@ A test that [expects the error](#expected-errors) with `expect` passes with such
 The transaction of the test ended before the test did: the test, its setup.test.sql or the code they call ran ROLLBACK or COMMIT, ...
 ```
 
-Some of the rows then stay in the database. In the test database of `[SqlFact]` the other tests see them, and a database you test with `RunAllTestsAsync()` keeps them:
+Some of the rows then stay in the database, and the other tests of the same test database see them. So run SQL tests [only in a temporary database](#running-the-tests-with-code-of-your-own): one that is not dropped keeps the rows for good. What stays:
 
 - What a `COMMIT` committed stays.
-- On SQL Server, what the test or the code it calls writes after the end of the transaction stays too, because it is committed at once, as in your application. A usual case is an error handler that rolls back and then writes a row to a log table: the row stays, also when the test expects the error and passes. In a test that reads the log table, filter the rows of that test.
+- On SQL Server, what the test or the code it calls writes after the end of the transaction stays too, because it is committed at once, as in your application. An example is an error handler that rolls back and then writes a row to a log table, as in older code: the row stays, also when the test expects the error and passes. In a test that reads the log table, filter the rows of that test.
 
 DbLive rolls back everything else.
 
@@ -626,6 +626,7 @@ public class SqlTests(ITestOutputHelper output, MyDbTestFixture fixture)
 
 - `[SqlFact]` reads the SQL tests of the project of the class fixture: the `IClassFixture<T>` of the test class whose `T` derives from `DbLiveTestFixture`. The fixture must not be abstract and must have a public parameterless constructor. A class without such a fixture, with two, or with one that does not fit gets one failing test, named after the test method, that says what is wrong and shows an example.
 - The fixture deploys the project once per test class (migrations, code and breaking changes, no tests) into a fresh database and drops it at the end if `dropDatabaseOnComplete` is true. The drop ends the sessions still open in the database, also the idle connections of the pool. On SQL Server it kills them first when the login may (`VIEW SERVER STATE` and `ALTER ANY CONNECTION`, as `sa` of a container); otherwise `single_user with rollback immediate` ends them, and the drop takes about 3 seconds longer. On Azure SQL Database it runs `drop database` alone: Azure SQL Database has no `single_user`, and its drop ends the sessions itself.
+- With `dropDatabaseOnComplete: false` the database stays on the server, with the deployed objects and the rows that the deployment wrote. You can connect to it (`fixture.ConnectionString`) and run the script of a test by hand. It does not show the data of a failed test: the transaction of a test is rolled back. The option helps only on a server of your own (`MsSqlFixtureBuilder`, `PostgreSqlFixtureBuilder`), because a container is removed when the test process ends. Drop the database when you are done.
 - `fixture.ConnectionString` is the connection string of that database, for [C# tests on the test database](#c-tests-on-the-test-database).
 - Each SQL file appears in Test Explorer under its relative path; "Go to source" opens the `.sql` file (it needs the project folder that the [DbLive package](../project/index.md#embedding-the-scripts) records in the SQL project's assembly).
 - The tests read the scripts embedded in the SQL project's dll. Test Explorer and `dotnet test` build before running, so changed scripts are picked up; new test files appear after a build.
@@ -802,20 +803,39 @@ public class DeploymentTests
 
 The project [DemoMSSQL.MSTest.Tests](https://github.com/zacoders/DbLive/tree/main/src/Demo/DemoMSSQL.MSTest.Tests) has these classes.
 
-### Testing a database that is already deployed
+### Running the tests with code of your own
 
-To test a database that is already deployed, such as a local or a QA database, run all tests with the tester of a builder:
+To run all SQL tests without a test framework, for example in a console app, create a new database, deploy to it, run the tests and drop it. `DbLiveTestDatabase` does it with any [fixture builder](#1-a-fixture-builder):
 
 ```csharp
-DbLiveBuilder builder = new DbLiveBuilder()
-    .SqlServer()
-    .SetDbConnection(connectionString)
-    .SetProject(typeof(MyDbMarker).Assembly);
+using DbLive;
+using DbLive.MSSQL;
+using DbLive.Testing;
+using System.Reflection;
 
-await builder.CreateTester().RunAllTestsAsync();
+IDbLiveFixtureBuilder fixtureBuilder = new LoggingFixtureBuilder(
+    new MsSqlContainerFixtureBuilder(typeof(MyDbMarker).Assembly));
+
+await using DbLiveTestDatabase database =
+    await DbLiveTestDatabase.DeployAsync(fixtureBuilder, dropDatabaseOnDispose: true);
+
+await database.Tester.RunAllTestsAsync();
+
+// The ready-made fixture builders log nothing. With the log you see why a test failed.
+public class LoggingFixtureBuilder(IDbLiveFixtureBuilder fixtureBuilder) : IDbLiveFixtureBuilder
+{
+    public async Task<DbLiveBuilder> GetBuilderAsync() => (await fixtureBuilder.GetBuilderAsync()).LogToConsole();
+
+    public Assembly GetProjectAssembly() => fixtureBuilder.GetProjectAssembly();
+}
 ```
 
-`RunAllTestsAsync` does not deploy. Do not call it in a production deployer (see [Isolation and parallelism](#isolation-and-parallelism)). It does not run the [tests of the migrations](migration-tests.md), which need a new database each, and logs how many there are.
+!!! warning "Only in a temporary database"
+    Do not run SQL tests in a database that stays, such as a local, a QA or a production database. A test is rolled back, but [rows that the code commits](#code-that-rolls-back-the-transaction) stay there for good. On SQL Server an error handler that rolls back and then writes a row to a log table, as in older code, adds a row in every run, also when the test passes.
+
+`DbLiveBuilder.CreateTester()` gives a tester for the database of the connection string, whichever it is. With it, create a new database and drop it after the tests yourself.
+
+`RunAllTestsAsync` does not deploy. Do not call it in a production deployer. It does not run the [tests of the migrations](migration-tests.md), which need a new database each, and logs how many there are.
 
 On SQL Server, C# tests in the same process that connect with the same connection string can get a connection of DbLive from the pool at the isolation level of the last SQL test (`Serializable` by default): SQL Server does not reset the level of a pooled connection. Give DbLive another `Application Name` (see [A deployer](../deployment/index.md#a-deployer)).
 
@@ -829,7 +849,7 @@ Before the first test, `RunAllTestsAsync` checks the connection string and the d
 - The [ProjectId](../features/project-id.md) matches. The check only compares: with a `ProjectId` in `settings.json`, a database with another value or with none fails with `ProjectIdMismatchException`. A deployment of the project stores the value, so this stops only tests run against a database the project was not deployed to.
 - The isolation levels in `settings.json` are supported by the database engine, as at the start of a deployment.
 
-Each result goes to the log with the relative path of the test (`PASSED: Tests/Orders/select-orders.test.sql`, or `FAILED: ...` with the reason); nothing is saved in the database. If any test fails, `RunAllTestsAsync` throws `UnitTestsFailedException` after all tests have run, so the calling test fails and a console app exits with a non-zero code. Its message names the failed tests (the first ten); it has `FailedCount`, `TotalCount` and `FailedTests` (relative paths of all failed test files). The deployment was a separate call and stays committed.
+Each result goes to the log with the relative path of the test (`PASSED: Tests/Orders/select-orders.test.sql`, or `FAILED: ...` with the reason); nothing is saved in the database. If any test fails, `RunAllTestsAsync` throws `UnitTestsFailedException` after all tests have run, so the calling test fails and a console app exits with a non-zero code. Its message names the failed tests (the first ten); it has `FailedCount`, `TotalCount` and `FailedTests` (relative paths of all failed test files).
 
 ## C# tests on the test database
 

@@ -92,7 +92,12 @@ public sealed class DbLiveBuilder : IDisposable, IAsyncDisposable
 		=> GetRequiredService<IDbLive>();
 
 	/// <summary>
-	/// The tester that runs the SQL tests of the project against the deployed database. A deployment does not run them.
+	/// The tester that runs the SQL tests of the project in the database of the connection string, after a deployment to it.
+	/// A deployment does not run them.
+	/// <para>
+	/// Run the tests only in a temporary database: create a new one, deploy to it, run the tests, drop it. <see cref="DbLiveTestDatabase"/>
+	/// does all of it. A test is rolled back, but rows that the code under test commits stay in the database.
+	/// </para>
 	/// </summary>
 	/// <exception cref="ObjectDisposedException">The builder is disposed.</exception>
 	/// <exception cref="InvalidOperationException">The provider, the connection or the project is not set.</exception>

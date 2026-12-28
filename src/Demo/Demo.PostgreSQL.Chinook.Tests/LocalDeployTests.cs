@@ -30,7 +30,5 @@ public class LocalDeployTests(ITestOutputHelper _output)
 				DeployMigrations = true
 			}
 		);
-
-		await builder.CreateTester().RunAllTestsAsync();
 	}
 }

@@ -4,8 +4,8 @@ using DbLive.SelfDeployer;
 namespace DbLive.Testing;
 
 /// <summary>
-/// Runs the SQL tests of the project against a deployed database: all of them (a CI step after the deployment),
-/// or one by one from xUnit (<c>[SqlFact]</c>).
+/// Runs the SQL tests of the project in the deployed test database: all of them (the deployment test),
+/// or one by one from a test framework (<c>[SqlFact]</c>).
 /// </summary>
 internal class DbLiveTester(
 		IDbLiveProject _project,

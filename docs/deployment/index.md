@@ -99,7 +99,7 @@ await deployer.DeployAsync(DeployParameters.Default with { CreateDbIfNotExists =
 A deployment does not run the SQL tests, so a production deployer cannot run them by mistake. Run them in CI with `dotnet test`, against a disposable database: `[SqlFact]` runs each test, and the [deployment test](../unit-testing/deployment-tests.md) deploys the project as production does and runs all tests after the release and after the breaking phase. See [Unit Testing](../unit-testing/index.md), and [SQL tests in another test framework](../unit-testing/index.md#sql-tests-in-another-test-framework) for frameworks other than xUnit.
 
 !!! tip "Tests and production"
-    SQL tests roll back everything they change, but by default they run with `Serializable` isolation and take locks on the tables they read. Do not run them against production.
+    Do not run SQL tests against production, or in any other database that stays. A test is rolled back, but [rows that the code commits](../unit-testing/index.md#code-that-rolls-back-the-transaction) stay for good. By default the tests also run with `Serializable` isolation and take locks on the tables they read.
 
 ## Logging
 

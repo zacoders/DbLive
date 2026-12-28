@@ -93,7 +93,7 @@ Before step 1 `DeployAsync` checks, without connecting, that the caller has no t
 15. **AfterDeploy** folder.
 16. Commit the deployment transaction (if any).
 
-The SQL tests are not a step of the deployment: they run in a test project (Sections 8.2, 13), or with `IDbLiveTester.RunAllTestsAsync()` against a deployed database (Section 8.2).
+The SQL tests are not a step of the deployment: they run in a test project (Sections 8.2, 13), in a temporary database (rule 12).
 
 ### 12.1 One deployment at a time
 

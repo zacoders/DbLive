@@ -13,7 +13,7 @@ Namespaces: what a deployer calls is in `DbLive`: the builder and its methods, `
 public sealed class DbLiveBuilder : IDisposable, IAsyncDisposable
 {
     public IDbLive CreateDeployer();
-    public IDbLiveTester CreateTester();    // DbLive.Testing: run all SQL tests, or one by relative path
+    public IDbLiveTester CreateTester();    // DbLive.Testing: run all SQL tests, or one by relative path. Only in a temporary database (Section 8.2)
 }
 ```
 
@@ -84,6 +84,8 @@ Task RunAllTestsAsync();   // all SQL tests, one at a time by default (NumberOfT
 Task<TestRunResult> RunTestAsync(Action<string> writeLine, string relativePath);   // one test: a test case of [SqlFact] or of Section 11.6; also a test of a migration (Section 8.6)
 // TestRunResult (DbLive.Testing): IsSuccess, ErrorMessage, Exception; the output of the test goes to writeLine
 ```
+
+Run the tests only in a temporary database (rule 12, Section 8.2). The tester of `DbLiveBuilder.CreateTester()` runs them in the database of the connection string, whichever it is, and creates and drops none. The `Tester` of a `DbLiveTestDatabase` (Section 11.6) has a new database, which is dropped at the end: prefer it.
 
 `RunAllTestsAsync` checks the connection string and the database first (DbLive tables, the minimum DbLive version, ProjectId, isolation levels; Section 8.2). `RunTestAsync` does not check the database and does not store the result: the test database (`DbLiveTestDatabase`, or the `[SqlFact]` fixture built on it) has just deployed the database. Both fail with `NotSupportedException` inside a `TransactionScope` of the calling code (Section 10).
 
