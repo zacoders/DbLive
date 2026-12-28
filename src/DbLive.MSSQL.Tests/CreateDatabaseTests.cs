@@ -17,17 +17,7 @@ public class CreateDatabaseTests(SqlServerIntegrationFixture fixture, ITestOutpu
 	[Fact]
 	public async Task User_of_the_database_without_access_to_master_deploys()
 	{
-		await ExecuteAsync(Fixture.MasterDbConnectionString, $"""
-			exec sys.sp_configure 'contained database authentication', 1;
-			reconfigure;
-			create database [{DbName}] containment = partial;
-			""");
-		await ExecuteAsync(DbCnnString, $"""
-			create user [contained-user] with password = '{Password}';
-			alter role db_owner add member [contained-user];
-			""");
-
-		string userCnnString = UserCnnString("contained-user");
+		string userCnnString = await CreateDatabaseWithContainedUserAsync();
 
 		SqlException ex = await Assert.ThrowsAsync<SqlException>(
 			() => ExecuteAsync(userCnnString.SetMsSqlDatabaseName("master"), "select 1;")
@@ -74,6 +64,58 @@ public class CreateDatabaseTests(SqlServerIntegrationFixture fixture, ITestOutpu
 
 		// master is the default database of the login.
 		Assert.False(await HasTableAsync(Fixture.MasterDbConnectionString.SetMsSqlDatabaseName("master")));
+	}
+
+	[Fact]
+	public async Task Missing_database_is_created_when_the_first_connection_is_dropped()
+	{
+		using DroppingProxy proxy = new(DbCnnString, connectionsToDrop: 1);
+
+		await AssertDeploysAsync(proxy.Through(DbCnnString));
+
+		Assert.Equal(1, proxy.Dropped);
+	}
+
+	// the dropped connection does not send DbLive to master, where the contained user gets "Login failed for user".
+	[Fact]
+	public async Task User_of_the_database_without_access_to_master_deploys_when_the_first_connection_is_dropped()
+	{
+		string userCnnString = await CreateDatabaseWithContainedUserAsync();
+
+		using DroppingProxy proxy = new(DbCnnString, connectionsToDrop: 1);
+
+		await AssertDeploysAsync(proxy.Through(userCnnString));
+
+		Assert.Equal(1, proxy.Dropped);
+	}
+
+	[Fact]
+	public async Task Error_that_stays_is_thrown_and_not_the_one_of_a_missing_database()
+	{
+		using DroppingProxy proxy = new(DbCnnString, connectionsToDrop: int.MaxValue);
+		using TempProject project = CreateProject();
+
+		await using DbLiveBuilder builder = CreateBuilder(project).SetDbConnection(proxy.Through(DbCnnString));
+		SqlException ex = await Assert.ThrowsAsync<SqlException>(() => builder.CreateDeployer().DeployAsync(_createDb));
+
+		Assert.NotEqual(4060, ex.Number);
+		Assert.False(await DbExistsAsync());
+	}
+
+	/// <summary>Creates the database of the test with a user of its own, <c>db_owner</c>, and returns the connection string of the user.</summary>
+	private async Task<string> CreateDatabaseWithContainedUserAsync()
+	{
+		await ExecuteAsync(Fixture.MasterDbConnectionString, $"""
+			exec sys.sp_configure 'contained database authentication', 1;
+			reconfigure;
+			create database [{DbName}] containment = partial;
+			""");
+		await ExecuteAsync(DbCnnString, $"""
+			create user [contained-user] with password = '{Password}';
+			alter role db_owner add member [contained-user];
+			""");
+
+		return UserCnnString("contained-user");
 	}
 
 	private async Task AssertDeploysAsync(string cnnString)

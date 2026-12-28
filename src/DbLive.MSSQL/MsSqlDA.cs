@@ -1313,25 +1313,40 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	}
 
 	/// <summary>
-	/// Connects to the database of the connection string. The error 4060 when it does not exist or the login has no access to it.
-	/// Null when the connection opens, and after any other error, which does not mean a missing database: the next connection fails with
-	/// it, or succeeds after a retry of a transient error (a database on Azure SQL coming online) by the settings of the connection string.
+	/// Connects to the database of the connection string. The error 4060 when it does not exist or the login has no access to it, null
+	/// when the connection opens. Any other error does not tell whether the database exists, so DbLive connects once more, with the
+	/// retries of the connection string (a dropped connection, a database on Azure SQL coming online). An error of that one is thrown.
 	/// </summary>
 	private static async Task<SqlException?> GetCannotOpenDatabaseErrorAsync(SqlConnectionStringBuilder builder)
 	{
-		// without retries: SqlClient retries error 4060 for 10 seconds. Not pooled: the pool would keep a session in the database, and
-		// after a failure it gives the same error for some seconds, also when the database is created in the meantime.
-		SqlConnectionStringBuilder checkBuilder = new(builder.ConnectionString) { ConnectRetryCount = 0, Pooling = false };
+		// not pooled: the pool would keep a session in the database, and after a failure it gives the same error for some seconds, also
+		// when the database is created in the meantime.
+		SqlConnectionStringBuilder checkBuilder = new(builder.ConnectionString) { Pooling = false };
+
+		// without retries: SqlClient retries error 4060 for 10 seconds.
+		SqlConnectionStringBuilder firstBuilder = new(checkBuilder.ConnectionString) { ConnectRetryCount = 0 };
 
 		try
 		{
-			using SqlConnection cnn = new(checkBuilder.ConnectionString);
-			await cnn.OpenAsync().ConfigureAwait(false);
-			return null;
+			return await OpenAsync(firstBuilder).ConfigureAwait(false);
 		}
-		catch (SqlException e)
+		catch (SqlException)
 		{
-			return e.Number == CannotOpenDatabaseError ? e : null;
+			return await OpenAsync(checkBuilder).ConfigureAwait(false);
+		}
+
+		static async Task<SqlException?> OpenAsync(SqlConnectionStringBuilder builder)
+		{
+			try
+			{
+				using SqlConnection cnn = new(builder.ConnectionString);
+				await cnn.OpenAsync().ConfigureAwait(false);
+				return null;
+			}
+			catch (SqlException e) when (e.Number == CannotOpenDatabaseError)
+			{
+				return e;
+			}
 		}
 	}
 

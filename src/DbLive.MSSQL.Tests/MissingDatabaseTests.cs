@@ -29,6 +29,22 @@ public class MissingDatabaseTests(SqlServerIntegrationFixture fixture, ITestOutp
 	}
 
 	[Fact]
+	public async Task Deployment_to_a_database_that_does_not_exist_fails_with_its_name_when_the_first_connection_is_dropped()
+	{
+		using DroppingProxy proxy = new(DbCnnString, connectionsToDrop: 1);
+		using TempProject project = new TempProject()
+			.AddFile("Migrations/001.migration.sql", "create table dbo.t1 ( id int not null );");
+
+		await using DbLiveBuilder builder = CreateBuilder(project).SetDbConnection(proxy.Through(DbCnnString));
+		DatabaseNotFoundException ex = await Assert.ThrowsAsync<DatabaseNotFoundException>(
+			() => builder.CreateDeployer().DeployAsync(DeployParameters.Default)
+		);
+
+		Assert.Equal(DbName, ex.DatabaseName);
+		Assert.Equal(1, proxy.Dropped);
+	}
+
+	[Fact]
 	public async Task Tests_against_a_database_that_does_not_exist_fail_with_its_name()
 	{
 		using TempProject project = new TempProject()
