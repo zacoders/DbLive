@@ -148,10 +148,10 @@ select 'error' as expect, 'CK_Users_Name' as message;
 Check that it is the error you mean. The line has only the part of the text that is the same in every database: the whole text above names the test database, which has another name on the next run. When the error comes from the call itself, such as a misspelled procedure or a missing parameter, there is no line to paste, and the message says to check the call.
 
 - An error before the `expect` result set, in the Arrange part, fails the test.
-- Do not catch the error in the test. The code may do with its transaction what it does in production: a handler with `rollback`, `XACT_ABORT ON` and a failed conversion all work. Only a [`COMMIT` of the test's transaction](#code-that-rolls-back-the-transaction) before the error fails the test.
+- Do not catch the error in the test. The code may do with its transaction what it does in production: a handler with `rollback`, `XACT_ABORT ON` and a failed conversion all work. Only a [`COMMIT` of the test's transaction](#code-that-rolls-back-the-transaction) before the error fails the test, on PostgreSQL also a `ROLLBACK` in the test itself.
 - Only an error of a statement counts. A timeout or a broken connection fails the test.
 - Result sets that the act returns before its error are ignored.
-- When the act raises several errors on SQL Server (`raiserror`, then `throw`), only the first one is compared.
+- When the act raises several errors on SQL Server (`raiserror`, then `throw`), only the first one is compared. A [Msg 266 that only a test gets](#msg-266-in-a-test) does not count.
 - PostgreSQL checks a deferred constraint at the commit, which a test never reaches. End the act with `set constraints all immediate;`.
 - A column of the act that is first in its result set and is named `expect` needs another alias.
 
@@ -475,7 +475,7 @@ begin catch
 end catch
 ```
 
-A test that [expects the error](#expected-errors) with `expect` passes with such a procedure: write tests of errors that way. It matters when the test catches the error, or when the procedure does not rethrow it.
+A test that [expects the error](#expected-errors) with `expect` passes with such a procedure: write tests of errors that way. The rollback matters when the test catches the error, or when the procedure does not rethrow it.
 
 `COMMIT` or `ROLLBACK` in a test or in `setup.test.sql` ends the transaction too, on PostgreSQL as well. DbLive compares the ID of the transaction before and after `setup.test.sql` and the test, and the test fails:
 
@@ -483,15 +483,20 @@ A test that [expects the error](#expected-errors) with `expect` passes with such
 The transaction of the test ended before the test did: the test, its setup.test.sql or the code they call ran ROLLBACK or COMMIT, ...
 ```
 
-DbLive rolls back what ran after the end of the transaction, but what a `COMMIT` committed stays in the database: in the test database of `[SqlFact]` the other tests see it, and a database you test with `RunAllTestsAsync()` keeps it.
+Some of the rows then stay in the database. In the test database of `[SqlFact]` the other tests see them, and a database you test with `RunAllTestsAsync()` keeps them:
 
-A `COMMIT` before an error, in the test or in `setup.test.sql`, fails the test too, also when the test expects the error. On SQL Server it can be in a procedure that commits the transaction of its caller, for example with `if @@trancount > 0 commit`. The error follows the message:
+- What a `COMMIT` committed stays.
+- On SQL Server, what the test or the code it calls writes after the end of the transaction stays too, because it is committed at once, as in your application. A usual case is an error handler that rolls back and then writes a row to a log table: the row stays, also when the test expects the error and passes. In a test that reads the log table, filter the rows of that test.
+
+DbLive rolls back everything else.
+
+A `COMMIT` before an error, in the test or in `setup.test.sql`, fails the test too, also when the test expects the error. On SQL Server it can be in a procedure that commits the transaction of its caller, for example with `if @@trancount > 0 commit`. On PostgreSQL a `ROLLBACK` in the test or in `setup.test.sql` before the error does the same. The error follows the message:
 
 ```text
-The transaction of the test ended before the test did: the test, its setup.test.sql or the code they call ran COMMIT, and then came the error below. ...
+The transaction of the test ended before the test did: the test, its setup.test.sql or the code they call ran COMMIT, on PostgreSQL COMMIT or ROLLBACK, and then came the error below. ...
 ```
 
-To find it on SQL Server, DbLive creates an empty temporary table, `#dblive_transaction`, in the transaction of every test: a rollback removes it, a commit keeps it.
+To find it, DbLive leaves a mark in the transaction of every test. On SQL Server it is an empty temporary table, `#dblive_transaction`: a rollback removes it, a commit keeps it. On PostgreSQL it is the savepoint `dblive_test`. Under a savepoint `pg_export_snapshot()` does not work, so a test cannot call it.
 
 When a test does catch the error, the procedure must not end a transaction it did not open. Inside a transaction of its caller it rolls back to a savepoint of its own:
 
@@ -529,15 +534,27 @@ State such an error with `expect`.
 
 On PostgreSQL a procedure cannot end the transaction of its caller: `ROLLBACK` or `COMMIT` in it fails with `invalid transaction termination`, and so does the test.
 
+#### Msg 266 in a test
+
+SQL Server raises error 266 when a procedure returns with another `@@trancount` than it was called with:
+
+```text
+Transaction count after EXECUTE indicates a mismatching number of BEGIN and COMMIT statements. Previous count = 1, current count = 0.
+```
+
+A procedure that rolls back and does not rethrow its error gets it only in a test. The test calls it inside a transaction, so the count goes from 1 to 0; your application calls it without one. DbLive skips this error: `expect` is compared with the next one, and without a next one the test fails with `The transaction of the test ended before the test did: ...`.
+
+DbLive cannot hide it from your code. A `try` around the call, in the test or in the code under test, catches Msg 266, and the code goes another way than in the application. It also fails the test when it comes before the `expect` result set and another error follows. In both cases let the procedure roll back to a savepoint of its own, as above.
+
 ### Code that leaves a transaction open
 
-On SQL Server a procedure that returns between `begin transaction` and `commit` on some path leaves `@@trancount` higher than it found it. Called by an application, SQL Server fails it with Msg 266. In a test it does not, because DbLive runs the test with `IMPLICIT_TRANSACTIONS` on to find the code that ends the transaction. So DbLive compares `@@trancount` before and after `setup.test.sql` and the test, and the test fails:
+On SQL Server a procedure that returns between `begin transaction` and `commit` on some path leaves `@@trancount` higher than it found it. SQL Server fails it with Msg 266, in your application and in a test. DbLive compares `@@trancount` before and after `setup.test.sql` and the test, and the test fails. Msg 266 follows the message:
 
 ```text
 The test left a transaction open: the test, its setup.test.sql or the code they call ran BEGIN TRANSACTION without COMMIT, ...
 ```
 
-A `begin transaction` without `commit` in the test itself fails it the same way. A balanced `begin transaction ... commit` is fine: the transaction of the test is rolled back as usual. On PostgreSQL `BEGIN` inside the transaction of a test is only a warning.
+A `begin transaction` without `commit` in the test itself fails it the same way, without Msg 266. When one procedure begins a transaction and another one commits it, nothing is left open, but the test fails with Msg 266 as your application does. A balanced `begin transaction ... commit` is fine: the transaction of the test is rolled back as usual. On PostgreSQL `BEGIN` inside the transaction of a test is only a warning.
 
 ## Running tests in Visual Studio and CI (xUnit)
 

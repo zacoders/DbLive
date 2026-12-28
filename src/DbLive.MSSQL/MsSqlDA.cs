@@ -233,10 +233,10 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			}
 			else if (Transaction.Current is not null)
 			{
-				_ = await ExecuteGuardedAsync(
+				await ExecuteGuardedAsync(
 					sqlConnection,
 					() => ExecuteBatchesAsync(sqlConnection, batches, timeout, isTestSetup),
-					findCommitBeforeError: isTestSetup
+					isTestSetup
 				).ConfigureAwait(false);
 			}
 			else
@@ -411,7 +411,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		_ = await sqlConnection.ExecuteAsync("begin transaction;").ConfigureAwait(false);
 		try
 		{
-			_ = await ExecuteGuardedAsync(sqlConnection, () => ExecuteBatchesAsync(sqlConnection, batches, timeout)).ConfigureAwait(false);
+			await ExecuteGuardedAsync(sqlConnection, () => ExecuteBatchesAsync(sqlConnection, batches, timeout)).ConfigureAwait(false);
 			_ = await sqlConnection.ExecuteAsync("commit transaction;").ConfigureAwait(false);
 		}
 		catch
@@ -534,7 +534,11 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			return (null, true);
 		}
 
-		TransactionGuardState state = new(reader.GetInt64(0), reader.GetInt32(1));
+		TransactionGuardState state = new(reader.GetInt64(0), reader.GetInt32(1))
+		{
+			// only GetEndTestGuardSql reads it.
+			MarkerExists = reader.FieldCount > 2 && reader.GetInt32(2) == 1
+		};
 
 		// an error of the statements after the select comes when they are read.
 		while (await reader.NextResultAsync().ConfigureAwait(false)) { }
@@ -556,9 +560,28 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// script, 1.4 ms as a command of its own (measured).
 	private const string CreateCommitMarkerSql = "create table #dblive_transaction ( Id int );";
 
-	private const string CommitMarkerExistsSql = "select iif(object_id('tempdb..#dblive_transaction') is null, 0, 1);";
+	// a SQL test runs without IMPLICIT_TRANSACTIONS: the code under test can roll back the transaction of DbLive, which a test with 'expect'
+	// passes, and with the setting on every statement after that would open a transaction that the application does not have. A COMMIT
+	// without a transaction would not fail then, and the test would hide the bug (1009).
+	private const string StartTestGuardSql = CreateCommitMarkerSql + "select current_transaction_id() as Id, @@trancount as TranCount;";
 
-	private sealed record TransactionGuardState(long Id, int TranCount);
+	// after a test, and after an error of setup.test.sql: everything in one command, also the rollback of a transaction that is not the one
+	// of DbLive or that the test left open. Not of the one of DbLive when the test kept it: the scope rolls it back. After a rollback here
+	// a test with 'execute as user = ...' and no 'revert' would leave its session in the pool, and SQL Server kills the session when the
+	// next test gets it ("Cannot continue the execution because the session is in the kill state", verified on 2017 and 2025, 1009).
+	// The numbers are in the text: with parameters SqlClient runs the SQL through sp_executesql (EndTransactionGuardAsync).
+	// The setting is off for the session of the pool: setup.test.sql runs with it on, and a test can turn it on.
+	private static string GetEndTestGuardSql(TransactionGuardState start) => string.Create(CultureInfo.InvariantCulture, $"""
+		select current_transaction_id() as Id, @@trancount as TranCount, iif(object_id('tempdb..#dblive_transaction') is null, 0, 1) as MarkerExists;
+		if @@trancount > 0 and (current_transaction_id() <> {start.Id} or @@trancount > {start.TranCount}) rollback transaction;
+		set implicit_transactions off;
+		""");
+
+	private sealed record TransactionGuardState(long Id, int TranCount)
+	{
+		/// <summary>Whether the table of <see cref="CreateCommitMarkerSql"/> is there. Read only after a test.</summary>
+		public bool MarkerExists { get; init; }
+	}
 
 	private enum TransactionGuardResult
 	{
@@ -567,33 +590,38 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		LeftOpen
 	}
 
+	/// <param name="Result">What the script did with the transaction of DbLive.</param>
+	/// <param name="Committed">The script ended the transaction with a commit. Known only after a test (<see cref="GetEndTestGuardSql"/>).</param>
+	/// <param name="ShowPlanLeftOn">The script left SHOWPLAN on.</param>
+	private sealed record TransactionGuardEnd(TransactionGuardResult Result, bool Committed, bool ShowPlanLeftOn);
+
 	/// <summary>
 	/// Runs a script in the transaction of DbLive, the ambient one or the own transaction of a code file, and fails when the script ended
 	/// it: <c>COMMIT</c> or <c>ROLLBACK</c> in the script. SQL Server does not tell: the statements after the end run in autocommit mode, and
 	/// a script that begins a transaction of its own after it leaves <c>@@trancount</c> as it was, so the ID of the transaction is compared.
 	/// With <c>IMPLICIT_TRANSACTIONS ON</c> the statements after the end open a new transaction instead, which is rolled back: what the
 	/// script committed with its <c>COMMIT</c> stays, nothing else. While the transaction of DbLive is open, the setting changes nothing.
-	/// Only for a script in a transaction: without one, every statement would open a transaction that nothing commits.
+	/// Only for a script in a transaction: without one, every statement would open a transaction that nothing commits. And only for a script
+	/// that always fails when it ended the transaction, so not for a SQL test (<see cref="ExecuteTestGuardedAsync"/>).
 	/// It also fails when the script left a transaction of its own open (<c>BEGIN TRANSACTION</c> without <c>COMMIT</c>), by
 	/// <c>@@trancount</c>: SQL Server raises no Msg 266 for a procedure that does it while <c>IMPLICIT_TRANSACTIONS</c> is on.
 	/// </summary>
 	/// <param name="sqlConnection">The connection in the transaction.</param>
 	/// <param name="script">Runs the script on the connection.</param>
-	/// <param name="findCommitBeforeError">For a SQL test, which can expect an error, and its setup file: fail it also when it committed
-	/// the transaction and then raised an error. Without it the error of the script is thrown whatever happened to the transaction.</param>
+	/// <param name="isTestSetup">For <c>setup.test.sql</c>: fail it also when it committed the transaction and then raised an error.
+	/// Without it the error of the script is thrown whatever happened to the transaction.</param>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the transaction.</exception>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open.</exception>
 	/// <exception cref="DbLiveShowPlanLeftOnException">The script left SHOWPLAN on. The caller rolls back the transaction.</exception>
-	private static async Task<T> ExecuteGuardedAsync<T>(SqlConnection sqlConnection, Func<Task<T>> script, bool findCommitBeforeError = false)
+	private static async Task ExecuteGuardedAsync(SqlConnection sqlConnection, Func<Task> script, bool isTestSetup = false)
 	{
 		TransactionGuardState start = await sqlConnection.QuerySingleAsync<TransactionGuardState>(
-			findCommitBeforeError ? CreateCommitMarkerSql + StartTransactionGuardSql : StartTransactionGuardSql
+			isTestSetup ? CreateCommitMarkerSql + StartTransactionGuardSql : StartTransactionGuardSql
 		).ConfigureAwait(false);
 
-		T result;
 		try
 		{
-			result = await script().ConfigureAwait(false);
+			await script().ConfigureAwait(false);
 		}
 		catch (Exception e)
 		{
@@ -602,18 +630,16 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			// file look further: a commit before the error leaves rows to the other tests, and a test that expects the error would pass.
 			// A transaction that the script left open is rolled back with the transaction of DbLive: a code file is not retried in it then.
 			// The error says so, or the caller finds no transaction and reads it as one that the error ended.
-			TransactionGuardResult? guardResult = await TryEndTransactionGuardAsync(sqlConnection, start).ConfigureAwait(false);
+			TransactionGuardEnd? end = await TryEndTransactionGuardAsync(sqlConnection, start, isTest: isTestSetup).ConfigureAwait(false);
 
 			if (e is DbLiveSqlException sqlException)
 			{
-				if (guardResult == TransactionGuardResult.LeftOpen)
+				if (end?.Result == TransactionGuardResult.LeftOpen)
 				{
 					sqlException.RolledBackWithTransactionLeftOpen = true;
 				}
 
-				if (findCommitBeforeError
-					&& guardResult == TransactionGuardResult.Ended
-					&& await TryFindCommitMarkerAsync(sqlConnection).ConfigureAwait(false))
+				if (end is { Committed: true })
 				{
 					throw new DbLiveTransactionEndedException(TransactionEndedExample, sqlException);
 				}
@@ -622,81 +648,103 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			throw;
 		}
 
-		(TransactionGuardResult endResult, bool showPlanLeftOn) = await EndTransactionGuardAsync(sqlConnection, start).ConfigureAwait(false);
-
-		// the end of the transaction first: what a COMMIT of the script committed stays. SHOWPLAN before a transaction left open: SQL
-		// Server did not run a COMMIT after it, so it is the cause of both.
-		return endResult switch
-		{
-			TransactionGuardResult.Ended => throw new DbLiveTransactionEndedException(TransactionEndedExample),
-			_ when showPlanLeftOn => throw new DbLiveShowPlanLeftOnException(LeftOpenInTransaction),
-			TransactionGuardResult.LeftOpen => throw new DbLiveTransactionLeftOpenException(LeftOpenCause, LeftOpenInTransaction),
-			_ => result
-		};
+		ThrowUnlessKept(await EndTransactionGuardAsync(sqlConnection, start, isTest: false).ConfigureAwait(false));
 	}
 
-	// another ID: the script ended the transaction of DbLive, and IMPLICIT_TRANSACTIONS made its statements after the end open a new one
-	// instead of committing at once. The same ID and more open transactions: the script began one and did not commit it, and the commit
-	// of DbLive would only lower the count. Either is rolled back, the whole transaction: SQL Server cannot roll back a nested one alone.
-	// So nothing of it stays, and the caller finds no transaction on the connection.
+	/// <summary>
+	/// Runs a SQL test in the transaction of DbLive, and fails it as <see cref="ExecuteGuardedAsync"/> does, with two differences:
+	/// <list type="bullet">
+	/// <item>The test runs as the application runs the code, without <c>IMPLICIT_TRANSACTIONS</c> (<see cref="StartTestGuardSql"/>). What it
+	/// writes after the end of the transaction is committed at once and stays in the database.</item>
+	/// <item>A test can expect an error, so after one it is still checked for a commit of the transaction, and for Msg 266 of a transaction
+	/// left open. A rollback before the error is not a failure: the usual handler does it, and so do <c>XACT_ABORT ON</c> and a failed
+	/// conversion.</item>
+	/// </list>
+	/// </summary>
+	/// <param name="sqlConnection">The connection in the transaction.</param>
+	/// <param name="script">Runs the test on the connection. Gets <c>@@trancount</c> before the test.</param>
+	/// <exception cref="DbLiveTransactionEndedException">The test ended the transaction, or committed it and then raised an error.</exception>
+	/// <exception cref="DbLiveTransactionLeftOpenException">The test left a transaction open.</exception>
+	/// <exception cref="DbLiveShowPlanLeftOnException">The test left SHOWPLAN on.</exception>
+	private static async Task ExecuteTestGuardedAsync(SqlConnection sqlConnection, Func<int, Task> script)
+	{
+		TransactionGuardState start = await sqlConnection.QuerySingleAsync<TransactionGuardState>(StartTestGuardSql).ConfigureAwait(false);
+
+		try
+		{
+			await script(start.TranCount).ConfigureAwait(false);
+		}
+		catch (Exception e)
+		{
+			TransactionGuardEnd? end = await TryEndTransactionGuardAsync(sqlConnection, start, isTest: true).ConfigureAwait(false);
+
+			if (e is DbLiveSqlException sqlException)
+			{
+				if (end is { Committed: true })
+				{
+					throw new DbLiveTransactionEndedException(TransactionEndedExample, sqlException);
+				}
+
+				// a procedure that returned with its transaction open. After another error an open transaction is no failure of its own: the
+				// error skipped the COMMIT.
+				if (end?.Result == TransactionGuardResult.LeftOpen && sqlException.TestError?.Code == TransactionCountErrorCode)
+				{
+					throw new DbLiveTransactionLeftOpenException(LeftOpenCause, LeftOpenInTransaction, sqlException);
+				}
+			}
+
+			throw;
+		}
+
+		ThrowUnlessKept(await EndTransactionGuardAsync(sqlConnection, start, isTest: true).ConfigureAwait(false));
+	}
+
+	// the end of the transaction first: what a COMMIT of the script committed stays. SHOWPLAN before a transaction left open: SQL
+	// Server did not run a COMMIT after it, so it is the cause of both.
+	private static void ThrowUnlessKept(TransactionGuardEnd end)
+	{
+		if (end.Result == TransactionGuardResult.Ended) throw new DbLiveTransactionEndedException(TransactionEndedExample);
+		if (end.ShowPlanLeftOn) throw new DbLiveShowPlanLeftOnException(LeftOpenInTransaction);
+		if (end.Result == TransactionGuardResult.LeftOpen) throw new DbLiveTransactionLeftOpenException(LeftOpenCause, LeftOpenInTransaction);
+	}
+
+	// another ID: the script ended the transaction of DbLive, and what is open now is a transaction that it began after that, with
+	// IMPLICIT_TRANSACTIONS also without BEGIN TRANSACTION. The same ID and more open transactions: the script began one and did not commit
+	// it, and the commit of DbLive would only lower the count. Either is rolled back, the whole transaction: SQL Server cannot roll back a
+	// nested one alone. So nothing of it stays, and the caller finds no transaction on the connection.
 	// The states are compared here and not in SQL: with parameters SqlClient runs the SQL through sp_executesql, where a rollback raises
 	// Msg 266 and the SET ends with the call.
-	private static async Task<(TransactionGuardResult Result, bool ShowPlanLeftOn)> EndTransactionGuardAsync(
-		SqlConnection sqlConnection,
-		TransactionGuardState start
-	)
+	// isTest: after a test, and after an error of setup.test.sql, nothing runs in the transaction any more (GetEndTestGuardSql).
+	private static async Task<TransactionGuardEnd> EndTransactionGuardAsync(SqlConnection sqlConnection, TransactionGuardState start, bool isTest)
 	{
-		(TransactionGuardState end, bool showPlanLeftOn) = await ReadStateAfterScriptAsync(sqlConnection, EndTransactionGuardSql).ConfigureAwait(false);
+		(TransactionGuardState end, bool showPlanLeftOn) = await ReadStateAfterScriptAsync(
+			sqlConnection,
+			isTest ? GetEndTestGuardSql(start) : EndTransactionGuardSql
+		).ConfigureAwait(false);
 
 		TransactionGuardResult result =
 			end.Id != start.Id ? TransactionGuardResult.Ended
 			: end.TranCount > start.TranCount ? TransactionGuardResult.LeftOpen
 			: TransactionGuardResult.Kept;
 
-		if (result != TransactionGuardResult.Kept)
+		if (result != TransactionGuardResult.Kept && !isTest)
 		{
 			_ = await sqlConnection.ExecuteAsync("if @@trancount > 0 rollback transaction;").ConfigureAwait(false);
 		}
 
-		return (result, showPlanLeftOn);
+		return new TransactionGuardEnd(result, Committed: result == TransactionGuardResult.Ended && end.MarkerExists, showPlanLeftOn);
 	}
 
-	private static Task<bool> ExecuteGuardedAsync(SqlConnection sqlConnection, Func<Task> script, bool findCommitBeforeError = false) =>
-		ExecuteGuardedAsync(
-			sqlConnection,
-			async () =>
-			{
-				await script().ConfigureAwait(false);
-				return true;
-			},
-			findCommitBeforeError
-		);
-
 	// the connection may be broken by the error of the script, which is the error to throw: null then.
-	private static async Task<TransactionGuardResult?> TryEndTransactionGuardAsync(SqlConnection sqlConnection, TransactionGuardState start)
+	private static async Task<TransactionGuardEnd?> TryEndTransactionGuardAsync(SqlConnection sqlConnection, TransactionGuardState start, bool isTest)
 	{
 		try
 		{
-			(TransactionGuardResult result, _) = await EndTransactionGuardAsync(sqlConnection, start).ConfigureAwait(false);
-			return result;
+			return await EndTransactionGuardAsync(sqlConnection, start, isTest).ConfigureAwait(false);
 		}
 		catch (Exception)
 		{
 			return null;
-		}
-	}
-
-	// after EndTransactionGuardAsync rolled back what was still open: the table is there only when the transaction it was created in was
-	// committed. The connection may be broken by the error of the script, which is the error to throw: false then.
-	private static async Task<bool> TryFindCommitMarkerAsync(SqlConnection sqlConnection)
-	{
-		try
-		{
-			return await sqlConnection.ExecuteScalarAsync<bool>(CommitMarkerExistsSql).ConfigureAwait(false);
-		}
-		catch (Exception)
-		{
-			return false;
 		}
 	}
 
@@ -751,10 +799,9 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			}
 			else
 			{
-				_ = await ExecuteGuardedAsync(
+				await ExecuteTestGuardedAsync(
 					cnn,
-					() => QueryMultipleAsync(cnn, sqlStatement, timeout, results),
-					findCommitBeforeError: true
+					tranCount => QueryMultipleAsync(cnn, sqlStatement, timeout, results, tranCount)
 				).ConfigureAwait(false);
 			}
 
@@ -777,17 +824,44 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	private static bool IsCaughtUncommittableError(SqlException e) =>
 		e.Errors.Cast<SqlError>().Any(err => err.Number == UncommittableTransactionError);
 
+	// "Transaction count after EXECUTE indicates a mismatching number of BEGIN and COMMIT statements. Previous count = 1, current count = 0."
+	// SQL Server raises it when a procedure returns with another @@trancount than it was called with, and the caller goes on.
+	private const int TransactionCountError = 266;
+	private const string TransactionCountErrorCode = "266";
+
+	/// <summary>
+	/// Whether an error is a Msg 266 that only a test gets: a procedure rolled back the transaction of DbLive and did not rethrow its error,
+	/// so the count went from <paramref name="tranCount"/>, the one of DbLive alone, to 0. The application calls the procedure without a
+	/// transaction, where the count is 0 before and after. Every other Msg 266 the application gets too: a procedure that leaves a
+	/// transaction open (1, then 2), one that ends a transaction of its caller in the code under test (2, then 1 or 0). No property of the
+	/// error has the counts, only its text: the first number is the count before in all languages of the server (verified, 1009).
+	/// </summary>
+	/// <param name="number">The number of the error.</param>
+	/// <param name="message">The text of the error.</param>
+	/// <param name="tranCount"><c>@@trancount</c> before the test, null for a script without a transaction of DbLive.</param>
+	internal static bool IsTransactionCountErrorOfTest(int number, string message, int? tranCount)
+	{
+		if (number != TransactionCountError || tranCount is null) return false;
+
+		int[] counts = [.. NumberRegex().Matches(message).Select(m => int.Parse(m.Value, CultureInfo.InvariantCulture))];
+		return counts is [int before, int after] && before == tranCount && after < before;
+	}
+
+	[GeneratedRegex("[0-9]+")]
+	private static partial Regex NumberRegex();
+
 	// SQL Server ends the session after an error of this severity, SqlClient gives a broken connection the same: not an error to expect.
 	private const int ConnectionBrokenSeverity = 20;
 
 	/// <summary>
 	/// The error of a test that it can expect, or null: a timeout, a broken connection, or no error of the code under test but only the one
-	/// of its transaction, because the code caught its own (<see cref="IsCaughtUncommittableError"/>).
+	/// of its transaction, because the code caught its own (<see cref="IsCaughtUncommittableError"/>). The first error of the code: a Msg 266
+	/// that only a test gets does not count (<see cref="IsTransactionCountErrorOfTest"/>).
 	/// </summary>
-	private static SqlTestError? GetTestError(SqlException e, string database, IReadOnlyList<SqlResult> resultsBeforeError)
+	private static SqlTestError? GetTestError(SqlException e, string database, IReadOnlyList<SqlResult> resultsBeforeError, int? tranCount)
 	{
 		// Message of the exception joins all errors.
-		SqlError error = e.Errors[0];
+		SqlError error = e.Errors.Cast<SqlError>().FirstOrDefault(err => !IsTransactionCountErrorOfTest(err.Number, err.Message, tranCount)) ?? e.Errors[0];
 
 		if (IsCommandTimeout(e)
 			|| e.Errors.Cast<SqlError>().Any(err => err.Class >= ConnectionBrokenSeverity)
@@ -865,7 +939,10 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// Every call of the reader takes the token, which limits the script to its time: SqlClient starts the command timeout again in every
 	// call, so for every result set and every row (verified with Microsoft.Data.SqlClient 6.1.8, 1003). The end of the transaction of the
 	// test does not stop the script either. The command timeout stays as a second limit, if the cancel does not end the command.
-	private static async Task QueryMultipleAsync(SqlConnection cnn, string sqlStatement, TimeSpan timeout, List<SqlResult> results)
+	// tranCount: @@trancount before a test, null without a transaction of DbLive. A Msg 266 that only the test gets is skipped, and the
+	// reading goes on to the next error (IsTransactionCountErrorOfTest). Without another one the script ends without an error, and the
+	// guard of the test finds that its transaction ended.
+	private static async Task QueryMultipleAsync(SqlConnection cnn, string sqlStatement, TimeSpan timeout, List<SqlResult> results, int? tranCount = null)
 	{
 		// SqlCommand fails on an empty text, as in ExecuteBatchesAsync: a test of white space returns no result sets, as on PostgreSQL,
 		// and fails because it has no assert.
@@ -886,7 +963,8 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		try
 		{
 			// no CommandBehavior.KeyInfo: it turns on browse mode, and SQL Server adds the key columns of the base table as hidden columns.
-			using SqlDataReader reader = await cmd.ExecuteReaderAsync(cancellation.Token).ConfigureAwait(false);
+			using SqlDataReader? reader = await ExecuteReaderAsync().ConfigureAwait(false);
+			if (reader is null) return;
 
 			do
 			{
@@ -896,7 +974,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 					results.Add(sqlResult);
 				}
 			}
-			while (await reader.NextResultAsync(cancellation.Token).ConfigureAwait(false));
+			while (await NextResultAsync(reader).ConfigureAwait(false));
 		}
 		// as in ExecuteUnlessTestAsync: a SqlException or an OperationCanceledException.
 		catch (Exception e) when (cancellation.IsCancellationRequested)
@@ -911,10 +989,43 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		{
 			throw new DbLiveSqlException(e.Message, GetSqlServerError(e), e)
 			{
-				TestError = GetTestError(e, database, results),
+				TestError = GetTestError(e, database, results, tranCount),
 				CaughtUncommittableError = IsCaughtUncommittableError(e)
 			};
 		}
+
+		// an error before the first result set: SqlClient reads the script to its end, gives all errors in one exception and no reader. Null
+		// when each of them is to skip: the transaction of the test ended, so the result sets do not matter.
+		async Task<SqlDataReader?> ExecuteReaderAsync()
+		{
+			try
+			{
+				return await cmd.ExecuteReaderAsync(cancellation.Token).ConfigureAwait(false);
+			}
+			catch (SqlException e) when (HasOnlyErrorsToSkip(e))
+			{
+				return null;
+			}
+		}
+
+		// an error after a result set: the exception has this error alone, and the reader goes on after it (verified with
+		// Microsoft.Data.SqlClient 6.1.8, 1009).
+		async Task<bool> NextResultAsync(SqlDataReader reader)
+		{
+			while (true)
+			{
+				try
+				{
+					return await reader.NextResultAsync(cancellation.Token).ConfigureAwait(false);
+				}
+				catch (SqlException e) when (HasOnlyErrorsToSkip(e))
+				{
+				}
+			}
+		}
+
+		bool HasOnlyErrorsToSkip(SqlException e) =>
+			e.Errors.Cast<SqlError>().All(err => IsTransactionCountErrorOfTest(err.Number, err.Message, tranCount));
 	}
 
 	// resultSetNumber: the number of the result set among those of the script, from 1, for the error of a value.

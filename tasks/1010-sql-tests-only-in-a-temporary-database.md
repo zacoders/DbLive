@@ -16,8 +16,8 @@ What runs where today:
 - `DbLiveBuilder.CreateTester()` gives a tester for the database of the connection string, whichever it is. The docs offer it for "a database that is already deployed, such as a local or a QA database", and do not say that a test can leave rows there for good.
 
 ## Where
-- `docs/unit-testing/index.md:788`, "Testing a database that is already deployed"
-- `docs/llms/running-tests.txt:52`, `:60`, `:152`
+- `docs/unit-testing/index.md:805`, "Testing a database that is already deployed"
+- `docs/llms/running-tests.txt:65`, `:73`, `:165`
 - `src/Demo/DemoMSSQL.Tests/LocalDeployTests.cs:37` and `:41`, `src/Demo/AdventureWorks/AdventureWorks.Tests/LocalDeployTests.cs:35`, `src/Demo/Demo.PostgreSQL.Chinook.Tests/LocalDeployTests.cs:34`: `RunAllTestsAsync` on a local database
 - XML docs: `src/DbLive/DbLiveBuilder.cs:95` (`CreateTester`), `src/DbLive/Testing/IDbLiveTester.cs:5` and `RunAllTestsAsync`
 

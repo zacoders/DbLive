@@ -9,12 +9,18 @@ namespace DbLive.Adapter;
 /// </summary>
 /// <param name="cause">What the script ran, which differs by server: on PostgreSQL a procedure cannot begin a transaction.</param>
 /// <param name="rolledBack">What DbLive rolled back, and what of the script stays.</param>
+/// <param name="scriptError">Only for a SQL test on SQL Server: Msg 266, which the server raises when a procedure returns with its
+/// transaction open. The other scripts do not get it: they run with <c>IMPLICIT_TRANSACTIONS ON</c>.</param>
 [ExcludeFromCodeCoverage]
-internal sealed class DbLiveTransactionLeftOpenException(string cause, string rolledBack)
+internal sealed class DbLiveTransactionLeftOpenException(string cause, string rolledBack, DbLiveSqlException? scriptError = null)
 	: DbLiveSqlException(
 		$"The script left a transaction open: {cause}. "
 		+ "It would be rolled back unnoticed with the connection. "
-		+ $"{rolledBack} Commit every transaction that the script begins."
+		+ $"{rolledBack} Commit every transaction that the script begins.",
+		"",
+		scriptError
 	)
 {
+	/// <summary>Msg 266 of the server, or null when the server raised no error.</summary>
+	public DbLiveSqlException? ScriptError { get; } = scriptError;
 }

@@ -90,7 +90,7 @@ internal interface IDbLiveDA
 	);
 
 	/// <summary>
-	/// Executes <c>setup.test.sql</c> in the transaction of its test, as <see cref="ExecuteNonQueryAsync"/> does. It also finds a COMMIT
+	/// Executes <c>setup.test.sql</c> in the transaction of its test, as <see cref="ExecuteNonQueryAsync"/> does. It also finds the end
 	/// of that transaction before an error of the script, as <see cref="ExecuteQueryMultipleAsync"/> does for the test: the error alone
 	/// would not say that the committed rows stay in the database, where other tests see them. The result sets of the file are ignored,
 	/// also the one of a test.
@@ -100,7 +100,8 @@ internal interface IDbLiveDA
 	/// <param name="timeout">The timeout of the whole file; <see cref="TimeSpan.Zero"/> is no limit.</param>
 	/// <exception cref="DbLiveSqlException"/>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the ambient transaction. With
-	/// <see cref="DbLiveTransactionEndedException.ScriptError"/> when it committed the transaction and then failed.</exception>
+	/// <see cref="DbLiveTransactionEndedException.ScriptError"/> when it committed the transaction and then failed, on PostgreSQL also when
+	/// it rolled it back.</exception>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open (SQL Server).</exception>
 	/// <exception cref="ExecutionTimeoutException">The script ran longer than <paramref name="timeout"/>.</exception>
 	Task ExecuteTestSetupAsync(
@@ -109,6 +110,14 @@ internal interface IDbLiveDA
 		TimeSpan timeout
 	);
 
+	/// <summary>
+	/// Executes a SQL test. In an ambient transaction it fails when that transaction ended, also when it timed out or its connection broke
+	/// while the test ran, so the caller needs no check of its own (<see cref="IsTransactionUsableAsync"/>).
+	/// <para>
+	/// On SQL Server the test runs without <c>IMPLICIT_TRANSACTIONS</c>, unlike the other scripts in a transaction: what it runs after the
+	/// end of the transaction is committed at once and stays, as in the application.
+	/// </para>
+	/// </summary>
 	/// <param name="sqlStatement">The script; every result set it returns is an item of the result.</param>
 	/// <param name="isolationLevel">The isolation level of the session when no ambient transaction runs; in one, the level of that transaction applies.</param>
 	/// <param name="timeout">The timeout of the script; <see cref="TimeSpan.Zero"/> is no limit.</param>
@@ -116,7 +125,10 @@ internal interface IDbLiveDA
 	/// result sets that the script returned before the error.</exception>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the ambient transaction. With
 	/// <see cref="DbLiveTransactionEndedException.ScriptError"/> when it committed the transaction and then failed: what it committed stays.
-	/// An error that ended the transaction itself, or a rollback before it, is a <see cref="DbLiveSqlException"/>.</exception>
+	/// On PostgreSQL also when it rolled the transaction back before the error. On SQL Server an error that ended the transaction itself, or
+	/// a rollback before it, is a <see cref="DbLiveSqlException"/>.</exception>
+	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction open (SQL Server). With
+	/// <see cref="DbLiveTransactionLeftOpenException.ScriptError"/> when a procedure did, and the server raised Msg 266 for it.</exception>
 	/// <exception cref="ExecutionTimeoutException">The script ran longer than <paramref name="timeout"/>.</exception>
 	Task<List<SqlResult>> ExecuteQueryMultipleAsync(
 		string sqlStatement,

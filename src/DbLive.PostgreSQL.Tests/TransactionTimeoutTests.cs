@@ -1,5 +1,6 @@
 using DbLive.Adapter;
 using DbLive.Testing;
+using System.Transactions;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -60,5 +61,23 @@ public class TransactionTimeoutTests(PostgreSqlFixture fixture, ITestOutputHelpe
 		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/Slow/slow.sql");
 
 		Assert.True(result.IsSuccess, result.ErrorMessage);
+	}
+
+	/// <summary>
+	/// The runner does not check the transaction after a test (1009): the data access fails a test whose transaction timed out while it
+	/// ran, although its script raises no error.
+	/// </summary>
+	[Fact]
+	public async Task Test_whose_transaction_timed_out_fails_in_the_data_access()
+	{
+		IDbLiveDA da = CreateBuilder().GetRequiredService<IDbLiveDA>();
+
+		using TransactionScope scope = TransactionScopeManager.Create(TranIsolationLevel.Serializable, TimeSpan.FromSeconds(1));
+
+		DbLiveSqlException ex = await Assert.ThrowsAsync<DbLiveSqlException>(() =>
+			da.ExecuteQueryMultipleAsync("do $$ begin perform pg_sleep(5); end $$; select 'no-error' as assert;", TranIsolationLevel.Serializable, TimeSpan.FromMinutes(1)));
+
+		Assert.Equal(TransactionStatus.Aborted, Transaction.Current!.TransactionInformation.Status);
+		Output.WriteLine(ex.Message);
 	}
 }

@@ -1,6 +1,7 @@
 using DbLive.Adapter;
 using DbLive.Deployers.Testing;
 using DbLive.Testing;
+using Microsoft.Data.SqlClient;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -78,6 +79,8 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 			begin try {Write} end try
 			begin catch select 'failed' as Status; end catch
 			""",
+		// it returns after its error, so SQL Server adds Msg 266 in a test.
+		["RaiserrorAfterRollback"] = Handler("RaiserrorAfterRollback", "raiserror('boom', 16, 1);"),
 		["Quote"] = "create or alter proc dbo.Quote as throw 50003, 'The user ''x'' isn''t found.', 1;",
 		["Cyrillic"] = "create or alter proc dbo.Cyrillic as throw 50004, N'Имя обязательно.', 1;",
 		["Lines"] = "create or alter proc dbo.Lines as declare @m nvarchar(100) = concat('first line', char(13), char(10), 'second line'); throw 50005, @m, 1;",
@@ -86,17 +89,17 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 		["AddOne"] = "create or alter function dbo.AddOne ( @i int ) returns int as begin return @i + 1; end",
 		// a transaction of its own, committed before the error: the one of the test stays open.
 		["Balanced"] = "create or alter proc dbo.Balanced as begin transaction; insert into dbo.Customers ( Id ) values ( 2 ); commit; throw 50001, 'boom', 1;",
-		["RollbackThenCommit"] = """
-			create or alter proc dbo.RollbackThenCommit as
-			begin try throw 50001, 'boom', 1; end try
-			begin catch
-				if @@trancount > 0 rollback;
-				begin transaction;
-				insert into dbo.Customers ( Id ) values ( 2 );
-				commit;
-				throw;
-			end catch
-			""",
+		["RollbackThenCommit"] = Handler("RollbackThenCommit", "begin transaction; insert into dbo.Customers ( Id ) values ( 2 ); commit; throw;"),
+		// it rolls back the transaction of its caller and says nothing.
+		["Swallow"] = Handler("Swallow", ""),
+		["SwallowThenThrow"] = "create or alter proc dbo.SwallowThenThrow as exec dbo.Swallow; throw 50001, 'boom', 1;",
+		["RowsAndSwallowThenThrow"] = "create or alter proc dbo.RowsAndSwallowThenThrow as select 1 as a; exec dbo.Swallow; select 2 as b; throw 50001, 'boom', 1;",
+		["CatchSwallow"] = "create or alter proc dbo.CatchSwallow as begin try exec dbo.Swallow; throw 50001, 'boom', 1; end try begin catch throw; end catch",
+		["BeginThenSwallow"] = "create or alter proc dbo.BeginThenSwallow as begin transaction; exec dbo.Swallow; throw 50001, 'boom', 1;",
+		// one procedure begins a transaction and another one commits it.
+		["BeginOnly"] = "create or alter proc dbo.BeginOnly as begin transaction;",
+		["CommitOnly"] = "create or alter proc dbo.CommitOnly as commit;",
+		["BeginOnlyThenThrow"] = "create or alter proc dbo.BeginOnlyThenThrow as exec dbo.BeginOnly; throw 50001, 'boom', 1;",
 		// these commit the transaction of their caller.
 		["CommitsCaller"] = "create or alter proc dbo.CommitsCaller as insert into dbo.Customers ( Id ) values ( 2 ); if @@trancount > 0 commit; throw 50001, 'boom', 1;",
 		["CommitsTwice"] = "create or alter proc dbo.CommitsTwice as begin transaction; insert into dbo.Customers ( Id ) values ( 2 ); commit; commit; throw 50001, 'boom', 1;",
@@ -104,6 +107,18 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 		["CommitsAndBegins"] = "create or alter proc dbo.CommitsAndBegins as commit; begin transaction; insert into dbo.Customers ( Id ) values ( 2 ); throw 50001, 'boom', 1;",
 		["CommitsWithXactAbort"] = "create or alter proc dbo.CommitsWithXactAbort as set xact_abort on; commit; insert into dbo.Customers ( Id ) values ( 2 ); throw 50001, 'boom', 1;",
 	};
+
+	// the usual handler: it rolls back the transaction, also the one of its caller, then runs the statements.
+	private static string Handler(string name, string statements) => $"""
+		create or alter proc dbo.{name} as
+		begin try throw 50001, 'boom', 1; end try
+		begin catch
+			if @@trancount > 0 rollback;
+			{statements}
+		end catch
+		""";
+
+	private const string ExpectBoom = "select 'error' as expect, 'boom' as message;";
 
 	private const string ExpectId = "select 'error' as expect, 'Id must be positive.' as message;";
 
@@ -155,7 +170,7 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 			["raiserror-handler"] = $"{arrange} {ExpectId} exec dbo.RaiserrorHandler @Id = -1;",
 			["leaves-transaction-open"] = $"{arrange} {ExpectId} exec dbo.LeavesTransactionOpen @Id = -1;",
 			["balanced-commit"] = $"{arrange} select 'error' as expect, 'boom' as message; exec dbo.Balanced;",
-			["rollback-then-commit"] = $"{arrange} select 'error' as expect, 'boom' as message; exec dbo.RollbackThenCommit;",
+			["raiserror-after-rollback"] = $"{arrange} {ExpectBoom} exec dbo.RaiserrorAfterRollback;",
 			["rollback-to-savepoint"] = $"{arrange} {ExpectId} save transaction s; exec dbo.NoHandler @Id = 1; rollback transaction s; exec dbo.NoHandler @Id = -1;",
 			["conversion"] = $"{arrange} select 'error' as expect, 'Conversion failed' as message, 245 as code; insert into dbo.Customers ( Id ) values ( 'abc' );",
 			["code-as-number"] = $"{arrange} select 'error' as expect, 50001 as code; exec dbo.NoHandler @Id = -1;",
@@ -257,8 +272,151 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 	}
 
 	/// <summary>
+	/// After the handler rolled back the transaction, a test runs the code as the application does, without IMPLICIT_TRANSACTIONS (1009):
+	/// the same first error, and the same rows stay. With the setting on, the last four hid a bug or failed for correct code.
+	/// </summary>
+	[Fact]
+	public async Task Code_after_a_rollback_runs_as_in_the_application()
+	{
+		const string insert = "insert into dbo.Customers ( Id ) values ( 2 );";
+
+		Dictionary<string, (string Statements, int FirstError, string[] RowsLeft)> handlers = new()
+		{
+			["Throw"] = ("throw;", 50001, []),
+			// a row of a log: a usual and correct handler.
+			["Log"] = ($"{insert} throw;", 50001, ["2"]),
+			["LogInTransaction"] = ($"begin transaction; {insert} commit; throw;", 50001, ["2"]),
+			["LogAndCommitIfOpen"] = ($"{insert} if @@trancount > 0 commit; throw;", 50001, ["2"]),
+			["LogAndLeaveOpen"] = ($"begin transaction; {insert} throw;", 50001, []),
+			["ThrowIfOpen"] = ($"{insert} if @@trancount > 0 throw 50009, 'open', 1; throw;", 50001, ["2"]),
+			["Commit"] = ($"{insert} commit; throw;", 3902, ["2"]),
+			["Rollback"] = ($"{insert} rollback; throw;", 3903, ["2"]),
+			["Savepoint"] = ($"{insert} save transaction s; throw;", 628, ["2"]),
+		};
+
+		using TempProject project = CreateProject(handlers.ToDictionary(h => h.Key, h => $"insert into dbo.Customers ( Id ) values ( 1 ); {ExpectBoom} exec dbo.After{h.Key};"));
+		foreach ((string name, (string statements, _, _)) in handlers)
+		{
+			_ = project.AddFile($"Code/After{name}.sql", Handler($"After{name}", statements));
+		}
+		DbLiveBuilder builder = CreateBuilder(project);
+		IDbLiveDA da = builder.GetRequiredService<IDbLiveDA>();
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		foreach ((string name, (_, int firstError, string[] rowsLeft)) in handlers)
+		{
+			await using (SqlConnection cnn = new(DbCnnString))
+			{
+				await cnn.OpenAsync();
+				await using SqlCommand cmd = new($"exec dbo.After{name};", cnn);
+				SqlException error = await Assert.ThrowsAsync<SqlException>(() => cmd.ExecuteNonQueryAsync());
+				Assert.Equal((name, firstError), (name, error.Errors[0].Number));
+			}
+			Assert.Equal(rowsLeft, await da.ListAsync("select Id from dbo.Customers"));
+			await da.ExecuteSqlAsync("delete dbo.Customers;");
+
+			TestRunResult result = await tester.RunTestAsync(Output.WriteLine, $"Tests/{name}.sql");
+
+			Assert.Equal((name, firstError == 50001), (name, result.IsSuccess));
+			if (!result.IsSuccess)
+			{
+				Assert.Contains("The test raised another error than the expected one:", result.ErrorMessage);
+				Assert.Contains($"Actual code:      {firstError}", result.ErrorMessage);
+			}
+			Assert.Equal(rowsLeft, await da.ListAsync("select Id from dbo.Customers"));
+			await da.ExecuteSqlAsync("delete dbo.Customers;");
+		}
+	}
+
+	/// <summary>
+	/// A procedure that rolls back the transaction of the test and does not rethrow gets Msg 266 from SQL Server, which the application
+	/// does not get: it calls the procedure without a transaction. The test is compared with the next error (1009).
+	/// </summary>
+	[Fact]
+	public async Task Msg_266_that_only_the_test_gets_is_not_the_error_of_the_code()
+	{
+		const string anotherError = "The test raised another error than the expected one:";
+		string ended = UnitTestItemRunner.TransactionEndedMessage;
+
+		Dictionary<string, (string Sql, string? Error)> tests = new()
+		{
+			["then-the-error"] = ($"{ExpectBoom} exec dbo.SwallowThenThrow;", null),
+			["then-the-error-of-the-test"] = ($"{ExpectBoom} exec dbo.Swallow; throw 50001, 'boom', 1;", null),
+			["twice"] = ($"{ExpectBoom} exec sys.sp_executesql N'exec dbo.Swallow;'; throw 50001, 'boom', 1;", null),
+			["between-rows"] = ($"{ExpectBoom} exec dbo.RowsAndSwallowThenThrow;", null),
+			["in-another-language"] = ($"set language German; {ExpectBoom} exec dbo.SwallowThenThrow;", null),
+			["another-error"] = ($"{ExpectId} exec dbo.SwallowThenThrow;", $"{anotherError}\nExpected message: Id must be positive.\nActual message:   boom"),
+			// no other error: the transaction ended, and that is all.
+			["alone"] = ("exec dbo.Swallow; select 'no-error' as assert;", ended),
+			["alone-after-rows"] = ("select 1 as a; exec dbo.Swallow; select 'no-error' as assert;", ended),
+			["alone-with-expect"] = ($"{ExpectBoom} exec dbo.Swallow;", ended),
+			["alone-with-expect-of-it"] = ("select 'error' as expect, 266 as code; exec dbo.Swallow;", ended),
+			// the try around the call catches Msg 266, so the code does not come to its own error.
+			["caught"] = ($"{ExpectBoom} exec dbo.CatchSwallow;", ended),
+			// before 'expect' it is an error of the arrange part: SqlClient gives no result sets then.
+			["in-arrange"] = ($"exec dbo.Swallow; {ExpectBoom} throw 50001, 'boom', 1;", "Transaction count after EXECUTE"),
+			// the application gets this one too: its count goes from 1 to 0.
+			["of-an-own-transaction"] = ($"{ExpectBoom} exec dbo.BeginThenSwallow;", $"{anotherError}\nExpected message: boom\nActual message:   Transaction count after EXECUTE"),
+		};
+
+		using TempProject project = CreateProject(tests.ToDictionary(t => t.Key, t => t.Value.Sql));
+		Dictionary<string, TestRunResult> results = await RunAsync(CreateBuilder(project), tests.Keys);
+
+		Assert.All(results, r =>
+		{
+			string? error = tests[r.Key].Error;
+			Assert.True(r.Value.IsSuccess == error is null, $"{r.Key}: {r.Value.ErrorMessage}");
+			if (error is not null)
+			{
+				Assert.StartsWith(error, r.Value.ErrorMessage?.ReplaceLineEndings("\n"));
+			}
+		});
+	}
+
+	/// <summary>
+	/// The application gets Msg 266 of a procedure that returns with a transaction open too. The test fails with the message of DbLive
+	/// when the transaction is still open at its end, also when it expects the error.
+	/// </summary>
+	[Fact]
+	public async Task Msg_266_of_a_transaction_left_open_is_an_error_of_the_code()
+	{
+		Dictionary<string, (string Sql, bool LeftOpen)> tests = new()
+		{
+			["left-open"] = ("exec dbo.BeginOnly; select 'no-error' as assert;", true),
+			["left-open-then-the-error"] = ($"{ExpectBoom} exec dbo.BeginOnlyThenThrow;", true),
+			["left-open-with-expect-of-it"] = ("select 'error' as expect, 266 as code; exec dbo.BeginOnly;", true),
+			// passed before 3.0.0: IMPLICIT_TRANSACTIONS ON hides the error.
+			["begin-and-commit"] = ("exec dbo.BeginOnly; exec dbo.CommitOnly; select 'no-error' as assert;", false),
+			["commit-of-the-test"] = ("begin transaction; exec dbo.CommitOnly; select 'no-error' as assert;", false),
+		};
+		const string expected = "expected";
+
+		using TempProject project = CreateProject(tests.ToDictionary(t => t.Key, t => t.Value.Sql))
+			.AddFile($"Tests/{expected}.sql", "select 'error' as expect, 266 as code; exec dbo.BeginOnly; exec dbo.CommitOnly;");
+		Dictionary<string, TestRunResult> results = await RunAsync(CreateBuilder(project), [.. tests.Keys, expected]);
+
+		foreach ((string name, (_, bool leftOpen)) in tests)
+		{
+			TestRunResult result = results[name];
+			Assert.False(result.IsSuccess, name);
+			if (leftOpen)
+			{
+				Assert.StartsWith(UnitTestItemRunner.TransactionLeftOpenMessage + Environment.NewLine + "SQL Server error:", result.ErrorMessage);
+				Assert.Contains("Msg 266,", result.ErrorMessage);
+			}
+			else
+			{
+				Assert.StartsWith("Transaction count after EXECUTE", result.ErrorMessage);
+			}
+			_ = Assert.IsType<DbLiveSqlException>(result.Exception);
+		}
+		Assert.True(results[expected].IsSuccess, results[expected].ErrorMessage);
+	}
+
+	/// <summary>
 	/// A COMMIT of the transaction of the test before the error (0099-03-01): the committed rows stay for the other tests, so the test
-	/// fails whether it expects the error or not. What ran after the COMMIT is rolled back.
+	/// fails whether it expects the error or not. What ran after the COMMIT stays too, except in a transaction left open.
 	/// </summary>
 	[Theory]
 	[InlineData("Serializable")]
@@ -270,19 +428,19 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 
 		Dictionary<string, (string Sql, string[] RowsLeft, string Error)> tests = new()
 		{
-			["commit"] = ($"{arrange} {expect} commit; insert into dbo.Customers ( Id ) values ( 2 ); throw 50001, 'boom', 1;", ["1"], "Msg 50001,"),
+			["commit"] = ($"{arrange} {expect} commit; insert into dbo.Customers ( Id ) values ( 2 ); throw 50001, 'boom', 1;", ["1", "2"], "Msg 50001,"),
 			["commit-in-arrange"] = ($"{arrange} commit; {expect} throw 50001, 'boom', 1;", ["1"], "Msg 50001,"),
 			["procedure"] = ($"{arrange} {expect} exec dbo.CommitsCaller;", ["1", "2"], "Procedure: dbo.CommitsCaller"),
 			["one-commit-too-many"] = ($"{arrange} {expect} exec dbo.CommitsTwice;", ["1", "2"], "Procedure: dbo.CommitsTwice"),
 			["commit-of-all"] = ($"{arrange} {expect} exec dbo.CommitsAll;", ["1"], "Procedure: dbo.CommitsAll"),
 			["commit-then-begin"] = ($"{arrange} {expect} exec dbo.CommitsAndBegins;", ["1"], "Procedure: dbo.CommitsAndBegins"),
-			["commit-then-xact-abort"] = ($"{arrange} {expect} exec dbo.CommitsWithXactAbort;", ["1"], "Procedure: dbo.CommitsWithXactAbort"),
+			["commit-then-xact-abort"] = ($"{arrange} {expect} exec dbo.CommitsWithXactAbort;", ["1", "2"], "Procedure: dbo.CommitsWithXactAbort"),
 			["commit-then-conversion"] = (
 				$"{arrange} select 'error' as expect, 'Conversion failed' as message; commit; insert into dbo.Customers ( Id ) values ( 'abc' );",
 				["1"],
 				"Msg 245,"
 			),
-			["commit-then-rollback"] = ($"{arrange} {expect} commit; exec dbo.RollbackThenCommit;", ["1"], "Procedure: dbo.RollbackThenCommit"),
+			["commit-then-rollback"] = ($"{arrange} {expect} commit; exec dbo.RollbackThenCommit;", ["1", "2"], "Procedure: dbo.RollbackThenCommit"),
 			["user-without-rights"] = (
 				$"{arrange} create user NoRights without login; {expect} execute as user = 'NoRights'; commit; throw 50001, 'boom', 1;",
 				["1"],

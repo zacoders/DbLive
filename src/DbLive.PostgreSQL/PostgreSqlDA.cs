@@ -272,7 +272,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 					cnn,
 					sqlStatement,
 					script => ExecuteCommandAsync(cnn, script, timeout, isTestSetup),
-					findCommitBeforeError: isTestSetup
+					isTest: isTestSetup
 				).ConfigureAwait(false);
 			}
 			else
@@ -422,18 +422,20 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// <param name="cnn">The connection in the transaction.</param>
 	/// <param name="sqlStatement">The script.</param>
 	/// <param name="execute">Runs the script, with the check at its end, on the connection.</param>
-	/// <param name="findCommitBeforeError">For a SQL test, which can expect an error, and its setup file: fail it also when it committed
-	/// the transaction and then raised an error, after which the check at the end does not run. Without it the error of the script is thrown whatever happened
-	/// to the transaction.</param>
+	/// <param name="isTest">For a SQL test, which can expect an error, and its setup file: fail it also when it ended the transaction
+	/// and then raised an error, after which the check at the end does not run (<see cref="TryFindTransactionEndAsync"/>). Without it the
+	/// error of the script is thrown whatever happened to the transaction.</param>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the transaction.</exception>
 	private static async Task<T> ExecuteGuardedAsync<T>(
 		NpgsqlConnection cnn,
 		string sqlStatement,
 		Func<string, Task<T>> execute,
-		bool findCommitBeforeError = false
+		bool isTest = false
 	)
 	{
-		string transactionId = (await cnn.ExecuteScalarAsync<string>("select pg_current_xact_id()::text").ConfigureAwait(false))!;
+		string transactionId = (await cnn.ExecuteScalarAsync<string>(
+			isTest ? $"select pg_current_xact_id()::text; savepoint {TestSavepoint};" : "select pg_current_xact_id()::text"
+		).ConfigureAwait(false))!;
 
 		try
 		{
@@ -445,9 +447,9 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			await TryRollbackAsync(cnn).ConfigureAwait(false);
 			throw new DbLiveTransactionEndedException(TransactionEndedExample);
 		}
-		catch (DbLiveSqlException e) when (findCommitBeforeError)
+		catch (DbLiveSqlException e) when (isTest)
 		{
-			if (await TryFindCommitAsync(cnn, transactionId).ConfigureAwait(false))
+			if (await TryFindTransactionEndAsync(cnn).ConfigureAwait(false))
 			{
 				throw new DbLiveTransactionEndedException(TransactionEndedExample, e);
 			}
@@ -456,15 +458,32 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		}
 	}
 
-	// the rollback first: after an error the transaction, or the one that the script began after its COMMIT, takes no other command.
-	// A transaction that the script did not commit is 'aborted' then. The connection may be broken by the error of the script, which is
-	// the error to throw: false then.
-	private static async Task<bool> TryFindCommitAsync(NpgsqlConnection cnn, string transactionId)
+	// not a name a user script would take, as CodeItemSavepoint: a script that releases it would read as one that ended the transaction.
+	// setup.test.sql and its test set one each, and the rollback goes to the last one.
+	private const string TestSavepoint = "dblive_test";
+
+	/// <summary>
+	/// Whether a test ended the transaction of DbLive before its error, with <c>COMMIT</c> or <c>ROLLBACK</c>. The savepoint set before
+	/// the test is gone then, also when the test began another transaction after that. An error alone only aborts the transaction, and a
+	/// procedure cannot end the one of its caller (2D000), so nothing else removes it (verified on PostgreSQL 13 and 19, 1009).
+	/// The connection may be broken by the error of the test, which is the error to throw: false then.
+	/// </summary>
+	private static async Task<bool> TryFindTransactionEndAsync(NpgsqlConnection cnn)
 	{
-		await TryRollbackAsync(cnn).ConfigureAwait(false);
 		try
 		{
-			return await cnn.ExecuteScalarAsync<bool>($"select pg_xact_status('{transactionId}'::xid8) = 'committed'").ConfigureAwait(false);
+			// not ExecuteAsync of Dapper: it opens a broken connection again, and the new session has no transaction (25P01).
+			using NpgsqlCommand cmd = new($"rollback to savepoint {TestSavepoint};", cnn);
+			_ = await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+			return false;
+		}
+		// no transaction, or another one, which is left aborted.
+		catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.NoActiveSqlTransaction or PostgresErrorCodes.InvalidSavepointSpecification)
+		{
+			await TryRollbackAsync(cnn).ConfigureAwait(false);
+
+			// Npgsql rolls the transaction back when its timeout runs out: not the test ended it.
+			return !IsTransactionAborted();
 		}
 		catch (Exception)
 		{
@@ -528,7 +547,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 					cnn,
 					sqlStatement,
 					script => QueryMultipleAsync(cnn, script, timeout, results),
-					findCommitBeforeError: true
+					isTest: true
 				).ConfigureAwait(false);
 		}
 		catch (Exception e) when (e is not DbLiveSqlException)

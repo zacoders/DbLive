@@ -116,6 +116,7 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 			["do-block"] = $"{arrange} {ExpectId} do $$ declare id int := -1; begin call add_order(id); end $$;",
 			["rollback-to-savepoint"] = $"{arrange} {ExpectId} savepoint s; call add_order(1); rollback to savepoint s; call add_order(-1);",
 			// a procedure cannot commit the transaction of its caller.
+			["rollback-in-procedure"] = $"{arrange} select 'error' as expect, '2D000' as code; do $$ begin rollback; end $$;",
 			["commit-in-procedure"] = $"{arrange} select 'error' as expect, 'invalid transaction termination' as message, '2D000' as code; call commits();",
 			["rows-before-the-error"] = "select 1 as arranged; select 'error' as expect, 'after the rows' as message; select 2 as a; select * from rows_then_error();",
 			["check"] = "select 'error' as expect, 'ck_users_name' as message; insert into users (id, name) values (1, '');",
@@ -141,31 +142,41 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 
 	/// <summary>
 	/// A COMMIT of the transaction of the test before the error (0099-03-01): the committed rows stay for the other tests, so the test
-	/// fails whether it expects the error or not. What ran after the COMMIT is rolled back.
+	/// fails whether it expects the error or not. A ROLLBACK fails it too (1009), also when nothing stays: only the test itself or its setup
+	/// file can have run it. What ran after the end without a COMMIT of its own is rolled back.
 	/// </summary>
 	[Fact]
-	public async Task Test_that_committed_its_transaction_before_the_error_fails()
+	public async Task Test_that_ended_its_transaction_before_the_error_fails()
 	{
 		const string arrange = "insert into customers values (1);";
+		const string insert = "insert into customers values (2);";
 
-		Dictionary<string, string> tests = new()
+		Dictionary<string, (string Sql, string[] RowsLeft)> tests = new()
 		{
-			["commit"] = $"{arrange} {ExpectId} commit; insert into customers values (2); call add_order(-1);",
-			["commit-in-arrange"] = $"{arrange} commit; {ExpectId} call add_order(-1);",
-			["begin-commit"] = $"begin; {arrange} commit; {ExpectId} call add_order(-1);",
-			["commit-then-begin"] = $"{arrange} {ExpectId} commit; begin; insert into customers values (2); call add_order(-1);",
-			["commit-and-chain"] = $"{arrange} {ExpectId} commit and chain; insert into customers values (2); call add_order(-1);",
-			["without-expect"] = $"{arrange} commit; call add_order(-1); select 'no-error' as assert;",
-			["another-error-than-expected"] = $"{arrange} select 'error' as expect, 'boom' as message; commit; call add_order(-1);",
+			["commit"] = ($"{arrange} {ExpectId} commit; {insert} call add_order(-1);", ["1"]),
+			["commit-in-arrange"] = ($"{arrange} commit; {ExpectId} call add_order(-1);", ["1"]),
+			["begin-commit"] = ($"begin; {arrange} commit; {ExpectId} call add_order(-1);", ["1"]),
+			["commit-then-begin"] = ($"{arrange} {ExpectId} commit; begin; {insert} call add_order(-1);", ["1"]),
+			["commit-and-chain"] = ($"{arrange} {ExpectId} commit and chain; {insert} call add_order(-1);", ["1"]),
+			["without-expect"] = ($"{arrange} commit; call add_order(-1); select 'no-error' as assert;", ["1"]),
+			["another-error-than-expected"] = ($"{arrange} select 'error' as expect, 'boom' as message; commit; call add_order(-1);", ["1"]),
+			["rollback"] = ($"{arrange} {ExpectId} rollback; call add_order(-1);", []),
+			["rollback-then-insert"] = ($"{arrange} {ExpectId} rollback; {insert} call add_order(-1);", []),
+			["rollback-insert-commit"] = ($"{arrange} {ExpectId} rollback; {insert} commit; call add_order(-1);", ["2"]),
+			["rollback-begin-insert"] = ($"{arrange} {ExpectId} rollback; begin; {insert} call add_order(-1);", []),
+			["rollback-begin-commit"] = ($"{arrange} {ExpectId} rollback; begin; {insert} commit; call add_order(-1);", ["2"]),
+			["rollback-begin-commit-begin"] = ($"{arrange} {ExpectId} rollback; begin; {insert} commit; begin; call add_order(-1);", ["2"]),
+			["rollback-and-chain"] = ($"{arrange} {ExpectId} rollback and chain; {insert} commit; call add_order(-1);", ["2"]),
+			["rollback-without-expect"] = ($"{arrange} rollback; call add_order(-1); select 'no-error' as assert;", []),
 		};
 
-		using TempProject project = CreateProject(tests);
+		using TempProject project = CreateProject(tests.ToDictionary(t => t.Key, t => t.Value.Sql));
 		DbLiveBuilder builder = CreateBuilder(project);
 		IDbLiveDA da = builder.GetRequiredService<IDbLiveDA>();
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
 		IDbLiveTester tester = builder.CreateTester();
 
-		foreach (string name in tests.Keys)
+		foreach ((string name, (_, string[] rowsLeft)) in tests)
 		{
 			TestRunResult result = await tester.RunTestAsync(Output.WriteLine, $"Tests/{name}.sql");
 
@@ -173,17 +184,19 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 			Assert.StartsWith(UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "PostgreSQL error:", result.ErrorMessage);
 			Assert.Contains("Message: P0001: id must be positive", result.ErrorMessage);
 			_ = Assert.IsType<DbLiveSqlException>(result.Exception);
-			Assert.Equal(["1"], await da.ListAsync("select id::text from customers"));
+			Assert.Equal(rowsLeft, await da.ListAsync("select id::text from customers"));
 
 			await da.ExecuteSqlAsync("delete from customers;");
 		}
 	}
 
-	/// <summary>The same for setup.test.sql. An error without a COMMIT stays the error of the setup file.</summary>
+	/// <summary>The same for setup.test.sql. An error in the transaction of the test stays the error of the setup file.</summary>
 	[Theory]
 	[InlineData("insert into customers values (1); commit; insert into customers values (2); call add_order(-1);", new[] { "1" }, true)]
+	[InlineData("insert into customers values (1); rollback; begin; insert into customers values (2); commit; call add_order(-1);", new[] { "2" }, true)]
+	[InlineData("insert into customers values (1); rollback; call add_order(-1);", new string[0], true)]
 	[InlineData("insert into customers values (1); call add_order(-1);", new string[0], false)]
-	public async Task Setup_file_that_committed_the_transaction_before_its_error_says_so(string setup, string[] rowsLeft, bool committed)
+	public async Task Setup_file_that_ended_the_transaction_before_its_error_says_so(string setup, string[] rowsLeft, bool ended)
 	{
 		using TempProject project = CreateProject(new() { ["test"] = "select 'no-error' as assert;" })
 			.AddFile("Tests/setup.test.sql", setup);
@@ -194,7 +207,7 @@ public class SqlTestExpectedErrorTests(PostgreSqlFixture fixture, ITestOutputHel
 
 		const string prefix = "Setup file error (Tests/setup.test.sql): ";
 		Assert.False(result.IsSuccess);
-		if (committed)
+		if (ended)
 		{
 			Assert.StartsWith(prefix + UnitTestItemRunner.TransactionCommittedMessage + Environment.NewLine + "PostgreSQL error:", result.ErrorMessage);
 			Assert.Contains("Message: P0001: id must be positive", result.ErrorMessage);

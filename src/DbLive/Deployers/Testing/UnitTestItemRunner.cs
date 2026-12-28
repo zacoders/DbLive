@@ -10,19 +10,20 @@ internal class UnitTestItemRunner(
 	internal const string TransactionEndedMessage =
 		"The transaction of the test ended before the test did: the test, its setup.test.sql or the code they call ran ROLLBACK or COMMIT, "
 		+ "for example a CATCH block with 'if @@trancount > 0 rollback' on SQL Server, or COMMIT in the test on PostgreSQL. "
-		+ "DbLive rolled back what ran after it; what a COMMIT committed stays in the database. "
+		+ "What a COMMIT committed stays in the database, and on SQL Server also what the test or the code it calls wrote after the end of the transaction. "
 		+ "Code called inside a transaction must not end it: on an error it rolls back to a savepoint of its own (save transaction).";
 
 	internal const string TransactionCommittedMessage =
 		"The transaction of the test ended before the test did: the test, its setup.test.sql or the code they call ran COMMIT, "
-		+ "and then came the error below. "
+		+ "on PostgreSQL COMMIT or ROLLBACK, and then came the error below. "
 		+ "For example a procedure with 'if @@trancount > 0 commit' on SQL Server, or COMMIT in the test. "
-		+ "What was committed stays in the database, where other tests see it; DbLive rolled back what ran after it. "
+		+ "What was committed stays in the database, where other tests see it, "
+		+ "and on SQL Server also what the test or the code it calls wrote after the end of the transaction. "
 		+ "Code called inside a transaction commits only a transaction that it began itself.";
 
 	internal const string TransactionLeftOpenMessage =
 		"The test left a transaction open: the test, its setup.test.sql or the code they call ran BEGIN TRANSACTION without COMMIT, "
-		+ "for example a procedure that returns between them; called by an application, SQL Server fails such a procedure with Msg 266. "
+		+ "for example a procedure that returns between them, which SQL Server fails with Msg 266, also when an application calls it. "
 		+ "DbLive rolled back the transaction of the test. Code that begins a transaction commits it on every path before it returns.";
 
 	internal const string CaughtUncommittableErrorMessage =
@@ -76,16 +77,8 @@ internal class UnitTestItemRunner(
 					projectSettings.UnitTestItemTimeout
 				).ConfigureAwait(false);
 
-				// the data access fails setup.test.sql and the test when they end the transaction or leave one open (the exceptions below).
-				// This check covers a transaction that ended otherwise without failing them. An exception here (a broken connection,
-				// a transaction that timed out) fails the test as well.
-				if (!await _da.IsTransactionUsableAsync().ConfigureAwait(false))
-				{
-					result.Output = TransactionEndedMessage;
-					result.ErrorMessage = TransactionEndedMessage;
-					return result;
-				}
-
+				// no check of the transaction here: the data access fails setup.test.sql and the test when they end it or leave one open (the
+				// exceptions below), and when it timed out or its connection broke.
 				SetResult(result, _unitTestResultChecker.ValidateTestResult(results));
 
 				_transactionScope.Dispose(); //canceling transaction
@@ -96,7 +89,8 @@ internal class UnitTestItemRunner(
 			}
 			// the error of the test file, not of setup.test.sql, which has no TestError. The transaction is not checked after an expected
 			// error: the error may have rolled it back (SQL Server) or aborted it (PostgreSQL), and the scope rolls back the rest. A test
-			// that committed it before the error does not come here: the data access throws DbLiveTransactionEndedException.
+			// that committed it before the error, on PostgreSQL also one that rolled it back, does not come here: the data access throws
+			// DbLiveTransactionEndedException.
 			catch (DbLiveSqlException ex) when (ex.TestError is not null)
 			{
 				ValidationResult? errorResult = _unitTestResultChecker.ValidateTestError(ex, _da.Provider);
@@ -108,8 +102,7 @@ internal class UnitTestItemRunner(
 		}
 		catch (DbLiveTransactionEndedException ex)
 		{
-			// the message of the data access speaks of a script; this one of the test, its setup.test.sql and the code they call,
-			// as the check above.
+			// the message of the data access speaks of a script; this one of the test, its setup.test.sql and the code they call.
 			string errorMessage = ex.ScriptError is null
 				? TransactionEndedMessage
 				: WithSetupFile(ex.ScriptError.WithSqlErrorOrMessage(TransactionCommittedMessage));
@@ -117,10 +110,12 @@ internal class UnitTestItemRunner(
 			result.ErrorMessage = errorMessage;
 			result.Exception = ex.ScriptError;
 		}
-		catch (DbLiveTransactionLeftOpenException)
+		catch (DbLiveTransactionLeftOpenException ex)
 		{
-			result.Output = TransactionLeftOpenMessage;
-			result.ErrorMessage = TransactionLeftOpenMessage;
+			string errorMessage = ex.ScriptError?.WithSqlErrorOrMessage(TransactionLeftOpenMessage) ?? TransactionLeftOpenMessage;
+			result.Output = errorMessage;
+			result.ErrorMessage = errorMessage;
+			result.Exception = ex.ScriptError;
 		}
 		catch (Exception ex)
 		{

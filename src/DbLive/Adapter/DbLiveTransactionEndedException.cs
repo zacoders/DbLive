@@ -5,10 +5,12 @@ namespace DbLive.Adapter;
 /// from it: the transaction belongs to the session, and the script runs in that session. The data access finds it by the ID of the
 /// transaction, read before the script and after it, and rolls back what the script ran after the end; what a <c>COMMIT</c> of the
 /// script committed stays. A caller does not retry such a script: it ends the transaction on every run.
+/// For a SQL test the runner has a message of its own: on SQL Server what the test wrote after the end of the transaction stays too.
 /// </summary>
 /// <param name="example">How a script ends the transaction on the provider, for the message.</param>
-/// <param name="scriptError">Only for a SQL test and its setup file: the error that the script raised after it committed the
-/// transaction. After an error the ID of the transaction alone tells nothing, because an error can end the transaction itself.</param>
+/// <param name="scriptError">Only for a SQL test and its setup file: the error that the script raised after it ended the transaction,
+/// on SQL Server with <c>COMMIT</c>, on PostgreSQL also with <c>ROLLBACK</c>. On SQL Server a rollback before an error is no failure of its
+/// own: an error can end the transaction itself.</param>
 [ExcludeFromCodeCoverage]
 internal sealed class DbLiveTransactionEndedException(string example, DbLiveSqlException? scriptError = null)
 	: DbLiveSqlException(
@@ -20,6 +22,6 @@ internal sealed class DbLiveTransactionEndedException(string example, DbLiveSqlE
 		scriptError
 	)
 {
-	/// <summary>The error of the script after its <c>COMMIT</c>, or null when it ended the transaction and raised no error.</summary>
+	/// <summary>The error of the script after the end of the transaction, or null when it raised none.</summary>
 	public DbLiveSqlException? ScriptError { get; } = scriptError;
 }

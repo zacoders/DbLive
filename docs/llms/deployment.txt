@@ -38,7 +38,7 @@ The scripts of a deployment run at `TransactionIsolationLevel` (a migration and 
 **A script must not end the transaction it runs in**: `The script ended the transaction that DbLive runs it in: it ran COMMIT or ROLLBACK, ...`. The servers raise no error for it, and none lets DbLive forbid it.
 - PostgreSQL: `BEGIN` inside a transaction is only a warning, so `BEGIN; ... COMMIT;` around a script commits the transaction of DbLive.
 - SQL Server: a `CATCH` block with `if @@trancount > 0 rollback` that does not rethrow ends it, in the script or in a procedure that it calls.
-- DbLive compares the ID of the transaction before and after the script (`current_transaction_id()` on SQL Server, `pg_current_xact_id()` on PostgreSQL). What the script ran after the end is rolled back: on SQL Server DbLive turns `IMPLICIT_TRANSACTIONS` on for every script in a transaction, so these statements do not commit at once. What a `COMMIT` of the script committed stays, and the next deployment runs the script again on top of it.
+- DbLive compares the ID of the transaction before and after the script (`current_transaction_id()` on SQL Server, `pg_current_xact_id()` on PostgreSQL). What the script ran after the end is rolled back: on SQL Server DbLive turns `IMPLICIT_TRANSACTIONS` on for every script in a transaction, except the script of a SQL test (Section 8.2), so these statements do not commit at once. What a `COMMIT` of the script committed stays, and the next deployment runs the script again on top of it.
 - A script without a transaction can commit as it likes.
 - The deployment test finds such a script before the release (Section 13.3), but not a `CATCH` block that rolls back only after an error that the production data causes.
 

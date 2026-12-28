@@ -89,6 +89,7 @@ A version is a number (`007`, `7`) or a timestamp (`20260808104925`): take what 
 - Code objects are never dropped automatically, and changes made directly in the database are not found.
 - A migration runs on rows in a test only when it has a migration test. There is no test of a breaking script on rows.
 - No server lets DbLive forbid a `COMMIT` or `ROLLBACK` in a script. DbLive fails the script and rolls back what ran after it, but what the `COMMIT` committed stays. (Section 10)
+- SQL Server: what the code under test writes after its own `ROLLBACK`, such as a row of a log, stays in the test database, also when the test passes. (Section 8.2)
 - PostgreSQL: a function or procedure with the body `begin atomic ... end` cannot be deployed, `42601: syntax error at end of input`. Write `as $$ ... $$`, or `return <expression>`. (Section 6)
 - SQL Server 2016 SP1 or later, Azure SQL, PostgreSQL 13 or later; .NET 10 or later. (Section 2)
 
