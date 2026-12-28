@@ -16,6 +16,10 @@ internal interface IDbLiveDA
 	/// <exception cref="NotSupportedException">The connection string has such a setting (<see cref="ConnectionStringNotSupported"/>).</exception>
 	void CheckConnectionString();
 
+	/// <summary>
+	/// Creates the database of the connection string. With <paramref name="skipIfExists"/> an existing database is left as it is; on
+	/// SQL Server the login then needs access to that database only, not to <c>master</c>.
+	/// </summary>
 	Task CreateDBAsync(bool skipIfExists = true);
 
 	/// <summary>

@@ -62,7 +62,7 @@ DbLive's database access is internal: `DeployAsync` creates the database (`Creat
 
 | Property | `new()` default | Meaning |
 |---|---|---|
-| `CreateDbIfNotExists` | `false` | Create the database if missing (SQL Server connects to `master`, PostgreSQL to `postgres`; needs permission). Off, a missing database fails the deployment with `DatabaseNotFoundException` before anything runs (Section 17). Two deployments that create the database at the same time: one creates it, the other goes on to the deployment lock (Section 12.1). Only for local and test databases (rule 18). |
+| `CreateDbIfNotExists` | `false` | Create the database if missing (SQL Server connects to `master`, PostgreSQL to `postgres`; needs permission). On SQL Server an existing database needs neither: DbLive connects to the database first and to `master` only when that fails with error 4060, so a user of the database alone (a contained user, the usual one on Azure SQL) can deploy with it on. Off, a missing database fails the deployment with `DatabaseNotFoundException` before anything runs (Section 17). Two deployments that create the database at the same time: one creates it, the other goes on to the deployment lock (Section 12.1). Only for local and test databases (rule 18). |
 | `DeployMigrations` | `true` | Apply pending migrations. |
 | `DeployCode` | `true` | Deploy changed code files. |
 | `DeployBreaking` | `false` | Run the breaking phase (Section 5.5): the guard, the breaking scripts of the Code folder, the pending breaking scripts of migrations. |

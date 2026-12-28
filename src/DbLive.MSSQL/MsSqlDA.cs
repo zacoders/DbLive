@@ -1250,6 +1250,11 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		SqlConnectionStringBuilder builder = new(_cnn.ConnectionString);
 		string databaseToCreate = builder.InitialCatalog;
+
+		// the database before master: a user of the database alone (a contained user, the usual one on Azure SQL) cannot connect to
+		// master, and master does not show the database to every login. Without a name this would open the default database of the login.
+		if (skipIfExists && databaseToCreate.Length > 0 && await GetCannotOpenDatabaseErrorAsync(builder).ConfigureAwait(false) is null) return;
+
 		builder.InitialCatalog = "master";
 
 		using SqlConnection cnn = new(builder.ConnectionString);
@@ -1297,26 +1302,36 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task CheckDatabaseExistsAsync()
 	{
-		// without retries: SqlClient retries error 4060 for 10 seconds. Any other outcome is left to the next connection,
-		// which retries transient errors (a database on Azure SQL coming online) by the settings of the connection string.
-		SqlConnectionStringBuilder builder = new(_cnn.ConnectionString) { ConnectRetryCount = 0 };
+		SqlConnectionStringBuilder builder = new(_cnn.ConnectionString);
+
+		// a login without access to an existing database gets the same error: master tells the two apart.
+		if (await GetCannotOpenDatabaseErrorAsync(builder).ConfigureAwait(false) is SqlException e
+			&& await DatabaseIsMissingAsync(builder).ConfigureAwait(false))
+		{
+			throw new DatabaseNotFoundException(builder.InitialCatalog, builder.DataSource, e);
+		}
+	}
+
+	/// <summary>
+	/// Connects to the database of the connection string. The error 4060 when it does not exist or the login has no access to it.
+	/// Null when the connection opens, and after any other error, which does not mean a missing database: the next connection fails with
+	/// it, or succeeds after a retry of a transient error (a database on Azure SQL coming online) by the settings of the connection string.
+	/// </summary>
+	private static async Task<SqlException?> GetCannotOpenDatabaseErrorAsync(SqlConnectionStringBuilder builder)
+	{
+		// without retries: SqlClient retries error 4060 for 10 seconds. Not pooled: the pool would keep a session in the database, and
+		// after a failure it gives the same error for some seconds, also when the database is created in the meantime.
+		SqlConnectionStringBuilder checkBuilder = new(builder.ConnectionString) { ConnectRetryCount = 0, Pooling = false };
 
 		try
 		{
-			using SqlConnection cnn = new(builder.ConnectionString);
+			using SqlConnection cnn = new(checkBuilder.ConnectionString);
 			await cnn.OpenAsync().ConfigureAwait(false);
+			return null;
 		}
-		catch (SqlException e) when (e.Number == CannotOpenDatabaseError)
+		catch (SqlException e)
 		{
-			// a login without access to an existing database gets the same error: master tells the two apart.
-			if (await DatabaseIsMissingAsync(builder).ConfigureAwait(false))
-			{
-				throw new DatabaseNotFoundException(builder.InitialCatalog, builder.DataSource, e);
-			}
-		}
-		catch (SqlException)
-		{
-			// not a missing database: the next connection fails with this error, or succeeds after a retry.
+			return e.Number == CannotOpenDatabaseError ? e : null;
 		}
 	}
 
@@ -1334,7 +1349,8 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			end
 		";
 
-		SqlConnectionStringBuilder masterBuilder = new(builder.ConnectionString) { InitialCatalog = "master" };
+		// without retries: a login without access to master gets error 4060 too, which SqlClient retries for 10 seconds.
+		SqlConnectionStringBuilder masterBuilder = new(builder.ConnectionString) { InitialCatalog = "master", ConnectRetryCount = 0 };
 
 		try
 		{

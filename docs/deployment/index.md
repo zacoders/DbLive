@@ -75,7 +75,7 @@ Steps 1, 3 to 7 and 11 run whatever the flags say. A breaking-only deployment th
 
 | Property | Default | Meaning |
 |----------|---------|---------|
-| `CreateDbIfNotExists` | `false` | Create the database if missing. SQL Server connects to `master`, PostgreSQL to `postgres`; the login needs permission to create databases. Off by default, so that a typo in the database name fails the deployment instead of creating an empty database; turn it on for local and test databases. |
+| `CreateDbIfNotExists` | `false` | Create the database if missing. SQL Server connects to `master`, PostgreSQL to `postgres`; the login needs permission to create databases. On SQL Server a database that exists needs neither `master` nor the permission, so a contained user of Azure SQL can deploy with it on. Off by default, so that a typo in the database name fails the deployment instead of creating an empty database; turn it on for local and test databases. |
 | `DeployMigrations` | `true` | Apply pending migrations. |
 | `DeployCode` | `true` | Deploy new and changed code files. |
 | `DeployBreaking` | `false` | Run the breaking phase: the breaking scripts of the Code folder and the pending breaking scripts of migrations. |
