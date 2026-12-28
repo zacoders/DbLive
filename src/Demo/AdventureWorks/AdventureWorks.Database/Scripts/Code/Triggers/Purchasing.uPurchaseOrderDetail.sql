@@ -29,9 +29,7 @@ BEGIN
             ,GETDATE()
             ,inserted.[OrderQty]
             ,inserted.[UnitPrice]
-        FROM inserted
-            INNER JOIN [Purchasing].[PurchaseOrderDetail]
-            ON inserted.[PurchaseOrderID] = [Purchasing].[PurchaseOrderDetail].[PurchaseOrderID];
+        FROM inserted;
 
         -- Update SubTotal in PurchaseOrderHeader record. Note that this causes the
         -- PurchaseOrderHeader trigger to fire which will update the RevisionNumber.

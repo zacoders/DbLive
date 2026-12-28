@@ -56,6 +56,7 @@ A procedure with a transaction of its own starts with `SET XACT_ABORT ON`: an er
 | `HumanResources.uspUpdateEmployeeHireInfo` | No `CATCH` block, `SET XACT_ABORT ON` |
 | Triggers on work orders, purchase orders and sales orders | No `CATCH` block |
 | `Production.uWorkOrder` | Also fills `ActualCost`, the bug above |
+| `Purchasing.uPurchaseOrderDetail` | Also writes one row of history for a changed line. The original writes it once for every line of the order |
 | `Purchasing.dVendor`, `HumanResources.dEmployee` | `THROW` instead of `RAISERROR` with severity 10, which is a message and not an error |
 | `dbo.uspLogError`, `dbo.uspPrintError`, `dbo.ErrorLog` | Dropped by breaking scripts, because nothing uses them any more. `002.ErrorLog.sql` still creates the table: an applied migration is not edited |
 | `dbo.uspSearchCandidateResumes` | Commented out: it needs full-text search |

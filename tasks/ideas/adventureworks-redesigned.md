@@ -46,6 +46,6 @@ A first proposal, not decided. The demo has 10 triggers:
 ## See also
 - `src/Demo/AdventureWorks/README.md`, "Do not copy this"
 - `tasks/done/1012-adventureworks-errors-swallowed-by-a-log-table.md`
-- `tasks/1013-adventureworks-purchase-order-trigger-doubles-history.md`: a bug in one of these triggers, which goes away with it
+- `tasks/done/1013-adventureworks-purchase-order-trigger-doubles-history.md`: a bug in one of these triggers, fixed in the old demo
 - `tasks/done/1008-add-dblive-to-an-existing-database.md`: the start of the way for an existing database
 - `src/Demo/DemoMSSQL/Scripts/Migrations/007.execute-permission-is-enough.test.sql`: an application that may only execute procedures
