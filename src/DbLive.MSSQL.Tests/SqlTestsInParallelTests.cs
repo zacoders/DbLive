@@ -123,4 +123,81 @@ public class SqlTestsInParallelTests(SqlServerIntegrationFixture fixture, ITestO
 		Assert.DoesNotContain(log, line => line.Contains("FAILED"));
 		Assert.Contains(log, line => line.Contains("Passed: 2, Failed: 0."));
 	}
+
+	// REVERT cannot go back from these two (1011).
+	private const string NoRevert = "execute as user = 'dbo' with no revert;";
+	private const string OtherDatabase = "execute as login = 'sa'; use tempdb;";
+
+	/// <summary>
+	/// 1017: DbLive ends the session of a test that cannot go back to its user. It cleared the whole connection pool for that, and with it
+	/// the sessions of the tests that ran next to it: a test with a <c>setup.test.sql</c> got a new session for its second connection, not the
+	/// one of its transaction, and failed with <c>Implicit distributed transactions have not been enabled</c>.
+	/// </summary>
+	[Theory]
+	[InlineData(NoRevert)]
+	[InlineData(OtherDatabase)]
+	public async Task Test_that_cannot_go_back_to_its_user_does_not_fail_the_test_next_to_it(string leaveUser)
+	{
+		// it passes: the error that it expects may have skipped a REVERT.
+		using TempProject project = CreateProjectWithTestThatLeavesUser($"""
+			{leaveUser}
+			select 'error' as expect, 'boom' as message;
+			throw 50001, 'boom', 1;
+			""");
+
+		List<string> log = [];
+		DbLiveBuilder builder = CreateBuilder(project).LogTo(line =>
+		{
+			log.Add(line);
+			Output.WriteLine(line);
+		});
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+
+		await builder.CreateTester().RunAllTestsAsync();
+
+		// not even a first run that failed.
+		Assert.DoesNotContain(log, line => line.Contains("FAILED"));
+		Assert.Contains(log, line => line.Contains("Passed: 2, Failed: 0."));
+	}
+
+	/// <summary>The same in a test framework that calls <c>RunTestAsync</c> in parallel, where no test runs again.</summary>
+	[Theory]
+	[InlineData(NoRevert)]
+	[InlineData(OtherDatabase)]
+	public async Task Test_that_fails_because_of_its_user_does_not_fail_the_test_next_to_it(string leaveUser)
+	{
+		using TempProject project = CreateProjectWithTestThatLeavesUser($"{leaveUser} select 'no-error' as assert;");
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		TestRunResult[] results = await Task.WhenAll(
+			Task.Run(() => tester.RunTestAsync(Output.WriteLine, "Tests/leaves-user.sql")),
+			Task.Run(() => tester.RunTestAsync(Output.WriteLine, "Tests/Other/other.sql"))
+		);
+
+		Assert.StartsWith("The script did not go back to its user: ", results[0].ErrorMessage);
+		Assert.True(results[1].IsSuccess, results[1].ErrorMessage);
+	}
+
+	/// <summary>
+	/// Two tests that run at the same time: one leaves its user while <c>setup.test.sql</c> of the other one still runs, before the second
+	/// connection of that test. Each waits up to 5 seconds for the other one. The second after it is for DbLive, which ends the session.
+	/// </summary>
+	private static TempProject CreateProjectWithTestThatLeavesUser(string leavesUser)
+	{
+		static string NextStepAfter(int step) => $"""
+			declare @deadline datetime2 = dateadd(second, 5, sysdatetime());
+			while isnull((select cast(last_used_value as int) from sys.sequences where name = 'Steps'), 0) < {step} and sysdatetime() < @deadline
+				waitfor delay '00:00:00.050';
+			declare @step int = next value for dbo.Steps;
+			""";
+
+		return new TempProject()
+			.AddFile("settings.json", """{ "NumberOfThreadsForTestsRun": 10 }""")
+			.AddFile("Migrations/001.migration.sql", "create sequence dbo.Steps as int start with 1;")
+			.AddFile("Tests/leaves-user.sql", $"{NextStepAfter(1)}\n{leavesUser}")
+			.AddFile("Tests/Other/setup.test.sql", $"declare @start int = next value for dbo.Steps;\n{NextStepAfter(2)}\nwaitfor delay '00:00:01';")
+			.AddFile("Tests/Other/other.sql", "select 'no-error' as assert;");
+	}
 }

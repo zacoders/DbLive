@@ -31,6 +31,8 @@ public class CodeRetryInDeploymentTransactionTests(SqlServerIntegrationFixture f
 	[InlineData("set xact_abort on; select 1/0;", "Divide by zero error encountered.")]
 	// a failed conversion aborts the batch and rolls back the transaction without xact_abort too.
 	[InlineData("select convert(int, 'abc');", "Conversion failed when converting the varchar value 'abc' to data type int.")]
+	// the error leaves the transaction, but REVERT cannot go back from the user, so DbLive ends the session (1017).
+	[InlineData("execute as user = 'dbo' with no revert; select x from dbo.C;", "Invalid object name 'dbo.C'.")]
 	public async Task Code_file_whose_error_rolled_back_the_transaction_fails_the_deployment_at_once(string fileA, string error)
 	{
 		using TempProject project = CreateProject(fileA);

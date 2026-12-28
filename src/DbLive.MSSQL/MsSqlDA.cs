@@ -508,8 +508,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	/// <summary>
 	/// Makes the session fit for the next script after one that did not go back from <c>EXECUTE AS</c>. When <c>REVERT</c> cannot do it,
-	/// the pool drops the session. That drops the other sessions of the pool too, and the next scripts open new ones (about 70 ms), so
-	/// only then.
+	/// this ends the session, its transaction with it, and the connection is closed: do not run anything on it then.
 	/// </summary>
 	private static async Task RevertUserAsync(SqlConnection sqlConnection)
 	{
@@ -518,6 +517,36 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			_ = await sqlConnection.ExecuteAsync(RevertUserSql).ConfigureAwait(false);
 		}
 		catch (SqlException)
+		{
+			await EndSessionAsync(sqlConnection).ConfigureAwait(false);
+		}
+	}
+
+	/// <summary>
+	/// Ends a session that is under another user for good, so that the pool does not give it to the next script. The reset that SqlClient
+	/// asks for when it takes a session from the pool makes SQL Server kill such a session (Msg 596, on Azure SQL another error), so it runs
+	/// here: the connection breaks, and SqlClient does not put it back.
+	/// <para>
+	/// Not <c>SqlConnection.ClearPool</c>: it also drops the sessions that the transactions of other tests keep in the pool, and a test that
+	/// runs in parallel then fails with <c>Implicit distributed transactions have not been enabled</c>, on Azure SQL it goes on in a slower
+	/// distributed transaction (1017). Microsoft does not document a call of <c>sp_reset_connection</c>, so the pool is cleared after all
+	/// when the connection is still open after it.
+	/// </para>
+	/// </summary>
+	private static async Task EndSessionAsync(SqlConnection sqlConnection)
+	{
+		try
+		{
+			// as a stored procedure: in the text of a batch SQL Server does not find it.
+			using SqlCommand reset = new("sp_reset_connection", sqlConnection) { CommandType = CommandType.StoredProcedure };
+			_ = await reset.ExecuteNonQueryAsync().ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			// the error that breaks the connection.
+		}
+
+		if (sqlConnection.State == ConnectionState.Open)
 		{
 			SqlConnection.ClearPool(sqlConnection);
 		}
@@ -816,7 +845,8 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			: end.TranCount > start.TranCount ? TransactionGuardResult.LeftOpen
 			: TransactionGuardResult.Kept;
 
-		if ((result != TransactionGuardResult.Kept || end.UserNotReverted) && !isTest)
+		// closed: the session is gone, and its transaction with it (RevertUserAsync). Dapper would open the connection again.
+		if ((result != TransactionGuardResult.Kept || end.UserNotReverted) && !isTest && sqlConnection.State == ConnectionState.Open)
 		{
 			_ = await sqlConnection.ExecuteAsync("if @@trancount > 0 rollback transaction;").ConfigureAwait(false);
 		}
