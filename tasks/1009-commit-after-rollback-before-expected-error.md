@@ -35,16 +35,31 @@ The next test in the same database, `select Id from dbo.T; select 'empty' as ass
 
 Without an error the same script fails as it should: the IDs of the transactions differ (verified on SQL Server).
 
+**On SQL Server the code after the rollback also runs in another way than in the application.** `IMPLICIT_TRANSACTIONS ON` changes almost nothing while the transaction of DbLive is open. When the code under test rolls it back, the setting stays on, and every statement after it opens a transaction that the application does not have. A test with `expect` is the only one that can pass after that, and it can hide a bug or fail for correct code. Verified with SqlClient alone on SQL Server 2017 and 2025; each procedure runs `rollback`, then the statements, then `throw 50001`:
+
+| After the rollback | The application gets | The test gets |
+|---|---|---|
+| `insert; commit` (a bug) | 3902, then 50001 | 50001: it passes |
+| `insert; rollback` (a bug) | 3903, then 50001 | 50001: it passes |
+| `insert; save transaction s` (a bug) | 628 | 50001: it passes |
+| `insert; if @@trancount > 0 throw 50009, ...` | 50001 | 50009: it fails (2025 only) |
+| `insert; alter database current set recovery simple` | 50001 | 226, then 50001: it fails (2025 only) |
+
 ## Where
 - `src/DbLive.MSSQL/MsSqlDA.cs:587`, `ExecuteGuardedAsync`: after an error it looks only for `#dblive_transaction`. The rollback removed that table, so a later `COMMIT` is not noticed.
 - `src/DbLive.PostgreSQL/PostgreSqlDA.cs:462`, `TryFindCommitAsync`: `pg_xact_status` is asked only about the first transaction, which is `aborted`.
+- `src/DbLive.MSSQL/MsSqlDA.cs:547`, `StartTransactionGuardSql`: turns `IMPLICIT_TRANSACTIONS` on for every script in a transaction, also for the script of a test (`ExecuteQueryMultipleAsync`).
+- `src/DbLive.MSSQL/MsSqlDA.cs:787`, `GetTestError`: the first error of the server is the one that `expect` is compared with.
 - `src/DbLive/Deployers/Testing/UnitTestItemRunner.cs:82`: one more check of the transaction after the test, on a connection of its own.
+- `src/DbLive/Deployers/Testing/UnitTestItemRunner.cs:10`, `TransactionEndedMessage` and `TransactionCommittedMessage`: "DbLive rolled back what ran after it" becomes wrong for the script of a test on SQL Server.
 
 ## Fix
 Decisions of the maintainer, 2026-12-28:
 
-- **No search for a commit in a second transaction on SQL Server.** The case is rare and the code under test makes it itself: it ends the transaction of the test and commits another one. DbLive uses only what it has already, the ID of the transaction and the table `#dblive_transaction`. The docs say that such rows stay.
-- **The rule on SQL Server stays as it is:**
+- **SQL Server: the script of a test runs with `IMPLICIT_TRANSACTIONS OFF`.** The setting is on only where the loss of the outer transaction always fails the script: migrations, breaking scripts, code files, BeforeDeploy and AfterDeploy in the deployment transaction, and `setup.test.sql`. There it keeps the statements after the end from being committed. The script of a test runs without it, with `expect` or not: DbLive does not know before the run which one it is. The code after a rollback then runs in autocommit mode, as in the application.
+- **What the code writes after its rollback stays in the test database**, also a row of a log, which is a usual and correct handler (`uspLogError` in the AdventureWorks demo). Another test that reads the table sees it. This is the smaller harm: a hidden bug is worse than a row in a temporary database (1010). The docs say so.
+- **No search for a commit in a second transaction on SQL Server.** DbLive uses only what it has already, the ID of the transaction and the table `#dblive_transaction`.
+- **When a test fails for its transaction on SQL Server, the rule stays as it is:**
 
   | The test ended | It fails when |
   |---|---|
@@ -52,6 +67,11 @@ Decisions of the maintainer, 2026-12-28:
   | with an error, also the expected one | the ID is another one and `#dblive_transaction` is still there: the code ran `COMMIT` |
 
   A rollback before an expected error passes. The usual handler (`if @@trancount > 0 rollback; throw`), `XACT_ABORT ON` and a failed conversion change the ID and remove the table too, and `expect` is made for the errors of such code.
+- **SQL Server: Msg 266 that only the test gets does not count as the error of the code.** With the setting off SQL Server raises it when a procedure returns with a lower `@@trancount` than it was called with. A procedure that rolls back and does not rethrow does that in a test, where the count goes from 1 to 0, and not in the application, where it is 0 before and after (`inner swallows` in the table of Notes).
+  - The count went down and another error follows: `expect` is compared with the next error.
+  - The count went down and Msg 266 is the only error: the test fails with `TransactionEndedMessage`.
+  - A `try` around the call catches Msg 266, and the code goes another way than in the application. DbLive cannot change that; the docs say it.
+- **SQL Server: a test whose code leaves a transaction open keeps the message of DbLive**, `TransactionLeftOpenMessage`, with Msg 266 after it. The count went up there, and the application gets Msg 266 too.
 - **Simplify the check on SQL Server.** After a test read everything in one query, then roll back, for a test with an error and without one:
 
   ```sql
@@ -62,7 +82,7 @@ Decisions of the maintainer, 2026-12-28:
   set implicit_transactions off;
   ```
 
-  The separate query for the table after an error goes away, and so does the call of `IsTransactionUsableAsync` after each test in `UnitTestItemRunner`. `setup.test.sql` that ran without an error is not rolled back: its test runs in the same transaction. Migrations and code files do not change.
+  The separate query for the table after an error goes away, and so does the call of `IsTransactionUsableAsync` after each test in `UnitTestItemRunner`. `setup.test.sql` that ran without an error is not rolled back: its test runs in the same transaction. `set implicit_transactions off` is for `setup.test.sql`, and for a test that turned the setting on itself. Migrations and code files do not change.
 - **PostgreSQL: a test that ended its transaction before the error fails**, also with `ROLLBACK` and when nothing stays. An error there only aborts the transaction, and a procedure cannot end the one of its caller, so only the test or its `setup.test.sql` can have done it. A `savepoint` before the script, `rollback to savepoint` after the error: when that fails (`25P01`, `3B001`), the script ended the transaction. It replaces `pg_xact_status`.
 - **SQL tests run only in a temporary database**, so rows that stay do no lasting harm. The docs say so, `CreateTester()` does not change: a task of its own, `1010-sql-tests-only-in-a-temporary-database.md`.
 
@@ -71,20 +91,29 @@ Questions:
 - [x] PostgreSQL: may a test with `expect` fail for any `ROLLBACK` of its own before the error, also when nothing stays? Yes, as it does without an error.
 - [x] If there is no good way to find it on one of the servers, is it enough to document there that such rows stay? Yes, on SQL Server.
 - [x] Do it before 3.0.0? 0099-03-01 is not released yet. After the release the PostgreSQL part needs `breaking: true`: a test that passed would fail. Yes, together with 1010.
+- [x] SQL Server: what to do with Msg 266 that only the test gets? Skip it when another error follows, otherwise fail with `TransactionEndedMessage` (Fix).
+- [x] SQL Server: which message for a procedure that leaves a transaction open, now that the test gets Msg 266 for it? The one of DbLive, with Msg 266 after it (Fix).
 
 ## Docs to update
-- `docs/llms/running-tests.txt` §8.2 ("A test must not end its transaction", "A `COMMIT` before an error"): PostgreSQL finds a `ROLLBACK` before the error too, with a savepoint instead of `pg_xact_status`; on SQL Server the rows of a transaction that the code commits after its rollback stay
+- `docs/llms/running-tests.txt` §8.2 ("A test must not end its transaction", "A `COMMIT` before an error"): PostgreSQL finds a `ROLLBACK` before the error too, with a savepoint instead of `pg_xact_status`; on SQL Server what the code writes after its rollback stays. "A test must not leave a transaction open": it says that a test gets no Msg 266. A `try` around a procedure that rolls back and does not rethrow catches a Msg 266 that the application does not get
 - `docs/llms/writing-tests.txt` §8.3 (limits of `expect`: "It does not matter what the code does with the transaction after the error")
 - `docs/llms/test-failures.txt` §17.2 (`The transaction of the test ended before the test did: ...`)
-- `docs/unit-testing/index.md` ("Expected errors", "Code that rolls back the transaction")
+- `docs/llms/deployment.txt` §10 ("DbLive turns `IMPLICIT_TRANSACTIONS` on for every script in a transaction"): not for the script of a test
+- `docs/llms/database.txt` (the provider differences: a script that ends the transaction of DbLive, a SQL test that leaves one open)
+- `docs/unit-testing/index.md` ("Expected errors", "Code that rolls back the transaction", "Code that leaves a transaction open")
 
 ## Done when
-- [ ] SQL Server: the state of the transaction after a test comes from one query, and the tests of `SqlTestExpectedErrorTests`, `SqlTestTransactionTests`, `ScriptLeavesTransactionOpenTests` and `ScriptLeavesExecutionOffTests` still pass
+- [ ] SQL Server: the script of a test runs with `IMPLICIT_TRANSACTIONS OFF`; migrations, code files and `setup.test.sql` in a transaction still run with `ON`
+- [ ] SQL Server: a test that expects 50001 fails for `rollback; insert; commit; throw` (3902 comes first), and passes for the correct handlers of the table in Problem
+- [ ] SQL Server: the state of the transaction after a test comes from one query, and the tests of `SqlTestExpectedErrorTests`, `SqlTestTransactionTests`, `ScriptLeavesTransactionOpenTests` and `ScriptLeavesExecutionOffTests` pass, changed only where they assert that nothing stays after a rollback, or that a test gets no Msg 266
+- [ ] SQL Server, Msg 266 when the count went down: a test that expects 50001 passes when Msg 266 comes before it, and a test whose only error is Msg 266 fails with `TransactionEndedMessage`
+- [ ] SQL Server, Msg 266 when the count went up: the test fails with `TransactionLeftOpenMessage` and Msg 266 after it. Msg 266 is not skipped when another error follows, because the application gets it too
 - [ ] `UnitTestItemRunner` does not call `IsTransactionUsableAsync`, and a test whose transaction timed out or whose connection broke still fails
 - [ ] PostgreSQL: a test with `expect` that ended its transaction before the error fails, with each script of the table in Notes that does it, and those that keep it still pass
 - [ ] The same for `setup.test.sql` on PostgreSQL
-- [ ] The docs say that on SQL Server the rows of a second transaction stay
+- [ ] The docs and the messages of `UnitTestItemRunner` say that on SQL Server what the code writes after its rollback stays
 - [ ] Integration tests on both providers, docs updated
+- [ ] `breaking: true` or not: `ON` for tests is released (2.0.0), so look for a test that passed there and fails now. A candidate, not run: one procedure begins a transaction and another one commits it, which gives Msg 266 with `OFF`
 - [ ] The release note of 0099-03-01 is still right, or corrected
 
 ## Notes
@@ -125,6 +154,27 @@ Questions:
   | `WRITELOG` waits of the session | also after the rollback of 100000 rows (3 runs of 15), and never with delayed durability (2025) |
   | `sys.fn_dblog` (2025) | not documented, and `db_owner` may not read it |
   | the number of rows in `sys.partitions` before and after | right in all 17 scripts, but blind to an `update`, and it sees rows of other sessions that are not committed |
+  | the trace events of SqlClient 6.1.8 (`Microsoft.Data.SqlClient.EventSource`, 2025) | they show that a transaction began, not how it ended |
+
+- 2026-12-28, maintainer: `IMPLICIT_TRANSACTIONS` may be on only while there is an outer transaction, where it changes nothing for a migration or a code file. Without one it opens a transaction that the code does not have. DbLive keeps this rule when a script starts, but the code under test can end the outer transaction in the middle of the script, and DbLive cannot turn the setting off at that moment. Hence `OFF` for the script of a test (Fix). It replaces the decision of the same day to change nothing there but the docs.
+- 2026-12-28, verified with SqlClient 6.1.8 alone, not through DbLive, the same on SQL Server 2017 and 2025: the errors in their order, and the rows that stay. The application calls the procedure without a transaction; a test calls it in a `TransactionScope`, with `#dblive_transaction`:
+
+  | Procedure | Application | Test, `ON` | Test, `OFF` |
+  |---|---|---|---|
+  | `rollback; throw` | 50001, 0 rows | 50001, 0 rows | 50001, 0 rows |
+  | `rollback; raiserror` | 50000, 0 rows | 50000, 0 rows | 50000 + 266, 0 rows |
+  | `rollback; insert; throw`, also with `XACT_ABORT ON` | 50001, 1 row | 50001, 0 rows | 50001, 1 row |
+  | `rollback; begin tran; insert; commit; throw` | 50001, 1 row | 50001, 0 rows | 50001, 1 row |
+  | `rollback; insert; if @@trancount > 0 commit; throw` | 50001, 1 row | 50001, 1 row | 50001, 1 row |
+  | `rollback; insert; commit; throw` | 3902 + 50001, 1 row | 50001, 1 row | 3902 + 50001, 1 row |
+  | `rollback; insert; rollback; throw` | 3903 + 50001, 1 row | 50001, 0 rows | 3903 + 50001, 1 row |
+  | `rollback; insert; save tran s; throw` | 628, 1 row | 50001, 0 rows | 628, 1 row |
+  | commits the transaction of its caller, `throw` | 50001, 1 row | 50001, 1 row | 50001, 1 row |
+  | inner swallows (rolls back, no rethrow); `throw` | 50001, 0 rows | 50001, 0 rows | **266** + 50001, 0 rows |
+  | the same in a `try` that rethrows | 50001, 0 rows | 50001, 0 rows | **266**, 0 rows |
+  | inner leaves a transaction open; `throw` | 266 + 50001, 0 rows | 50001, 0 rows | 266 + 50001, 0 rows |
+
+  The two cases of `inner swallows` are the only ones where `OFF` gives another first error than the application. The query of the Fix told a commit from a rollback in all of them with `OFF` too: the table was there only after the commit of the transaction of the caller, and while the transaction was still open (the same ID).
 
 - 2026-12-28, the query of the Fix: a prototype with 20 scripts on SQL Server 2017 and 2025 gave the right state of the transaction in all of them, also with `NOEXEC` left on. An earlier form of it (first the rollback, then the table) took 4.4 ms per small test on SQL Server 2025, against 5.7 ms for the queries of today.
 - 2026-12-28, the savepoint: verified on PostgreSQL 19 (Npgsql 10.0.1) with 14 scripts, those of the table above and `rollback`, `rollback; begin; insert`, `commit`, `commit; begin`, `commit and chain`, an error in a procedure and a `commit` in it (`2D000`). `rollback to savepoint` failed after every script that ended the transaction, and only after those. It also finds `rollback; begin; insert; commit; begin`, which the warning `25P01` misses. Not tried: what it costs per test, and statements that behave differently under a savepoint (`pg_export_snapshot`).
