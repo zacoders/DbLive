@@ -17,8 +17,8 @@ internal interface IDbLiveDA
 	void CheckConnectionString();
 
 	/// <summary>
-	/// Creates the database of the connection string. With <paramref name="skipIfExists"/> an existing database is left as it is; on
-	/// SQL Server the login then needs access to that database only, not to <c>master</c>.
+	/// Creates the database of the connection string. With <paramref name="skipIfExists"/> an existing database is left as it is; the
+	/// login then needs access to that database only, not to <c>master</c> (SQL Server) or <c>postgres</c> (PostgreSQL).
 	/// </summary>
 	Task CreateDBAsync(bool skipIfExists = true);
 

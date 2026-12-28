@@ -831,6 +831,11 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		var builder = new NpgsqlConnectionStringBuilder(_connections.ConnectionString);
 		string? dbName = builder.Database;
+
+		// the database before postgres: a role may have access to its database alone (no CONNECT on postgres, or pg_hba.conf), and a
+		// server may have no database postgres. Without a name this would open the database named as the user.
+		if (skipIfExists && !string.IsNullOrEmpty(dbName) && await CanOpenDatabaseAsync(builder).ConfigureAwait(false)) return;
+
 		builder.Database = "postgres"; // Connect to maintenance DB
 
 		using var cnn = new NpgsqlConnection(builder.ConnectionString);
@@ -853,6 +858,27 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		catch (PostgresException) when (skipIfExists && cnn.State == ConnectionState.Open)
 		{
 			if (!await DbExistsAsync(cnn, dbName!).ConfigureAwait(false)) throw;
+		}
+	}
+
+	/// <summary>
+	/// Connects to the database of the connection string. False when it does not exist; any other error is thrown: it does not mean a
+	/// missing database, and the deployment would fail with it at its next connection.
+	/// </summary>
+	private static async Task<bool> CanOpenDatabaseAsync(NpgsqlConnectionStringBuilder builder)
+	{
+		// not pooled: the pool gives out a session that the drop of the database ended as an open one, without asking the server.
+		NpgsqlConnectionStringBuilder checkBuilder = new(builder.ConnectionString) { Pooling = false };
+
+		try
+		{
+			using NpgsqlConnection cnn = new(checkBuilder.ConnectionString);
+			await cnn.OpenAsync().ConfigureAwait(false);
+			return true;
+		}
+		catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InvalidCatalogName)
+		{
+			return false;
 		}
 	}
 
