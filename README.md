@@ -410,7 +410,7 @@ This repository includes working demos under **`src/Demo`**:
 - **DemoMSSQL.MSTest.Tests** — the same SQL tests on MSTest + Testcontainers
 - **Demo.PostgreSQL.Chinook** — PostgreSQL sample (Chinook demo database)
 - **Demo.PostgreSQL.Chinook.Tests** — PostgreSQL tests with Docker
-- **AdventureWorks.Database** / **AdventureWorks.Tests** — AdventureWorks demo
+- **AdventureWorks.Database** / **AdventureWorks.Tests** — the AdventureWorks schema of Microsoft, with [changes](src/Demo/AdventureWorks/README.md) where the original is a bad example
 
 Use them as templates for structure, `settings.json`, and test setup.
 

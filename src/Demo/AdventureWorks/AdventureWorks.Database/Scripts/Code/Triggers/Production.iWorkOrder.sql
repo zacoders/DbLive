@@ -10,34 +10,20 @@ BEGIN
 
     SET NOCOUNT ON;
 
-    BEGIN TRY
-        INSERT INTO [Production].[TransactionHistory](
-            [ProductID]
-            ,[ReferenceOrderID]
-            ,[TransactionType]
-            ,[TransactionDate]
-            ,[Quantity]
-            ,[ActualCost])
-        SELECT
-            inserted.[ProductID]
-            ,inserted.[WorkOrderID]
-            ,'W'
-            ,GETDATE()
-            ,inserted.[OrderQty]
-            ,0
-        FROM inserted;
-    END TRY
-    BEGIN CATCH
-        EXECUTE [dbo].[uspPrintError];
-
-        -- Rollback any active or uncommittable transactions before
-        -- inserting information in the ErrorLog
-        IF @@TRANCOUNT > 0
-        BEGIN
-            ROLLBACK TRANSACTION;
-        END
-
-        EXECUTE [dbo].[uspLogError];
-    END CATCH;
+    INSERT INTO [Production].[TransactionHistory](
+        [ProductID]
+        ,[ReferenceOrderID]
+        ,[TransactionType]
+        ,[TransactionDate]
+        ,[Quantity]
+        ,[ActualCost])
+    SELECT
+        inserted.[ProductID]
+        ,inserted.[WorkOrderID]
+        ,'W'
+        ,GETDATE()
+        ,inserted.[OrderQty]
+        ,0
+    FROM inserted;
 END;
 GO
