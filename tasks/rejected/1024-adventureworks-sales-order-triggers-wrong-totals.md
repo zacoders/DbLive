@@ -2,8 +2,15 @@
 type: bug
 priority: low
 created: 2026-12-29
+rejected: 2026-12-29
 ---
 # Demo AdventureWorks: the sales order triggers fail on a new line and keep wrong totals
+
+## Rejected
+Maintainer, 2026-12-29: rejected. AdventureWorks is a sample of Microsoft, and we do not have to fix everything in it. The triggers stay as they are, and the README of the demo lists the wrong totals under "Do not copy this"; a code review does not report them again.
+
+- The insert that fails (1) needs an order dated from July 2003 to June 2004, the accounting year in the code of the demo. An order of today does not get there, and since 1012 the error reaches the caller.
+- Correct totals (2) need the logic of the trigger rewritten, and the README already says not to copy business logic in triggers. 1012 and 1013 did not rewrite logic: they removed the `CATCH` blocks and a join, and filled a missing column.
 
 ## Problem
 Found by a code review of the branch `more-test-frameworks`, after 1018 to 1022 were closed.
