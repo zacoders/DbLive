@@ -671,7 +671,7 @@ dotnet test --filter "DisplayName~GetUser"
 
 ### Migration tests
 
-The tests in `Migrations` are test cases of `[SqlFact]` too, after the others. Each deploys a new database of its own: see [Migration Tests](migration-tests.md).
+The tests in `Migrations` are test cases of `[SqlFact]` too, in no fixed order with the others. Each deploys a new database of its own: see [Migration Tests](migration-tests.md).
 
 ### Deployment tests
 

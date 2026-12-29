@@ -36,6 +36,8 @@ Create a solution [with the template](gettingstarted.md#with-the-template). Then
     pg_dump --schema-only --no-owner --no-privileges -f export.sql "<connection string>"
     ```
 
+    `pg_dump` takes a connection string of PostgreSQL, `host=... dbname=... user=...`, not the one of a .NET application.
+
     The file has a comment before each object that says what it is: `-- Name: users; Type: TABLE; Schema: public`. Do not copy the lines `\restrict` and `\unrestrict`, which only `psql` understands, and the `SET` lines between the objects.
 
 Leave out:
@@ -191,9 +193,11 @@ A guard checks that a table exists, not that it is the same. So compare the two 
 === "PostgreSQL"
 
     ```bash
-    pg_dump --schema-only --no-owner --no-privileges --exclude-schema=dblive -f export-new.sql "<connection string>"
+    pg_dump --schema-only --no-owner --no-privileges --exclude-schema=dblive -f export-new.sql "host=localhost dbname=mydb user=postgres password=postgres"
     diff <(grep -v '^\\' export.sql | sort) <(grep -v '^\\' export-new.sql | sort)
     ```
+
+    The connection string has the values of the one in `Program.cs`. That one is for Npgsql, and `pg_dump` rejects it: `invalid connection option "Host"`.
 
     `pg_dump` can write the same objects in another order, so the lines are sorted first.
 

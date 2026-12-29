@@ -10,11 +10,11 @@ Paths below are relative to the scripts root. Folder names are configurable in `
 | Folder (default name) | Required | Files picked up | Search | Order |
 |---|---|---|---|---|
 | `Migrations` | no | `*.sql`, `*.json`; any subfolder | recursive | by version number |
-| `Migrations` (tests) | no | `<version>.<name>.test.sql` and their data, `<version>.setup.test.sql` (Section 8.6) | recursive | by relative path; each in a new database, never in a deployment |
+| `Migrations` (tests) | no | `<version>.<name>.test.sql` and their data, `<version>.setup.test.sql` (Section 8.6) | recursive | the test framework decides; each in a new database, never in a deployment |
 | `Code` | no | `*.sql` except tests, breaking scripts and `setup.test.sql` | recursive | groups from `CodeSubFoldersDeploymentOrder` first, then the rest; inside a group the files start by relative path, run in parallel with retries |
 | `Code` (breaking scripts) | no | `breaking.sql`, `*.breaking.sql` (Section 6.1) | recursive | by relative path; only in the breaking phase |
-| `Tests` | no | every `*.sql` except `setup.test.sql` | each folder, all subfolders | by relative path, one at a time by default (Section 8.2) |
-| `Code` (tests) | no | `*.test.sql` except `setup.test.sql` | each folder, all subfolders | by relative path, one at a time by default (Section 8.2) |
+| `Tests` | no | every `*.sql` except `setup.test.sql` | each folder, all subfolders | with `RunAllTestsAsync` by relative path, one at a time by default (Section 8.2); with `[SqlFact]` xUnit decides |
+| `Code` (tests) | no | `*.test.sql` except `setup.test.sql` | each folder, all subfolders | as `Tests`, after them with `RunAllTestsAsync` |
 | `BeforeDeploy` | no | `*.sql` | recursive | by relative path |
 | `AfterDeploy` | no | `*.sql` | recursive | by relative path |
 | root | no | `settings.json` | root only | — |
@@ -135,7 +135,7 @@ Example:
 ```json
 {
   // Binds this project to a database; max 128 characters.
-  "ProjectId": "billing-prod",
+  "ProjectId": "billing",
   "TransactionWrapLevel": "Migration",
   "TransactionIsolationLevel": "ReadCommitted",
   "EnforceTimestampVersion": true,

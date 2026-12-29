@@ -87,7 +87,7 @@ An applied script of the Migrations folder is found by its version and type, so 
 | `007.b.drop-phone.sql`, `007.breaking.drop-phone.sql`: the type first | `007.drop-phone.breaking.sql` |
 | `007.m.sql`, `007.b.sql`, `Code/GetUser.b.sql`, `Code/GetUser.t.sql`: a short form | `007.migration.sql`, `007.breaking.sql`, `GetUser.breaking.sql`, `GetUser.test.sql` |
 | `005.dbo.Users.sql`: a dot in the name of a migration | `005.dbo-Users.sql` |
-| `007.phones.up.sql`: a type of another tool | `007.phones.sql` |
+| `007.phones.up.sql`: a type of another tool | `007.phones-up.sql` |
 | `007.settings.json`, `007.m.s.json`: not the name of a script | `007.phones.settings.json` for `007.phones.sql` |
 | `Code/breaking.GetUser.sql`, `Code/test.GetUser.sql`: the type first | `GetUser.breaking.sql`, `GetUser.test.sql` |
 | `Code/GetUser.tests.sql`, `Code/GetUser.spec.sql`, `Code/setup.sql` | `GetUser.test.sql`, `setup.test.sql` |

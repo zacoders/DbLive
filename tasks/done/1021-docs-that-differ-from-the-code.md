@@ -2,8 +2,12 @@
 type: docs
 priority: low
 created: 2026-12-29
+closed: 2026-12-29
 ---
 # Docs: small differences from the code, found by the check of 2026-12-29
+
+## Release note
+None. Documentation only.
 
 ## Problem
 All pages under `docs/`, the READMEs and the reference for AI agents were compared with the code. The large difference is a task of its own, 1019. These are the small ones, each checked in the code or by an experiment.
@@ -41,9 +45,19 @@ All pages under `docs/`, the READMEs and the reference for AI agents were compar
 The files under "Where".
 
 ## Done when
-- [ ] The eight points are corrected
-- [ ] The checks of the docs in CI pass (`.github/scripts/llms-docs.cs`, `mkdocs build --strict`)
+- [x] The eight points are corrected
+- [x] The checks of the docs in CI pass (`.github/scripts/llms-docs.cs`, `mkdocs build --strict`)
 
 ## Notes
 - The texts of the messages in `exceptions.txt` and `test-failures.txt` and the defaults of all settings agree with the code (checked with a script and by eye).
 - Checked only by reading, not by an experiment: the tables of how values compare in `rows` and which types cannot be read, the behavior of `COMMIT` and `EXECUTE AS` in a test, the PostgreSQL examples of replacing a dependency.
+- 1: the table of the folders in `files-and-settings.txt` (Section 4) had the same order, "by relative path", for the tests. Corrected too.
+- 3: `pg_dump` 19 takes `host=... dbname=mydb user=postgres password=postgres` on a server that asks for the password (verified); with a wrong password it fails. Step 2 of the page has the same command for production, so it says which connection string `pg_dump` takes too.
+- 5: one line above the table of `exceptions.txt` that sends to `test-failures.txt`, not a second row for each: the file is close to its limit of 30 000 characters, and two copies of a row can come to differ.
+- 6: `AssemblyName` was not the only one. No file of the reference had, next to the name of the exception, `DatabaseName` and `Server` of `DatabaseNotFoundException`, `Count` and `RelativePaths` of `FilesOutsideProjectFoldersException` and `FilesInSeveralProjectFoldersException`, `RelativePaths` of `ScriptPathsDifferOnlyByCaseException` and `MigrationTestFilesException`, and `RelativePath` of `InvalidMigrationItemSettingsException` and `MigrationSettingsWithoutScriptException` (compared with `PublicAPI.Shipped.txt`). A paragraph above the table has them now, and the exceptions that name the file only in the message.
+
+## Result
+- The eight points are corrected in the files under "Where", and the order of the tests in Section 4 of `files-and-settings.txt` too.
+- `llms.txt` sends to `exceptions.txt` for the properties of the exceptions, no longer to `csharp-api.txt`.
+- `Development.md` has a new section, "DbLive from source".
+- No change in the code. `llms-docs.cs` and `mkdocs build --strict` pass.

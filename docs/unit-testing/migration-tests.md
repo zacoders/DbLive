@@ -53,7 +53,7 @@ With `where Phone is not null` it passes.
 
 ## Run it
 
-`[SqlFact]` runs these tests as test cases of their own, after the other SQL tests. The test project needs no new C#, on [xUnit](index.md#2-sql-tests-sqlfact) and with the [MSTest recipe](index.md#mstest).
+`[SqlFact]` runs these tests as test cases of their own, among the other SQL tests: the test framework decides the order. The test project needs no new C#, on [xUnit](index.md#2-sql-tests-sqlfact) and with the [MSTest recipe](index.md#mstest).
 
 ```bash
 dotnet test --filter "DisplayName~Migrations/007"     # the tests of version 7
