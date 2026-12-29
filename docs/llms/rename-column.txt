@@ -92,8 +92,9 @@ begin
     select @ToId = max(UserId)
     from ( select top ( 1000 ) UserId from dbo.Users where UserId >= @FromId order by UserId ) b;
 
+    -- changes no value, but fires the sync trigger, which writes FullName
     update dbo.Users
-    set FullName = Name
+    set Name = Name
     where UserId between @FromId and @ToId
       and FullName is null;
 
@@ -131,7 +132,8 @@ select 2500 as Users, 2500 as Copied;
 ```sql
 -- Migrations/003.old-and-new-app-are-synced.test.sql
 -- Act: the old application knows only Name
-insert into dbo.Users ( Name ) values ( N'Old insert' );
+-- Two rows in one statement: with one row a wrong unique index on FullName passes
+insert into dbo.Users ( Name ) values ( N'Old insert 1' ), ( N'Old insert 2' );
 update dbo.Users set Name = N'Old update' where UserId = 1;
 update dbo.Users set Name = N'USER-2' where UserId = 2; -- only the case changes
 
@@ -148,7 +150,7 @@ select 'rows-unordered' as assert;
 
 select Name, Name as FullName
 from ( values
-    ( N'Old insert' ), ( N'Old update' ), ( N'USER-2' ), ( N'New insert 1' ), ( N'New insert 2' ), ( N'New update' )
+    ( N'Old insert 1' ), ( N'Old insert 2' ), ( N'Old update' ), ( N'USER-2' ), ( N'New insert 1' ), ( N'New insert 2' ), ( N'New update' )
 ) v ( Name );
 ```
 
@@ -166,11 +168,46 @@ alter table dbo.Users drop constraint TMP_DF_Users_Name, column Name;
 What to keep when you change the example:
 - **The breaking script belongs to the version of the copy**, `003.breaking.sql`. The tests of migration 3 run after the breaking scripts of the earlier versions, so with `002.breaking.sql` the trigger and `Name` are gone before the copy (Section 5.5).
 - **The setup switches the trigger off.** Otherwise the trigger fills `FullName` in the setup, and the test passes without any copy.
+- **The copy sets the old column**, `set Name = Name`, and the trigger writes `FullName`. After `set FullName = Name` the trigger writes `Name` again: with an index on `Name`, unique or not, the copy and the updates of the running application deadlock, and the application gets Msg 1205.
 - **`update(FullName)`, not a comparison of the values.** With a case-insensitive collation `'ann' <> 'Ann'` is false, and a change of case only is lost.
 - **`update(FullName)` is true for every insert**, so the trigger knows an insert of the old application by `FullName is null`. Without that statement its rows have no `FullName`, and the breaking script fails.
-- **The temporary default** lets the new application insert rows without the old column, which stays `not null`. It must pass the check constraints of the old column. With a unique index on the old column use `default newid()`: with a constant an insert of two rows fails. A column that has a default already needs no other.
+- **The temporary default** lets the new application insert rows without the old column, which stays `not null`. It must pass the check constraints of the old column. A column that has a default already needs no other, unless it has a unique index (below).
 - **`check ( FullName is not null )` instead of `alter column ... not null`.** Both read the whole table under a lock, but the check is much faster: 0.3 s against 5.4 s on 2 million rows. The column stays nullable in the metadata. On a small table use `alter column`.
-- **Check constraints, indexes and foreign keys** of the old column: create them on the new column too, indexes in a version of their own (Section 18.7), and drop the old ones in the breaking script before the column.
+- **Check constraints, indexes and foreign keys** of the old column: create them on the new column too, indexes in a version of their own (Section 18.7), and drop the old ones in the breaking script before the column. Not a unique index: next.
+
+**A unique index on the old column, SQL Server** (verified on SQL Server 2017 and 2025): `Name` has `UX_Users_Name`. The index of `FullName` is filtered until the breaking script. A plain one breaks the running application: the trigger is an `after` trigger, so SQL Server checks the index while `FullName` of the new rows is null, and a unique index allows one `NULL`. An insert of two rows fails (Msg 2601), and an insert of one row waits for every other transaction that inserted one. The files are the same, with these changes:
+
+```sql
+-- Migrations/002.add-full-name.sql: another default, the value differs in every row
+alter table dbo.Users add
+    FullName nvarchar(100) null
+  , constraint TMP_DF_Users_Name default newid() for Name;
+go
+-- Temporary filter: the breaking script removes it
+create unique index UX_Users_FullName on dbo.Users ( FullName ) where FullName is not null;
+go
+-- then the trigger, as above
+```
+
+```sql
+-- Migrations/003.breaking.sql
+-- Every row has a FullName now: the same index without the filter. It fails when several rows have none, the check when one has none.
+create unique index UX_Users_FullName on dbo.Users ( FullName ) with ( drop_existing = on );
+go
+alter table dbo.Users with check add constraint CK_Users_FullName_NotNull check ( FullName is not null );
+go
+drop trigger dbo.TMP_Users_SyncFullName;
+go
+drop index UX_Users_Name on dbo.Users;
+alter table dbo.Users drop constraint TMP_DF_Users_Name, column Name;
+```
+
+- **A large table: `online = on`, or downtime.** The build of the plain index blocks reads and writes of the table until the breaking script commits: 1.2 s on 2 million rows. With `( drop_existing = on, online = on )` they wait 0.3 s, for the check; keep the index the first statement. Only Enterprise and Developer editions and Azure SQL have it. On Standard edition stop the application while `Breaking` runs.
+- **The filtered index exists before the copy**, so the tests of migration 3 insert rows with it. In migration 2 it is built under the lock of `alter table`, 0.2 s on 2 million rows. When that is too long, give it a version of its own between the two, with `online = on` (Section 18.7).
+- **The temporary default differs in every row**: with a constant an insert of two rows by the new application fails. `newid()` needs 36 characters, a shorter column fails with Msg 8115: `left(convert(varchar(36), newid()), 20)` for `nvarchar(20)`. For a number take a sequence below the real values: `create sequence dbo.TMP_Users_Code as int start with -1 increment by -1;`, `default next value for dbo.TMP_Users_Code`, and drop it in the breaking script after the column.
+- **A filtered index needs `QUOTED_IDENTIFIER ON`** in every session that writes the table, otherwise Msg 1934. `sqlcmd` has it off without `-I`, and a procedure keeps the setting it was created with: `select object_name(object_id) from sys.sql_modules where uses_quoted_identifier = 0`. Correct these in an earlier release.
+- **A foreign key to `FullName`** cannot refer to a filtered index (Msg 1776): add it in the breaking script, after the plain one.
+- A unique constraint on `Name` is the same: `drop constraint UQ_Users_Name` instead of `drop index`.
 
 **A column that moves to another table, SQL Server** (verified on SQL Server 2017 and 2025): `dbo.Person.PhoneNumber` becomes a row of `dbo.PersonPhones`. The versions, the tests and the breaking script are as above, and the sync needs a trigger on each table:
 
@@ -212,9 +249,10 @@ as
 - **Both directions.** With the first trigger alone the old application does not see what the new one writes, neither side by side nor after a rollback.
 - **Each trigger stops its own second call, with `@@procid`.** Not `trigger_nestlevel(object_id('<the other trigger>'))`: `object_id` is null for a user that has only `execute` on the procedures, so every write fails with Msg 217. As the owner it works, and tests run as the owner: write one that does `execute as user`.
 - **The unique index**: one row of the new table for the old column. Without it the triggers write one value over the other. The new application switches the primary row in one `update`, or clears the old one first.
+- **A unique index on the old column** needs a filter before the new application runs. It inserts the person first and the phone next, and a plain index allows one person without a phone (Msg 2601). In the migration of the triggers: `create unique index UX_Person_PhoneNumber on dbo.Person ( PhoneNumber ) where PhoneNumber is not null with ( drop_existing = on );`. A unique index on the phone of the new table needs none: the trigger inserts whole rows.
 - **The copy sets the old column**, `set PhoneNumber = PhoneNumber`: an `update` of another column copies nothing, without an error.
 - **`OUTPUT` without `INTO`** (Msg 334) now fails on the new table too: the new application needs `HasTrigger` in its model for `dbo.PersonPhones`.
-- **The breaking script drops both triggers** before the column. One that is left fails every write of the new table (Msg 207).
+- **The breaking script drops both triggers** before the column. One that is left fails every write of the new table (Msg 207). The trigger of the new table first: a write of the new application locks the new table, then the old one, and with the triggers dropped in the other order the two deadlock (Msg 1205). In this order it is rare, not impossible: the application retries Msg 1205, or `Breaking` runs at a quiet time.
 
 **Example, PostgreSQL** (verified on PostgreSQL 13 and 19): `users.name` becomes `full_name`, in the same files as on SQL Server. The table before:
 
@@ -345,6 +383,7 @@ alter table users drop column name;
 
 What to keep: the breaking script in the version of the copy, the setup with the trigger off, and the constraints and indexes of the old column, as on SQL Server. What differs:
 - **A `before` trigger sets both columns of the row**, before the `not null` check, so `name` needs no temporary default. Statements with `returning` work on a table with a trigger.
+- **A unique index on the new column is a plain one** from the start: the trigger fills the column before the index is checked, and the index allows many `NULL`.
 - **The trigger compares the values.** When equality of the column ignores case, a change of case only is lost: compare `new.full_name::text` for `citext`, `new.full_name collate "C"` for a nondeterministic collation, in both comparisons.
 - **The copy is a `do` block alone in its file**, with `None` in its settings: otherwise its `commit` fails (Section 16).
 - **`set not null` reads the whole table under an exclusive lock**, 0.1 s on 2 million rows. When that is too long, add two versions after the copy, one statement in each file, and put the breaking script into the last one, `005.breaking.sql`. In one file the two statements are one transaction, and `validate` reads the table under the exclusive lock of `add constraint`.

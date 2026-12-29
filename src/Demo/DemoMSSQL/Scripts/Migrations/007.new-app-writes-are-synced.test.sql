@@ -17,6 +17,17 @@ values ( 1004, '+1-202-555-0124', 0, '2026-01-03', '2026-01-03' );
 
 update dbo.PersonPhones set IsPrimary = 1 - IsPrimary where PersonId = 1004;
 
+-- Act: two new persons in one statement, their phones in the next one
+insert into dbo.Person ( FirstName, LastName, CreatedUtc, ModifiedUtc )
+values
+	  ( 'Finn', 'Evans', '2026-01-03', '2026-01-03' )
+	, ( 'Gina', 'Evans', '2026-01-03', '2026-01-03' );
+
+insert into dbo.PersonPhones ( PersonId, PhoneNumber, IsPrimary, CreatedUtc, ModifiedUtc )
+values
+	  ( 1005, '+1-202-555-0125', 1, '2026-01-03', '2026-01-03' )
+	, ( 1006, '+1-202-555-0126', 1, '2026-01-03', '2026-01-03' );
+
 -- Act: a change of a person, not of the phone
 update dbo.Person set LastName = 'Clark' where PersonId > 1000;
 
@@ -35,4 +46,6 @@ from ( values
 	, ( 1003, null, null, null )
 	, ( 1004, '+1-202-555-0124', '+1-202-555-0104', 0 )
 	, ( 1004, '+1-202-555-0124', '+1-202-555-0124', 1 )
+	, ( 1005, '+1-202-555-0125', '+1-202-555-0125', 1 )
+	, ( 1006, '+1-202-555-0126', '+1-202-555-0126', 1 )
 ) v ( PersonId, OldColumn, PhoneNumber, IsPrimary );

@@ -123,6 +123,7 @@ What to keep when you change the example:
 - **`update(PhoneNumber)`.** Without it every update of a person, of the name too, writes the phone again: more locks, and more deadlocks with the new application.
 - **`trigger_nestlevel(@@procid)`.** Do not look for the other trigger by its name: `object_id()` of a trigger is `null` for an application that may only execute procedures. The check is then skipped, and every write of a phone fails with Msg 217, but not when you test it as the owner of the database.
 - **The unique index.** With two primary phones of one person the triggers write one number over the other. The index makes the insert of the second one fail.
+- **A unique index on the old column**, if yours has one, needs a filter. The new application inserts the person first and the phone next, and a unique index of SQL Server allows only one person without a phone. Recreate it in the migration of the triggers: `create unique index UX_Person_PhoneNumber on dbo.Person ( PhoneNumber ) where PhoneNumber is not null with ( drop_existing = on )`.
 
 !!! warning "SQL Server: `OUTPUT` without `INTO`"
     A statement with `OUTPUT` and without `INTO` fails on a table with an enabled trigger (Msg 334). So the migration that creates the sync trigger breaks a running application, or a procedure, that has such a statement for that table. Remove these statements in an earlier release. EF Core 7 and later writes them by default: declare the trigger in the model of that earlier release, `modelBuilder.Entity<Person>().ToTable(t => t.HasTrigger("TMP_DataMigration_Person_To_PersonPhones"))`.
@@ -243,15 +244,19 @@ drop proc if exists dbo.GetUsers_v1
 ```sql
 -- Migrations/008.breaking.sql
 -- Both triggers: one that is left fails every write of a phone once the column is gone
-drop trigger if exists dbo.TMP_DataMigration_Person_To_PersonPhones
+-- The trigger of the new table first: a write of the new application locks dbo.PersonPhones and then, in this
+-- trigger, dbo.Person. Dropped in the other order, the two can deadlock, and the application gets Msg 1205.
+drop trigger if exists dbo.TMP_DataMigration_PersonPhones_To_Person
 go
 
-drop trigger if exists dbo.TMP_DataMigration_PersonPhones_To_Person
+drop trigger if exists dbo.TMP_DataMigration_Person_To_PersonPhones
 go
 
 alter table dbo.Person drop column if exists PhoneNumber
 go
 ```
+
+Even in this order a write of the application is, rarely, the victim of a deadlock with `drop trigger`: let the application retry Msg 1205, or run the breaking phase at a quiet time.
 
 The old procedure version is dropped by a breaking script of the Code folder, next to its file; legacy columns and sync triggers by the breaking script of the migration that uses them last (`<version>.breaking.sql`). In the example it is the copy, so the script is `008.breaking.sql`. With `007.breaking.sql` the triggers and the column could be gone before the copy runs: see [With and without the earlier breaking scripts](breaking-changes.md#with-and-without-the-earlier-breaking-scripts). Code breaking scripts run on every breaking deployment, so write them with `if exists`. See [Dropping an old procedure version](breaking-changes.md#dropping-an-old-procedure-version).
 
