@@ -2,8 +2,16 @@
 type: bug
 priority: low
 created: 2026-12-29
+rejected: 2026-12-29
 ---
 # A test that creates a table with `select into` can run in parallel
+
+## Rejected
+Maintainer, 2026-12-29: rejected. The detector does miss these texts, but no wrong result came of it, and they are rare: they need more than one thread too. The code and the docs stay as they are; a code review does not report it again.
+
+- A test must run alone because of a replaced procedure, which another session can run before the rollback. A table is protected by its locks: in the experiment (see Notes) the test next to it waited for the rollback and then got the right result.
+- What is left is a longer wait, a timeout or a deadlock. A test that fails in the parallel run runs again alone anyway (0099-08).
+- The fix has a price: harmless tests would run alone, for example with `output inserted.Id into dbo.Log` or, in PL/pgSQL, `select x into v`.
 
 ## Problem
 Found by a code review of the branch `more-test-frameworks`, after 1018 to 1022 were closed.
@@ -43,3 +51,15 @@ Both list the words that DbLive looks for:
 - The class is not in 2.0.0.
 - `grant select on t to u` gives `false` too. The docs do not name `grant`, `revoke` and `deny`, and whether a test with one disturbs another test was not tried, so it is not part of this task.
 - In PL/pgSQL `select x into v` sets a variable. Counted as a change it makes the test run alone, which is the safe side.
+- 2026-12-29, verified on SQL Server 2025 with `sqlcmd`, without DbLive. Session 1 changes the object in a `Serializable` transaction and keeps it open for some seconds, session 2 then calls a procedure that reads the object:
+
+  | Session 1 | Session 2 |
+  | --- | --- |
+  | replaces a procedure and calls it (for comparison) | gets the result of the replacement at once, 7 instead of 20 |
+  | `select * into dbo.Copy from dbo.T` | waits, then `Invalid object name 'dbo.Copy'`, which is right after the rollback |
+  | `drop table #t, dbo.Real` | waits, then gets the original row |
+  | `drop table #t, dbo.Real`, then `select 7 as Id into dbo.Real` | waits, then gets the original row |
+
+  `create table dbo.Copy`, which the detector finds, behaves like `select into`. A query of `sys.tables` or `object_id` in session 2 waits too.
+- In the first run session 2 got its right answer in the second and the fourth case about 2 seconds before the rollback was due. The output of session 1 was not kept, so the reason is not known. In three more runs of the last three cases it waited until the rollback each time.
+- Not tried on PostgreSQL.
