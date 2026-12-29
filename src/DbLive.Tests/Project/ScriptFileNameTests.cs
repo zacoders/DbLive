@@ -90,6 +90,13 @@ public partial class ScriptFileNameTests
 	[InlineData("Migrations/007.phones.spec.sql", "007.phones.test.sql", "007.phones-spec.sql")]
 	[InlineData("Migrations/007.t.phones.sql", "007.phones.test.sql", "007.t-phones.sql")]
 	[InlineData("Migrations/007.test.phones.sql", "007.phones.test.sql", "007.test-phones.sql")]
+	// a test word first and the type of a script last (1020): no name of a test, which the author would take for a breaking script.
+	[InlineData("Migrations/007.test.phones.breaking.sql", "007.test-phones.breaking.sql", null)]
+	[InlineData("Migrations/007.t.phones.b.sql", "007.t-phones.breaking.sql", null)]
+	[InlineData("Migrations/007.test.phones.migration.sql", "007.test-phones.sql", null)]
+	[InlineData("Migrations/007.test.setup.breaking.sql", "007.test-setup.breaking.sql", null)]
+	[InlineData("Migrations/007.test.breaking.sql", "007.breaking.sql", "007.setup.test.sql")]
+	[InlineData("Migrations/007.test.migration.sql", "007.migration.sql", "007.setup.test.sql")]
 	[InlineData("Migrations/007.b.test.sql", "007.breaking.sql", null)]
 	[InlineData("Migrations/007.migration.test.sql", "007.migration.sql", null)]
 	[InlineData("Migrations/007.setup.tests.sql", "007.setup.test.sql", null)]

@@ -80,6 +80,11 @@ public class MigrationFileNameParserTests
 	[InlineData("001.phones.u.sql")]
 	[InlineData("001.migration.undo.sql")]
 	[InlineData("001.phones.undo.settings.json")]
+	// an empty part next to the word (1020)
+	[InlineData("001..undo..sql")]
+	[InlineData("001..undo.sql")]
+	[InlineData("001.phones.undo..sql")]
+	[InlineData("001.undo..settings.json")]
 	public void Throws_When_File_Is_Undo_Script(string file)
 	{
 		// run as a migration, the file would undo its own version.
@@ -93,7 +98,9 @@ public class MigrationFileNameParserTests
 
 	[Theory]
 	[InlineData("001.phones.undo.sql", "001.phones-undo.sql")]
+	[InlineData("001.phones.undo..sql", "001.phones-undo.sql")]
 	[InlineData("001.undo.sql", null)]
+	[InlineData("001..undo..sql", null)]
 	[InlineData("001.phones.undo.settings.json", null)]
 	public void Undo_Script_That_Was_A_Migration_In_DbLive_2_Gets_Its_New_Name(string file, string? migrationName)
 	{
@@ -146,6 +153,7 @@ public class MigrationFileNameParserTests
 	[InlineData("007.breaking.sql", "007.breaking.s.json", "007.breaking.settings.json")]
 	[InlineData("007.breaking.sql", "007.breaking.json", "007.breaking.settings.json")]
 	[InlineData("007.b.drop-phone.sql", "007.b.settings.json", "007.drop-phone.breaking.settings.json")]
+	[InlineData("007.test.phones.breaking.sql", "007.test.phones.breaking.settings.json", "007.test-phones.breaking.settings.json")]
 	public void Settings_File_Has_The_Name_Of_Its_Breaking_Script(string script, string settings, string? rightName)
 	{
 		AssertSettings(["007.phones.sql", script], settings, ScriptFileType.BreakingSettings, rightName);

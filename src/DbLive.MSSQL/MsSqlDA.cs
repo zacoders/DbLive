@@ -434,11 +434,48 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	internal const string UserNotRevertedWithoutTransaction = "What the script did stays: it ran without a transaction of DbLive.";
 
-	// a transaction that the script left open would go back to the pool with the connection: SQL Server rolls it back when the session
-	// is reused (sp_reset_connection), and until then it keeps its locks. Reads the state before the rollback. Neither statement opens a
-	// transaction when the script turned IMPLICIT_TRANSACTIONS on: a select without a table does not.
-	private const string RollbackOpenTransactionSql =
-		"select current_transaction_id() as Id, @@trancount as TranCount; if @@trancount > 0 rollback transaction;";
+	internal const string RollbackGoesOn =
+		"The rollback took longer than the command timeout, and DbLive did not wait for its end: "
+		+ "SQL Server goes on with it, and what the script locked stays locked until then.";
+
+	// the state after a script without a transaction of DbLive. Opens no transaction when the script turned IMPLICIT_TRANSACTIONS on: a
+	// select without a table does not.
+	private const string ReadTransactionStateSql = "select current_transaction_id() as Id, @@trancount as TranCount;";
+
+	/// <summary>
+	/// Rolls back a transaction that the script left open. It would go back to the pool with the connection: SQL Server rolls it back when
+	/// the session is reused (<c>sp_reset_connection</c>), and until then it keeps its locks.
+	/// <para>
+	/// A command of its own, after the read of the state, and it does not throw: the rollback of a long script can take longer than the
+	/// command timeout, and what the script did wrong is known already. In one command with the read a timeout hid it (verified, 1020). Not
+	/// without a timeout either: DbLive would wait for a server that does not answer without end.
+	/// </para>
+	/// </summary>
+	/// <returns>False when the rollback failed, most likely by the command timeout. SQL Server ends it all the same.</returns>
+	private static async Task<bool> TryRollbackLeftOpenAsync(SqlConnection sqlConnection)
+	{
+		// closed: the session is gone, and its transaction with it (RevertUserAsync). Dapper would open the connection again.
+		if (sqlConnection.State != ConnectionState.Open) return true;
+
+		try
+		{
+			_ = await sqlConnection.ExecuteAsync("if @@trancount > 0 rollback transaction;").ConfigureAwait(false);
+			return true;
+		}
+		catch (Exception)
+		{
+			// SqlClient closes the connection when the server does not confirm the cancel in 5 seconds. Otherwise it stays open, and the
+			// session must not go back to the pool: its transaction may be open.
+			if (sqlConnection.State == ConnectionState.Open)
+			{
+				await EndSessionAsync(sqlConnection).ConfigureAwait(false);
+			}
+			return false;
+		}
+	}
+
+	private static DbLiveTransactionLeftOpenException LeftOpen(string rolledBack, bool rollbackEnded, DbLiveSqlException? scriptError = null) =>
+		new(LeftOpenCause, rollbackEnded ? rolledBack : $"{rolledBack} {RollbackGoesOn}", scriptError);
 
 	/// <summary>
 	/// Runs a script without a transaction of DbLive, and fails when the script left a transaction of its own open: <c>BEGIN TRANSACTION</c>
@@ -467,9 +504,10 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 		(TransactionGuardState end, bool showPlanLeftOn) = await ReadStateAfterScriptAsync(
 			sqlConnection,
-			RollbackOpenTransactionSql,
+			ReadTransactionStateSql,
 			afterError: false
 		).ConfigureAwait(false);
+		bool rollbackEnded = end.TranCount == 0 || await TryRollbackLeftOpenAsync(sqlConnection).ConfigureAwait(false);
 
 		// first: SQL Server did not run a COMMIT after SHOWPLAN, so it is the cause of the open transaction too.
 		if (showPlanLeftOn)
@@ -479,7 +517,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 		if (end.TranCount > 0)
 		{
-			throw new DbLiveTransactionLeftOpenException(LeftOpenCause, LeftOpenWithoutTransaction);
+			throw LeftOpen(LeftOpenWithoutTransaction, rollbackEnded);
 		}
 
 		if (end.UserNotReverted)
@@ -693,7 +731,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 		TransactionGuardState state = new(reader.GetInt64(0), reader.GetInt32(1))
 		{
-			// only GetEndTestGuardSql reads it.
+			// only EndTestGuardSql reads it.
 			MarkerExists = reader.FieldCount > 2 && reader.GetInt32(2) == 1
 		};
 
@@ -729,15 +767,12 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// without a transaction would not fail then, and the test would hide the bug (1009).
 	private const string StartTestGuardSql = CreateCommitMarkerSql + "select current_transaction_id() as Id, @@trancount as TranCount;";
 
-	// after a test, and after an error of setup.test.sql: everything in one command, also the rollback of a transaction that is not the one
-	// of DbLive or that the test left open. Not of the one of DbLive when the test kept it: the scope rolls it back.
-	// The numbers are in the text: with parameters SqlClient runs the SQL through sp_executesql (EndTransactionGuardAsync).
+	// after a test, and after an error of setup.test.sql.
 	// The setting is off for the session of the pool: setup.test.sql runs with it on, and a test can turn it on.
-	private static string GetEndTestGuardSql(TransactionGuardState start) => string.Create(CultureInfo.InvariantCulture, $"""
+	private const string EndTestGuardSql = """
 		select current_transaction_id() as Id, @@trancount as TranCount, iif(object_id('tempdb..#dblive_transaction') is null, 0, 1) as MarkerExists;
-		if @@trancount > 0 and (current_transaction_id() <> {start.Id} or @@trancount > {start.TranCount}) rollback transaction;
 		set implicit_transactions off;
-		""");
+		""";
 
 	private sealed record TransactionGuardState(long Id, int TranCount)
 	{
@@ -758,10 +793,17 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	}
 
 	/// <param name="Result">What the script did with the transaction of DbLive.</param>
-	/// <param name="Committed">The script ended the transaction with a commit. Known only after a test (<see cref="GetEndTestGuardSql"/>).</param>
+	/// <param name="Committed">The script ended the transaction with a commit. Known only after a test (<see cref="EndTestGuardSql"/>).</param>
 	/// <param name="ShowPlanLeftOn">The script left SHOWPLAN on.</param>
 	/// <param name="UserNotReverted">The script did not go back from EXECUTE AS.</param>
-	private sealed record TransactionGuardEnd(TransactionGuardResult Result, bool Committed, bool ShowPlanLeftOn, bool UserNotReverted);
+	/// <param name="RollbackEnded">False when DbLive did not wait for the end of the rollback (<see cref="TryRollbackLeftOpenAsync"/>).</param>
+	private sealed record TransactionGuardEnd(
+		TransactionGuardResult Result,
+		bool Committed,
+		bool ShowPlanLeftOn,
+		bool UserNotReverted,
+		bool RollbackEnded
+	);
 
 	/// <summary>
 	/// Runs a script in the transaction of DbLive, the ambient one or the own transaction of a code file, and fails when the script ended
@@ -859,7 +901,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 				// error skipped the COMMIT.
 				if (end?.Result == TransactionGuardResult.LeftOpen && sqlException.TestError?.Code == TransactionCountErrorCode)
 				{
-					throw new DbLiveTransactionLeftOpenException(LeftOpenCause, LeftOpenInTransaction, sqlException);
+					throw LeftOpen(LeftOpenInTransaction, end.RollbackEnded, sqlException);
 				}
 			}
 
@@ -875,17 +917,18 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		if (end.Result == TransactionGuardResult.Ended) throw new DbLiveTransactionEndedException(TransactionEndedExample);
 		if (end.ShowPlanLeftOn) throw new DbLiveShowPlanLeftOnException(LeftOpenInTransaction);
-		if (end.Result == TransactionGuardResult.LeftOpen) throw new DbLiveTransactionLeftOpenException(LeftOpenCause, LeftOpenInTransaction);
+		if (end.Result == TransactionGuardResult.LeftOpen) throw LeftOpen(LeftOpenInTransaction, end.RollbackEnded);
 		if (end.UserNotReverted) throw new DbLiveUserNotRevertedException(LeftOpenInTransaction);
 	}
 
 	// another ID: the script ended the transaction of DbLive, and what is open now is a transaction that it began after that, with
 	// IMPLICIT_TRANSACTIONS also without BEGIN TRANSACTION. The same ID and more open transactions: the script began one and did not commit
 	// it, and the commit of DbLive would only lower the count. Either is rolled back, the whole transaction: SQL Server cannot roll back a
-	// nested one alone. So nothing of it stays, and the caller finds no transaction on the connection.
+	// nested one alone. So nothing of it stays, and the caller finds no transaction on the connection. Not the one of DbLive when the script
+	// kept it: the caller ends it.
 	// The states are compared here and not in SQL: with parameters SqlClient runs the SQL through sp_executesql, where a rollback raises
 	// Msg 266 and the SET ends with the call.
-	// isTest: after a test, and after an error of setup.test.sql, nothing runs in the transaction any more (GetEndTestGuardSql).
+	// isTest: after a test, and after an error of setup.test.sql, nothing runs in the transaction any more (EndTestGuardSql).
 	private static async Task<TransactionGuardEnd> EndTransactionGuardAsync(
 		SqlConnection sqlConnection,
 		TransactionGuardState start,
@@ -895,7 +938,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		(TransactionGuardState end, bool showPlanLeftOn) = await ReadStateAfterScriptAsync(
 			sqlConnection,
-			isTest ? GetEndTestGuardSql(start) : EndTransactionGuardSql,
+			isTest ? EndTestGuardSql : EndTransactionGuardSql,
 			afterError
 		).ConfigureAwait(false);
 
@@ -904,17 +947,15 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			: end.TranCount > start.TranCount ? TransactionGuardResult.LeftOpen
 			: TransactionGuardResult.Kept;
 
-		// closed: the session is gone, and its transaction with it (RevertUserAsync). Dapper would open the connection again.
-		if ((result != TransactionGuardResult.Kept || end.UserNotReverted) && !isTest && sqlConnection.State == ConnectionState.Open)
-		{
-			_ = await sqlConnection.ExecuteAsync("if @@trancount > 0 rollback transaction;").ConfigureAwait(false);
-		}
+		bool isLeftOpen = end.TranCount > 0 && (result != TransactionGuardResult.Kept || end.UserNotReverted);
+		bool rollbackEnded = !isLeftOpen || await TryRollbackLeftOpenAsync(sqlConnection).ConfigureAwait(false);
 
 		return new TransactionGuardEnd(
 			result,
 			Committed: result == TransactionGuardResult.Ended && end.MarkerExists,
 			showPlanLeftOn,
-			end.UserNotReverted
+			end.UserNotReverted,
+			rollbackEnded
 		);
 	}
 
@@ -941,7 +982,11 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		try
 		{
-			_ = await ReadStateAfterScriptAsync(sqlConnection, RollbackOpenTransactionSql, afterError: true).ConfigureAwait(false);
+			(TransactionGuardState end, _) = await ReadStateAfterScriptAsync(sqlConnection, ReadTransactionStateSql, afterError: true).ConfigureAwait(false);
+			if (end.TranCount > 0)
+			{
+				_ = await TryRollbackLeftOpenAsync(sqlConnection).ConfigureAwait(false);
+			}
 		}
 		catch (Exception)
 		{
@@ -1037,6 +1082,9 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	[GeneratedRegex("[0-9]+")]
 	private static partial Regex NumberRegex();
 
+	// up to this severity it is a message and not an error.
+	private const int MaxMessageSeverity = 10;
+
 	// SQL Server ends the session after an error of this severity, SqlClient gives a broken connection the same: not an error to expect.
 	private const int ConnectionBrokenSeverity = 20;
 
@@ -1083,14 +1131,14 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// The part of the text of an error that is the same in every test database (<see cref="SqlTestError.TextToExpect"/>). A test database
 	/// has a random name, and the texts of some errors have it: <c>The conflict occurred in database "DbLive--1f0c", table ...</c>. SQL Server
 	/// gives the name of a violated constraint only in the text: <c>constraint "CK_Users_Name"</c>, <c>constraint 'PK_Users'</c>,
-	/// <c>unique index 'IX_Users_Name'</c>.
+	/// <c>unique index 'IX_Users_Name'</c>. The number that SQL Server gives a temporary table or a table variable changes too.
 	/// </summary>
 	internal static string GetTextToExpect(int number, string message, string database)
 	{
 		Match match = number switch
 		{
-			// CHECK, FOREIGN KEY and REFERENCE; PRIMARY KEY and UNIQUE KEY. The name is the first text in quotes, in other languages too.
-			547 or 2627 => QuotedNameRegex().Match(message),
+			// CHECK, FOREIGN KEY and REFERENCE; PRIMARY KEY and UNIQUE KEY.
+			547 or 2627 => ConstraintNameRegex().Match(message),
 			2601 => UniqueIndexRegex().Match(message),
 			// Cannot insert the value NULL into column 'Name', table '<database>.dbo.Users'; ...
 			515 => UpToColumnRegex().Match(message),
@@ -1104,11 +1152,19 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			return generated.Success ? generated.Groups["text"].Value : text;
 		}
 
-		return SqlTestError.WithoutDatabaseName(message, database);
+		Match temporaryTable = TemporaryTableRegex().Match(message);
+		return SqlTestError.WithoutDatabaseName(temporaryTable.Success ? temporaryTable.Groups["text"].Value : message, database);
 	}
 
-	[GeneratedRegex("""["'](?<text>[^"']+)["']""")]
-	private static partial Regex QuotedNameRegex();
+	// the first sentence has the name of the constraint in every language of the server (sys.messages of SQL Server 2025, 1020), before or
+	// after its type. Most languages put it in quotes, each in its own: "CK_A", 'CK_A', « CK_A », „CK_A”, “CK_A”. An apostrophe after a letter
+	// is no quote: L'instruction INSERT, L'istruzione INSERT. Czech, Dutch, Finnish, Norwegian and Swedish (2627) have no quotes around the
+	// name, but some have them around the column in the next sentence: the text is the whole first sentence then.
+	[GeneratedRegex("""
+		^[^.]*? (?: "(?<text>[^"]+)" | (?<!\p{L})'(?<text>[^']+)' | «\s*(?<text>[^»]+?)\s*» | [„“](?<text>[^”]+)” )
+		| ^(?<text>.+?)\.\s
+		""", RegexOptions.IgnorePatternWhitespace)]
+	private static partial Regex ConstraintNameRegex();
 
 	[GeneratedRegex("unique index '(?<text>[^']+)'")]
 	private static partial Regex UniqueIndexRegex();
@@ -1117,9 +1173,19 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	private static partial Regex UpToColumnRegex();
 
 	// CK__Users__Name__4BAC3F29, PK__Users__3214EC073C3D6219: the name of a constraint without one in the script ends with a number that
-	// is another one in every database (verified).
-	[GeneratedRegex("^(?<text>(CK|FK|PK|UQ)__.*__)([0-9A-F]{8}|[0-9A-F]{16})$", RegexOptions.ExplicitCapture)]
+	// is another one in every database (verified). PK__#A2DC6CD__3214EC07954F3F76, CK__#A6ACFDB8__Id__A7A121F1: a constraint of a table
+	// variable, which has a number instead of a name, another one in every run. Not at the start in a sentence (ConstraintNameRegex).
+	[GeneratedRegex("""
+		^(?<text>.*?\b(CK|FK|PK|UQ)__ ( \#(?=[0-9A-F]{7,8}__) | .*__(?=([0-9A-F]{8}|[0-9A-F]{16})\b) ))
+		""", RegexOptions.IgnorePatternWhitespace | RegexOptions.ExplicitCapture)]
 	private static partial Regex GeneratedConstraintNameRegex();
+
+	// table 'tempdb.dbo.#orders____...____000000000003': the name of a temporary table is filled up with underscores and ends with a number.
+	// table 'tempdb.dbo.#B312D49D': a table variable has only a number. Both are other numbers in the next run. The text ends before the number.
+	[GeneratedRegex("""
+		^(?<text>.*? tempdb\.dbo\.\# ( (?=[0-9A-F]{8}\b) | [^'"”]+?(?=_*[0-9A-F]{12}\b) ))
+		""", RegexOptions.IgnorePatternWhitespace | RegexOptions.ExplicitCapture)]
+	private static partial Regex TemporaryTableRegex();
 
 	// adds each result set to results when it is read. The reader is closed when it returns: the connection takes no other command while
 	// a reader is open.
@@ -1211,8 +1277,11 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			}
 		}
 
+		// Errors has the messages of the script too, after its errors: PRINT, a raiserror of a low severity, a warning (verified, 1020).
 		bool HasOnlyErrorsToSkip(SqlException e) =>
-			e.Errors.Cast<SqlError>().All(err => IsTransactionCountErrorOfTest(err.Number, err.Message, tranCount));
+			e.Errors.Cast<SqlError>().All(err =>
+				err.Class <= MaxMessageSeverity || IsTransactionCountErrorOfTest(err.Number, err.Message, tranCount)
+			);
 	}
 
 	// resultSetNumber: the number of the result set among those of the script, from 1, for the error of a value.

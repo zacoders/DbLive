@@ -350,6 +350,14 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 			// no other error: the transaction ended, and that is all.
 			["alone"] = ("exec dbo.Swallow; select 'no-error' as assert;", ended),
 			["alone-after-rows"] = ("select 1 as a; exec dbo.Swallow; select 'no-error' as assert;", ended),
+			// 1020: a message after it is no error of the code either.
+			["alone-then-print"] = ("exec dbo.Swallow; print 'after'; select 'no-error' as assert;", ended),
+			["alone-then-raiserror-10"] = ("exec dbo.Swallow; raiserror('after', 10, 1) with nowait; select 'no-error' as assert;", ended),
+			["alone-then-null-warning"] = (
+				"exec dbo.Swallow; declare @n int = ( select sum(x) from ( values (1), (null) ) as t ( x ) ); select 'no-error' as assert;",
+				ended
+			),
+			["then-print-and-the-error"] = ($"{ExpectBoom} exec dbo.Swallow; print 'after'; throw 50001, 'boom', 1;", null),
 			["alone-with-expect"] = ($"{ExpectBoom} exec dbo.Swallow;", ended),
 			["alone-with-expect-of-it"] = ("select 'error' as expect, 266 as code; exec dbo.Swallow;", ended),
 			// the try around the call catches Msg 266, so the code does not come to its own error.
@@ -574,6 +582,26 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 			["unnamed-primary-key"] = ("insert into dbo.Unnamed ( Id, Name, Email ) values ( 1, 'a', 'x' ), ( 1, 'b', 'y' );", "'PK__Unnamed__' as message"),
 			["unnamed-unique"] = ("insert into dbo.Unnamed ( Id, Name, Email ) values ( 1, 'a', 'x' ), ( 2, 'b', 'x' );", "'UQ__Unnamed__' as message"),
 			["unnamed-foreign-key"] = ("insert into dbo.Unnamed ( Id, Name, CustomerId ) values ( 1, 'a', 5 );", "'FK__Unnamed__Custome__' as message"),
+			// 1020
+			["table-variable"] = ("declare @t table ( Id int primary key ); insert into @t values ( 1 ), ( 1 );", "'PK__#' as message"),
+			["table-variable-truncated"] = (
+				"declare @t table ( N varchar(3) ); insert into @t values ( 'abcdef' );",
+				"'String or binary data would be truncated in table ''tempdb.dbo.#' as message"
+			),
+			["temporary-table-truncated"] = (
+				"create table #orders ( N varchar(3) ); insert into #orders values ( 'abcdef' );",
+				"'String or binary data would be truncated in table ''tempdb.dbo.#orders' as message"
+			),
+			["french-check"] = ("set language French; insert into dbo.Users ( Id, Name ) values ( 1, '' );", "'CK_Users_Name' as message"),
+			["french-primary-key"] = ("set language French; insert into dbo.Customers ( Id ) values ( 1 ), ( 1 );", "'PK_Customers' as message"),
+			["italian-foreign-key"] = (
+				"set language Italian; insert into dbo.Users ( Id, Name, CustomerId ) values ( 1, 'a', 5 );",
+				"'FK_Users_Customers' as message"
+			),
+			["czech-check"] = (
+				"set language Czech; insert into dbo.Users ( Id, Name ) values ( 1, '' );",
+				"N'Příkaz INSERT způsobil konflikt s omezením CHECK s názvem CK_Users_Name' as message"
+			),
 			["execute-denied"] = (
 				"create user NoRights without login; execute as user = 'NoRights'; exec dbo.NoHandler @Id = -1;",
 				"'The EXECUTE permission was denied on the object ''NoHandler'', database ''' as message"

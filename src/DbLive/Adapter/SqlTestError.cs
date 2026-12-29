@@ -17,7 +17,8 @@ internal sealed record SqlTestError
 
 	/// <summary>
 	/// The part of <see cref="Message"/> to state in a test: the name of the violated constraint, or the text. Without what differs from
-	/// one test database to the next: the name of the database, the end of a constraint name that SQL Server generated.
+	/// one test database or run to the next: the name of the database, the end of a constraint name that SQL Server generated, the number of
+	/// a temporary table.
 	/// </summary>
 	public required string TextToExpect { get; init; }
 

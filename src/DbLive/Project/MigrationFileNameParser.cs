@@ -145,7 +145,11 @@ internal static class MigrationFileNameParser
 		string first = names[0];
 		string last = names[^1];
 
-		if (IsTestWord(first) || IsTestWord(last) || (names.Length > 1 && (Is(last, "tests") || Is(last, "spec"))))
+		// "007.test.phones.breaking.sql": the last part is the type of a script, so the first one belongs to the name. Under the name of a
+		// migration the breaking script would run before the application is replaced.
+		bool isScript = names.Length > 2 && GetScriptType(last) is not null;
+
+		if (!isScript && (IsTestWord(first) || IsTestWord(last) || (names.Length > 1 && (Is(last, "tests") || Is(last, "spec")))))
 		{
 			return FindTestProblem(version, names);
 		}
@@ -220,9 +224,10 @@ internal static class MigrationFileNameParser
 		bool isTypeLast = names.Length > nameStart && (IsTestWord(names[^1]) || Is(names[^1], "tests") || Is(names[^1], "spec"));
 		string testName = string.Join('-', names[nameStart..(isTypeLast ? ^1 : ^0)]);
 
-		// "007.b.test.sql": DbLive 2 read it as a breaking script with the name "test".
-		ScriptFileType scriptType = GetScriptType(first) ?? ScriptFileType.Migration;
-		string scriptName = GetScriptName(scriptType, version, GetScriptType(first) is null ? names : []);
+		// "007.b.test.sql": DbLive 2 read it as a breaking script with the name "test". "007.test.breaking.sql" has the two types too.
+		ScriptFileType? typeInName = GetScriptType(first) ?? GetScriptType(names[^1]);
+		ScriptFileType scriptType = typeInName ?? ScriptFileType.Migration;
+		string scriptName = GetScriptName(scriptType, version, typeInName is null ? names : []);
 		string otherwise = $" If the file is the {(scriptType == ScriptFileType.Breaking ? "breaking script" : "migration")}, name it '{scriptName}'.";
 
 		if (testName.Length == 0 || IsTypeWord(testName) || IsUndoWord(testName))
@@ -315,12 +320,13 @@ internal static class MigrationFileNameParser
 
 	/// <summary>
 	/// DbLive has no undo scripts: an undo file left in the project would run as a migration and undo its own version. The word is the
-	/// first or the last part after the version: <c>007.undo.sql</c>, <c>007.phones.undo.sql</c>, <c>007.undo.settings.json</c>.
+	/// first or the last part after the version: <c>007.undo.sql</c>, <c>007.phones.undo.sql</c>, <c>007.undo.settings.json</c>. An empty
+	/// part does not count: <c>007..undo..sql</c>.
 	/// </summary>
 	/// <exception cref="UndoNotSupportedException"/>
 	private static void ThrowIfUndo(string relativePath)
 	{
-		string[] names = GetParts(relativePath)[1..];
+		string[] names = [.. GetParts(relativePath)[1..].Where(name => !string.IsNullOrWhiteSpace(name))];
 
 		if (IsJson(relativePath) && names.Length > 0 && (Is(names[^1], "settings") || Is(names[^1], "s")))
 		{
