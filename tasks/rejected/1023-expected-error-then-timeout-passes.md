@@ -2,8 +2,12 @@
 type: bug
 priority: medium
 created: 2026-12-29
+rejected: 2026-12-29
 ---
 # SQL Server: a test with `expect` passes although it ran out of time after the error
+
+## Rejected
+Maintainer, 2026-12-29: rejected. A test whose code goes on after the expected error and then hangs is the problem of its author. When either the error or the timeout can come first, the author sorts it out, not DbLive. The code and the docs stay as they are; a code review does not report it again.
 
 ## Problem
 Found by a code review of the branch `more-test-frameworks`, after 1018 to 1022 were closed.
@@ -47,5 +51,10 @@ None with the proposal: `docs/llms/writing-tests.txt` §8.3 and `docs/unit-testi
 - [ ] An expected error with short statements after it still passes
 
 ## Notes
+- 2026-12-29, before the rejection, on a copy of the code with SQL Server 2025 and `UnitTestItemTimeout` of 3 seconds (verified):
+  - The test passes whenever the error reaches the client before the time is over, not only when result sets follow it: also with `raiserror ... with nowait` and `waitfor`, and with an endless loop without a `select`.
+  - The command timeout of SqlClient, not the token, ends the reading when the reader is closed, and it starts again there: with the error after 2 seconds the test passes after 5.
+  - The check proposed under Fix is not reliable: 2 of 7 such tests still passed, because the reader closes at about the moment the token is cancelled. Reading the script to its end with the token after the error, then throwing the first error, failed all 7 after about 3 seconds.
+  - PostgreSQL does not have it: the script stops at its first error.
 - To check while fixing: what ends the reading when the reader is closed, the token of `ScriptTimeout` or the command timeout of SqlClient. If it is the command timeout, the token alone may not tell that the time ran out.
 - `ExecuteUnlessTestAsync` (line 368) has the same `using` and `catch`. There the script fails either way, only with the error and not with the timeout.
