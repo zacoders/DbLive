@@ -9,7 +9,8 @@ namespace DbLive.MSSQL.Tests;
 /// <summary>
 /// 1011: a script that runs <c>EXECUTE AS</c> and does not go back with <c>REVERT</c>. SQL Server raises no error for it, but kills the
 /// session when the pool gives it to the next script, which failed with <c>Cannot continue the execution because the session is in the
-/// kill state</c>. Now the script itself fails, unless it failed already or its test expects an error, and the next one runs.
+/// kill state</c>. Now the script itself fails, unless it failed already or its test expects an error, and the next one runs. 1018: also
+/// when the user does not exist any more, because the script created it in the transaction that it rolled back.
 /// </summary>
 public class ScriptLeavesUserTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
@@ -40,7 +41,8 @@ public class ScriptLeavesUserTests(SqlServerIntegrationFixture fixture, ITestOut
 		// the same name as before it, and for the login also the same tokens.
 		["same-user"] = "execute as user = 'dbo';",
 		["same-login"] = "execute as login = 'sa';",
-		// REVERT cannot go back from these two.
+		// REVERT cannot go back from these three.
+		["cookie"] = "declare @c varbinary(8000); execute as user = 'U1' with cookie into @c;",
 		["no-revert"] = "execute as user = 'U1' with no revert;",
 		["other-database"] = "execute as login = 'sa'; use tempdb;",
 	};
@@ -220,6 +222,179 @@ public class ScriptLeavesUserTests(SqlServerIntegrationFixture fixture, ITestOut
 			["code/a.sql", "code/z.sql"],
 			await ListWithoutPoolAsync("select relative_path from dblive.code where status = 'applied' and relative_path in ( 'code/a.sql', 'code/z.sql' ) order by relative_path")
 		);
+	}
+
+	// 1018: the user is created in the transaction that the script rolls back, so the session runs as a user that does not exist any more.
+	private const string CreateUser = "create user TU without login; grant execute to TU;";
+
+	[Fact]
+	public async Task Test_whose_user_is_gone_after_the_expected_error_passes_and_so_does_what_comes_next()
+	{
+		string login = $"TL-{Guid.NewGuid()}";
+		Dictionary<string, string> tests = new()
+		{
+			["rolls-back"] = $"{CreateUser} execute as user = 'TU'; {Expect} exec dbo.RollsBack;",
+			["xact-abort"] = $"set xact_abort on; {CreateUser} execute as user = 'TU'; {Expect} throw 50001, 'boom', 1;",
+			["nested"] = $"{CreateUser} execute as user = 'TU'; execute as user = 'TU'; {Expect} exec dbo.RollsBack;",
+			["cookie"] = $"{CreateUser} declare @c varbinary(8000); execute as user = 'TU' with cookie into @c; {Expect} exec dbo.RollsBack;",
+			["no-revert"] = $"{CreateUser} execute as user = 'TU' with no revert; {Expect} exec dbo.RollsBack;",
+			["login"] = $"""
+				create login [{login}] with password = 'Pa55-{Guid.NewGuid()}';
+				create user TL for login [{login}];
+				grant execute to TL;
+				execute as login = '{login}';
+				{Expect}
+				exec dbo.RollsBack;
+				""",
+			// the user of setup.test.sql: the same transaction.
+			["setup/test"] = $"execute as user = 'TU'; {Expect} exec dbo.RollsBack;",
+		};
+
+		using TempProject project = CreateProject()
+			.AddFile("Tests/next.sql", NoError)
+			.AddFile("Tests/setup/setup.test.sql", CreateUser);
+		foreach ((string name, string sql) in tests)
+		{
+			_ = project.AddFile($"Tests/{name}.sql", sql);
+		}
+
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		// whatever takes the session from the pool: only the first one after the test gets it.
+		Dictionary<string, Func<Task>> next = new()
+		{
+			["test"] = async () =>
+			{
+				TestRunResult result = await tester.RunTestAsync(Output.WriteLine, "Tests/next.sql");
+				Assert.True(result.IsSuccess, result.ErrorMessage);
+			},
+			["deployment"] = () => DeployAsync(project),
+			["connection of the application"] = async () =>
+			{
+				await using SqlConnection cnn = new(DbCnnString);
+				await cnn.OpenAsync();
+				await using SqlCommand cmd = new("select user_name()", cnn);
+				Assert.Equal("dbo", await cmd.ExecuteScalarAsync());
+			}
+		};
+
+		foreach (string name in tests.Keys)
+		{
+			foreach ((string nextName, Func<Task> run) in next)
+			{
+				TestRunResult result = await tester.RunTestAsync(Output.WriteLine, $"Tests/{name}.sql");
+				Assert.True(result.IsSuccess, $"{name}: {result.ErrorMessage}");
+
+				Exception? error = await Record.ExceptionAsync(run);
+				Assert.True(error is null, $"{nextName} after {name}: {error?.Message}");
+			}
+		}
+	}
+
+	[Fact]
+	public async Task Test_whose_user_is_gone_fails_because_its_transaction_ended_and_the_next_one_passes()
+	{
+		Dictionary<string, string> tests = new()
+		{
+			["revert"] = $"{CreateUser} {NoError} execute as user = 'TU'; rollback;",
+			["no-revert"] = $"{CreateUser} {NoError} execute as user = 'TU' with no revert; rollback;",
+			["cookie"] = $"{CreateUser} {NoError} declare @c varbinary(8000); execute as user = 'TU' with cookie into @c; rollback;",
+			["own-select"] = $"{CreateUser} execute as user = 'TU'; rollback; {NoError}",
+		};
+
+		foreach ((string name, TestRunResult result) in await RunEachBeforeAnotherAsync(tests))
+		{
+			Assert.False(result.IsSuccess, name);
+
+			if (name == "own-select")
+			{
+				// an error of the test itself: SQL Server checks the user in its first select after the rollback.
+				Assert.Contains("is not able to access the database", result.ErrorMessage);
+			}
+			else
+			{
+				Assert.Equal(UnitTestItemRunner.TransactionEndedMessage, result.ErrorMessage);
+			}
+		}
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData(" with no revert")]
+	public async Task Setup_file_whose_user_is_gone_fails_its_own_test_and_the_next_one_passes(string noRevert)
+	{
+		using TempProject project = CreateProject()
+			.AddFile("Tests/setup/setup.test.sql", $"{CreateUser} execute as user = 'TU'{noRevert}; rollback;")
+			.AddFile("Tests/setup/test.sql", NoError)
+			.AddFile("Tests/next.sql", NoError);
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		TestRunResult result = await tester.RunTestAsync(Output.WriteLine, "Tests/setup/test.sql");
+		TestRunResult next = await tester.RunTestAsync(Output.WriteLine, "Tests/next.sql");
+
+		Assert.False(result.IsSuccess);
+		Assert.Equal(UnitTestItemRunner.TransactionEndedMessage, result.ErrorMessage);
+		Assert.True(next.IsSuccess, next.ErrorMessage);
+	}
+
+	[Theory]
+	[InlineData("Migration")]
+	[InlineData("Deployment")]
+	[InlineData("None")]
+	public async Task Migration_whose_user_is_gone_fails_with_its_file_and_the_next_deployment_runs(string level)
+	{
+		// without a transaction of DbLive the script rolls back one of its own, which is no error: the user is.
+		string begin = level == "None" ? "begin transaction;" : "";
+		Type leftUser = level == "None" ? typeof(DbLiveUserNotRevertedException) : typeof(DbLiveTransactionEndedException);
+
+		Dictionary<string, (string Sql, Type Error)> migrations = new()
+		{
+			["rollback"] = ($"{begin} {CreateUser}\ngo\nexecute as user = 'TU'; rollback;", leftUser),
+			["no-revert"] = ($"{begin} {CreateUser}\ngo\nexecute as user = 'TU' with no revert; rollback;", leftUser),
+			// a setting with which SQL Server does not run the REVERT of DbLive: DbLive turns it off first.
+			["noexec"] = ($"{begin} {CreateUser}\ngo\nexecute as user = 'TU'; rollback; set noexec on;", leftUser),
+			["error"] = ($"set xact_abort on; {begin} {CreateUser} execute as user = 'TU'; throw 50001, 'boom', 1;", typeof(DbLiveSqlException)),
+		};
+
+		using TempProject project = CreateProject(level);
+		await DeployAsync(project);
+
+		foreach ((string name, (string sql, Type error)) in migrations)
+		{
+			_ = project.AddFile("Migrations/002.migration.sql", sql);
+			MigrationDeploymentException ex = await Assert.ThrowsAsync<MigrationDeploymentException>(() => DeployAsync(project));
+
+			Output.WriteLine($"{name}: {ex.Message}");
+			Assert.Contains("002.migration.sql", ex.Message);
+			Assert.IsType(error, ex.InnerException);
+			Assert.Empty(await ListWithoutPoolAsync("select version from dblive.migration where status = 'applied' and version = 2"));
+
+			// the session of the script does not go to the next deployment.
+			_ = project.AddFile("Migrations/002.migration.sql", "select 1;");
+			await DeployAsync(project);
+			_ = await ListWithoutPoolAsync("delete dblive.migration where version = 2; select 1");
+		}
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData(" with no revert")]
+	public async Task Code_file_whose_user_is_gone_fails_and_the_next_deployment_runs(string noRevert)
+	{
+		using TempProject project = CreateProject()
+			.AddFile("Code/a.sql", $"{CreateUser}\ngo\nexecute as user = 'TU'{noRevert}; rollback;");
+
+		CodeDeploymentAggregateException ex = await Assert.ThrowsAsync<CodeDeploymentAggregateException>(() => DeployAsync(project));
+
+		CodeDeploymentException codeEx = Assert.IsType<CodeDeploymentException>(Assert.Single(ex.InnerExceptions));
+		_ = Assert.IsType<DbLiveTransactionEndedException>(codeEx.InnerException);
+
+		_ = project.AddFile("Code/a.sql", "create or alter view dbo.v1 as select 1 as x;");
+		await DeployAsync(project);
 	}
 
 	/// <summary>Runs each test, then a test that does nothing, which gets the session of the first one, and must pass.</summary>

@@ -493,7 +493,10 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// the same. REVERT with a cookie that no EXECUTE AS gave does nothing for the user of the connection, and fails for another one
 	// (verified on 2017, 2025 and Azure SQL, 1011). The error rolls back the transaction, so nothing may come after it, and the script
 	// fails. In the same command as the read of the state: a command of its own costs one more trip to the server.
-	private const string CheckUserSql = " declare @dblive_cookie varbinary(8000) = 0x00; revert with cookie = @dblive_cookie;";
+	// The cookie is as long as a real one, 50 bytes. Do not shorten it: after EXECUTE AS ... WITH COOKIE INTO the cookie 0x00, of one byte,
+	// crashes the whole server, SQL Server 2022 and 2025, after some 15 to 200 times. This one did not in thousands (verified, 1018).
+	private const string CheckUserSql =
+		" declare @dblive_cookie varbinary(8000) = cast(0x00 as binary(50)); revert with cookie = @dblive_cookie;";
 
 	// goes back to the user of the connection. EXECUTE AS can be nested, up to 32 levels, and REVERT goes back one of them; without one it
 	// does nothing. After an error of the script it comes instead of the check: the error may have skipped the REVERT of the script, and the
@@ -501,10 +504,19 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	private const string RevertUserSql =
 		" declare @dblive_level int = 0; while @dblive_level < 32 begin revert; set @dblive_level += 1; end;";
 
-	// Msg 15591: REVERT without the cookie of the EXECUTE AS. Msg 15199: the script ran USE after EXECUTE AS, and REVERT works only in the
-	// database of the EXECUTE AS. Msg 15196: EXECUTE AS ... WITH NO REVERT.
+	// Msg 15591: REVERT WITH COOKIE after an EXECUTE AS without a cookie. Msg 15589: after EXECUTE AS ... WITH COOKIE INTO, which gave
+	// another one. Msg 15199: the script ran USE after EXECUTE AS, and REVERT works only in the database of the EXECUTE AS. Msg 15196:
+	// EXECUTE AS ... WITH NO REVERT.
 	private static bool IsUserNotRevertedError(SqlException e) =>
-		e.Errors.Cast<SqlError>().Any(err => err.Number is 15591 or 15199 or 15196);
+		e.Errors.Cast<SqlError>().Any(err => err.Number is 15591 or 15589 or 15199 or 15196);
+
+	// "The server principal "S-1-9-3-..." is not able to access the database "..." under the current security context."
+	private const int NoAccessToDatabaseError = 916;
+
+	// the script left a user that does not exist any more: it created the user in the transaction that it rolled back. Every statement that
+	// checks the user fails, REVERT does not, and after it the session is as good as before the script (verified on 2017 and 2025, 1018).
+	private static bool IsUserGoneError(SqlException e) =>
+		e.Errors.Cast<SqlError>().Any(err => err.Number == NoAccessToDatabaseError);
 
 	/// <summary>
 	/// Makes the session fit for the next script after one that did not go back from <c>EXECUTE AS</c>. When <c>REVERT</c> cannot do it,
@@ -523,9 +535,10 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	}
 
 	/// <summary>
-	/// Ends a session that is under another user for good, so that the pool does not give it to the next script. The reset that SqlClient
-	/// asks for when it takes a session from the pool makes SQL Server kill such a session (Msg 596, on Azure SQL another error), so it runs
-	/// here: the connection breaks, and SqlClient does not put it back.
+	/// Ends a session that is under another user for good, or whose state after a script cannot be read, so that the pool does not give it
+	/// to the next script. The reset that SqlClient asks for when it takes a session from the pool makes SQL Server kill a session under
+	/// another user (Msg 596, on Azure SQL another error), so it runs here: the connection breaks, and SqlClient does not put it back.
+	/// Nothing can go back to the user later: the reset comes before the first statement of the next script (1018).
 	/// <para>
 	/// Not <c>SqlConnection.ClearPool</c>: it also drops the sessions that the transactions of other tests keep in the pool, and a test that
 	/// runs in parallel then fails with <c>Implicit distributed transactions have not been enabled</c>, on Azure SQL it goes on in a slower
@@ -561,6 +574,14 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		"set noexec off; set parseonly off; set fmtonly off;"
 	];
 
+	private static async Task RunStatementsAgainAsync(SqlConnection sqlConnection)
+	{
+		foreach (string statement in RunStatementsAgainSql)
+		{
+			_ = await sqlConnection.ExecuteAsync(statement).ConfigureAwait(false);
+		}
+	}
+
 	/// <summary>
 	/// Runs the first statements of DbLive after a script, which read the state of the transaction. A script can leave a setting on with
 	/// which SQL Server does not run statements, and raises no error: <c>NOEXEC</c>, <c>PARSEONLY</c> and <c>FMTONLY</c> give no row,
@@ -570,7 +591,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// <para>
 	/// It also goes back to the user of the connection when the script did not (<c>EXECUTE AS</c> without <c>REVERT</c>): SQL Server kills
 	/// the session of another user when the pool gives it to the next script, which fails with <c>Cannot continue the execution because the
-	/// session is in the kill state.</c>
+	/// session is in the kill state.</c> When the state cannot be read at all, this ends the session: nobody knows what the script left.
 	/// </para>
 	/// <para>
 	/// <c>NOEXEC</c> is a known way to skip the rest of a script (<c>if &lt;condition&gt; set noexec on</c>), so the script goes on as if
@@ -590,33 +611,71 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		sql += afterError ? RevertUserSql : CheckUserSql;
 
-		(TransactionGuardState? state, bool isPlan) = await TryReadStateAsync(sqlConnection, sql).ConfigureAwait(false);
-
-		if (state is null)
+		try
 		{
-			foreach (string statement in RunStatementsAgainSql)
+			(TransactionGuardState? state, bool isPlan) = await TryReadStateAsync(sqlConnection, sql, afterError).ConfigureAwait(false);
+
+			if (state is null)
 			{
-				_ = await sqlConnection.ExecuteAsync(statement).ConfigureAwait(false);
+				await RunStatementsAgainAsync(sqlConnection).ConfigureAwait(false);
+				(state, _) = await TryReadStateAsync(sqlConnection, sql, afterError).ConfigureAwait(false);
 			}
 
-			(state, _) = await TryReadStateAsync(sqlConnection, sql).ConfigureAwait(false);
-		}
+			if (state is null)
+			{
+				throw new InvalidOperationException("SQL Server does not run the statements of DbLive after the script.");
+			}
 
-		if (state is null)
-		{
-			throw new InvalidOperationException("SQL Server does not run the statements of DbLive after the script.");
-		}
+			// closed: the session is gone already. Dapper would open the connection again.
+			if (state.UserNotReverted && sqlConnection.State == ConnectionState.Open)
+			{
+				await RevertUserAsync(sqlConnection).ConfigureAwait(false);
+			}
 
-		if (state.UserNotReverted)
+			return (state, isPlan);
+		}
+		catch (Exception) when (sqlConnection.State == ConnectionState.Open)
 		{
+			await EndSessionAsync(sqlConnection).ConfigureAwait(false);
+			throw;
+		}
+	}
+
+	/// <summary>
+	/// Reads the state, also when the user that the script left is gone (<see cref="IsUserGoneError"/>): then nothing of the SQL ran, so
+	/// this goes back to the user of the connection and runs it again. Null as in <see cref="ReadStateAsync"/>.
+	/// </summary>
+	private static async Task<(TransactionGuardState? State, bool IsPlan)> TryReadStateAsync(
+		SqlConnection sqlConnection,
+		string sql,
+		bool afterError
+	)
+	{
+		try
+		{
+			return await ReadStateAsync(sqlConnection, sql).ConfigureAwait(false);
+		}
+		catch (SqlException e) when (IsUserGoneError(e))
+		{
+			// SQL Server checks the user also when the script left NOEXEC on, but does not run the REVERT then.
+			await RunStatementsAgainAsync(sqlConnection).ConfigureAwait(false);
 			await RevertUserAsync(sqlConnection).ConfigureAwait(false);
 		}
 
-		return (state, isPlan);
+		// REVERT could not go back (WITH NO REVERT), and the session is gone. So is the transaction of the script: the user was created in it,
+		// and exists no more. No transaction has the ID 0.
+		if (sqlConnection.State != ConnectionState.Open)
+		{
+			return (new TransactionGuardState(Id: 0, TranCount: 0) { UserNotReverted = true }, false);
+		}
+
+		// fails again when it is the user of the connection that lost its access: the error is right then.
+		(TransactionGuardState? state, bool isPlan) = await ReadStateAsync(sqlConnection, sql).ConfigureAwait(false);
+		return (state is null ? null : state with { UserNotReverted = !afterError }, isPlan);
 	}
 
 	// null when SQL Server did not run the SQL. A plan comes as a result set with columns of its own.
-	private static async Task<(TransactionGuardState? State, bool IsPlan)> TryReadStateAsync(SqlConnection sqlConnection, string sql)
+	private static async Task<(TransactionGuardState? State, bool IsPlan)> ReadStateAsync(SqlConnection sqlConnection, string sql)
 	{
 		using SqlCommand cmd = sqlConnection.CreateCommand();
 		cmd.CommandText = sql;

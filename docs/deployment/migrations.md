@@ -66,7 +66,7 @@ The migration is marked as applied, and `set noexec off` at the end is not neede
 
 On SQL Server a script that runs `EXECUTE AS USER` or `EXECUTE AS LOGIN` must go back with `REVERT`. SQL Server raises no error when it does not, but it ends the session when the next script gets it. So the deployment fails with `The script did not go back to its user: ...`, and the migration is not marked as applied. In a transaction of DbLive nothing of the script stays; with `TransactionWrapLevel: None` all of it stays, and the next deployment runs it again.
 
-Add `REVERT` in the database where `EXECUTE AS` ran, and do not use `WITH NO REVERT`. `EXEC ('...') AS USER = '...'` goes back by itself.
+Add `REVERT` in the database where `EXECUTE AS` ran, and do not use `WITH NO REVERT`. After `WITH COOKIE INTO @c` it is `REVERT WITH COOKIE = @c`. `EXEC ('...') AS USER = '...'` goes back by itself.
 
 ### No SQL test in a migration
 
