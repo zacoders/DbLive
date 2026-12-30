@@ -55,6 +55,7 @@
 	<ItemGroup>
 		<InternalsVisibleTo Include="DbLive.Tests" />
 		<InternalsVisibleTo Include="DbLive.PostgreSQL.Tests" />
+		<InternalsVisibleTo Include="DbLive.Console" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -45,6 +45,7 @@ await deployer.DeployAsync(DeployParameters.Default);
 ## Where to start
 
 - **[Getting Started](gettingstarted.md)**: create a solution with SQL tests in one command (`dotnet new dblive`), or set up a project by hand: add a migration, run the first deployment.
+- **[Without .NET: the Docker image](docker.md)**: deploy and test a folder of scripts from a project in Python, Go or any other language, without C# and the .NET SDK.
 - **[Add DbLive to an existing database](existing-database.md)**: turn the schema of a production database into a project, without changing its tables.
 - **[Add a stored procedure and a unit test](unit-testing/stored-proc-and-unit-test.md)**: continue the tutorial with code and tests.
 - **[Database as a Service](database-as-service.md)**: the idea behind DbLive, and the ways to use it, from classic migrations to an independently released database.
@@ -73,11 +74,13 @@ await deployer.DeployAsync(DeployParameters.Default);
 | `DbLive.Testcontainers.PostgreSQL` | Test database: PostgreSQL in Docker, for the SQL tests |
 | `DbLive.Templates` | `dotnet new dblive`: a new solution with the SQL project, the deployer and the test project |
 
+The Docker image `ghcr.io/zacoders/dblive` has the commands `deploy` and `test` for a project [without .NET](docker.md).
+
 Source code and issues: [github.com/zacoders/DbLive](https://github.com/zacoders/DbLive).
 
 ## Requirements
 
-- .NET 10 or later for the SQL project, its deployer and the test project. An application that only calls the database can be in any language.
+- .NET 10 or later for the SQL project, its deployer and the test project, or only Docker with the [Docker image](docker.md). An application that only calls the database can be in any language.
 - SQL Server 2016 SP1 or later, Azure SQL Database or Azure SQL Managed Instance.
 - PostgreSQL 13 or later. `DbLive.PostgreSQL` works with Npgsql 10 (10.0.1 or later) and Npgsql 11.
 

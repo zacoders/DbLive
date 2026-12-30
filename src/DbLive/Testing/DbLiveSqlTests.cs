@@ -37,13 +37,7 @@ public static class DbLiveSqlTests
 
 #pragma warning disable VSTHRD002 // Avoid problematic synchronous waits: the project load reads embedded resources, and every await in it has ConfigureAwait(false).
 
-		IDbLiveProject project = builder.SetProject(projectAssembly).CreateProject();
-
-		string[] tests =
-		[
-			.. project.GetTestsAsync().GetAwaiter().GetResult().Select(test => test.FileData.RelativePath),
-			.. project.GetMigrationTestsAsync().GetAwaiter().GetResult().Select(test => test.FileData.RelativePath)
-		];
+		IReadOnlyList<string> tests = GetPathsAsync(builder.SetProject(projectAssembly)).GetAwaiter().GetResult();
 
 #pragma warning restore VSTHRD002
 
@@ -56,6 +50,22 @@ public static class DbLiveSqlTests
 				// the relative path uses '/', the full path for the IDE uses the OS separator.
 				sourceScriptsPath is null ? null : Path.GetFullPath(Path.Combine(sourceScriptsPath, relativePath))
 			))
+		];
+	}
+
+	/// <summary>
+	/// The relative paths of the SQL tests, in the order of <see cref="Get"/>. For the project of any builder, so also for the scripts
+	/// of a folder, which the command-line tool runs.
+	/// </summary>
+	/// <param name="builder">With a project; it needs no provider and no connection.</param>
+	internal static async Task<IReadOnlyList<string>> GetPathsAsync(DbLiveBuilder builder)
+	{
+		IDbLiveProject project = builder.CreateProject();
+
+		return
+		[
+			.. (await project.GetTestsAsync().ConfigureAwait(false)).Select(test => test.FileData.RelativePath),
+			.. (await project.GetMigrationTestsAsync().ConfigureAwait(false)).Select(test => test.FileData.RelativePath)
 		];
 	}
 

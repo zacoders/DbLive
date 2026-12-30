@@ -12,6 +12,8 @@ namespace DbLive.Testing;
 /// </example>
 public static class DbLiveDeploymentTest
 {
+	internal const string NotDroppedMessage = "The database was not dropped after the failed deployment";
+
 	/// <summary>
 	/// Gets a new database from <paramref name="fixtureBuilder"/> and deploys the project to it as production does: the release, then the
 	/// breaking phase, then the breaking phase again, which must not change the schema. The SQL tests run after the release and after the
@@ -104,7 +106,7 @@ public static class DbLiveDeploymentTest
 		}
 		catch (Exception ex)
 		{
-			writeLine($"The database was not dropped after the failed deployment: {ex}");
+			writeLine($"{NotDroppedMessage}: {ex}");
 		}
 	}
 }

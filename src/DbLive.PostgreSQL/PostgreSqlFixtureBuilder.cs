@@ -26,7 +26,7 @@ public sealed class PostgreSqlFixtureBuilder(Assembly project, string connection
 	/// row, on PostgreSQL 19 why a function was not found. In the string of the test database, not only inside DbLive: the C# tests that
 	/// connect with it share the connection pool and the types of the database with DbLive (0099-24).
 	/// </summary>
-	private static string WithErrorDetail(string connectionString)
+	internal static string WithErrorDetail(string connectionString)
 	{
 		NpgsqlConnectionStringBuilder builder = new(connectionString);
 

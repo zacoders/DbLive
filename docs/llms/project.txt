@@ -1,7 +1,7 @@
 # DbLive: project setup, packages and pipeline
 
 > One file of the DbLive reference for AI agents. Read https://zacoders.github.io/DbLive/llms.txt first: it has the hard rules ("rule 14") and says when to open which file.
-> Sections by file, https://zacoders.github.io/DbLive/llms/<file>: `code.txt` 6, 7, 18.6; `csharp-api.txt` 11.1, 11.2, 11.3, 11.4, 11.5; `database.txt` 15, 16; `deployment.txt` 10, 12, 18.8; `exceptions.txt` 17.1; `files-and-settings.txt` 4, 9; `migrations.txt` 5, 8.6, 18.3, 18.4, 18.7, 18.9; `project.txt` 2, 3, 14, 18.1, 18.2, 18.10, 18.11; `rename-column.txt` 18.5; `running-tests.txt` 8.2; `test-failures.txt` 17.2; `test-frameworks.txt` 11.6, 13, 18.12; `writing-tests.txt` 8.1, 8.3, 8.4, 8.5.
+> Sections by file, https://zacoders.github.io/DbLive/llms/<file>: `code.txt` 6, 7, 18.6; `csharp-api.txt` 11.1, 11.2, 11.3, 11.4, 11.5; `database.txt` 15, 16; `deployment.txt` 10, 12, 18.8; `docker-image.txt` 19; `exceptions.txt` 17.1; `files-and-settings.txt` 4, 9; `migrations.txt` 5, 8.6, 18.3, 18.4, 18.7, 18.9; `project.txt` 2, 3, 14, 18.1, 18.2, 18.10, 18.11; `rename-column.txt` 18.5; `running-tests.txt` 8.2; `test-failures.txt` 17.2; `test-frameworks.txt` 11.6, 13, 18.12; `writing-tests.txt` 8.1, 8.3, 8.4, 8.5.
 
 ## 2. Packages and requirements
 
@@ -118,7 +118,7 @@ An unhandled exception gives a non-zero exit code, so CI steps fail correctly. T
 | Call | Scripts are read from | Typical use |
 |---|---|---|
 | `SetProject(Assembly projectAssembly)` | the resources of `projectAssembly` named `DbLive/...` (Section 3.1) | Deployers and test projects |
-| `SetScriptsFolder(string scriptsPath)` | the folder; a relative path is resolved against the current directory | Scripts that are not built into an assembly |
+| `SetScriptsFolder(string scriptsPath)` | the folder; a relative path is resolved against the current directory | Scripts that are not built into an assembly. A project without .NET: Section 19 |
 
 Notes:
 - `SetProject` does not depend on the current working directory or on files next to the application: the dll you build is what gets deployed, also after `dotnet publish` or in a Docker image. A script change needs a build; Visual Studio, `dotnet run` and `dotnet test` build first.
@@ -186,6 +186,8 @@ Several services with migrations of their own for one database become one projec
 An old script that is not UTF-8 fails with `FileNotUtf8Exception`: convert it (Section 4).
 
 ### 18.10 CI/CD pipeline
+Without .NET: the same steps with the commands of the Docker image, Section 19.
+
 1. Build.
 2. `dotnet test` (Testcontainers): runs `[SqlDeployFact]` (release, breaking phase, breaking phase again with the schema check, all SQL tests) and `[SqlFact]` tests.
 3. Deploy the database: `dotnet MyDb.Deploy.dll` with `DeployParameters.Default`. The deployer does not run the SQL tests (step 2 did).

@@ -1,6 +1,6 @@
 # Deployment
 
-A deployment is one call to `IDbLive.DeployAsync(DeployParameters)`. DbLive has no command-line tool; you start deployments from your own code: a small console app (the *deployer*), a test, or a step of your application's tooling.
+A deployment is one call to `IDbLive.DeployAsync(DeployParameters)`. You start it from your own code: a small console app (the *deployer*), a test, or a step of your application's tooling. A project without .NET runs the command `deploy` of the [Docker image](../docker.md) instead.
 
 - [Migrations](migrations.md): versions, checksums, rolling back a release
 - [Code Deployment](code.md): procedures, functions, views

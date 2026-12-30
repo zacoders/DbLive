@@ -76,6 +76,18 @@ The template creates a solution with two projects:
 
 The projects reference the DbLive packages of the template's version; `dotnet new install DbLive.Templates` updates it.
 
+### Without .NET
+
+A project in Python, Go or any other language needs only Docker and a folder of scripts. The image has the commands `deploy` and `test`:
+
+```bash
+export DBLIVE_CONNECTION="postgresql://user:password@host:5432/app"
+docker run --rm -v ./db:/scripts:ro -e DBLIVE_CONNECTION ghcr.io/zacoders/dblive:3 test --provider postgresql
+docker run --rm -v ./db:/scripts:ro -e DBLIVE_CONNECTION ghcr.io/zacoders/dblive:3 deploy --provider postgresql
+```
+
+Docker Compose, CI and production: [Without .NET: the Docker image](docs/docker.md).
+
 ### By hand
 
 The steps below set up the SQL project and the deployer without the template; the test project is in [SQL testing](#sql-testing).

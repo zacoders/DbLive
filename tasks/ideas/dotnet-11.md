@@ -9,6 +9,7 @@ created: 2026-11-26
 What it touches:
 
 - `<TargetFramework>` of the packages, `<TargetFrameworks>` then: `DbLive`, `DbLive.MSSQL`, `DbLive.PostgreSQL`, `DbLive.xunit.v3`, `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`, `DbLive.Console`.
+- The base image of the Docker image, `runtime:10.0-noble-chiseled-extra` in `src/DbLive.Console/Dockerfile`: one version of .NET, so it changes when `DbLive.Console` does.
 - CI: `dotnet-version: 10.0.x` in `.github/workflows/cicd.yml` and `release-notes.yml`. Building `net11.0` needs the .NET 11 SDK; the maintainer's machine has SDK 11.0.101 (2026-12-25), and the solution builds with it without warnings.
 - The test projects (`DbLive.Tests`, `DbLive.MSSQL.Tests`, `DbLive.PostgreSQL.Tests`, `DbLive.xunit.v3.Tests`, `DbLive.Tests.Common`) and the demos target one framework, `net10.0`.
 - `src/Directory.Packages.props`: `Microsoft.Extensions.*`, `System.IO.Hashing` are on 10.0.x.

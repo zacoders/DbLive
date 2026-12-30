@@ -2,6 +2,7 @@ name: CICD
 
 permissions:
   contents: write
+  packages: write # the Docker image goes to ghcr.io
 
 on:
   push:
@@ -20,6 +21,7 @@ jobs:
     env:
       NUGET_ORG_AUTH_TOKEN: ${{secrets.NUGET_ORG_AUTH_TOKEN}}
       SOLUTION_PATH: 'src/DbLive.sln'
+      IMAGE: ghcr.io/zacoders/dblive
 
     steps:
     - name: Checkout code
@@ -103,6 +105,47 @@ jobs:
     # Then creates a solution from the template for each provider and runs its tests (Docker) against these packages.
     - name: Test packages
       run: dotnet run .github/scripts/package-tests.cs -- --packages "$RUNNER_TEMP/packages"
+
+    # The Docker image of the command-line tool: "The Docker image" in Development.md. The tool is published for each platform
+    # with the DbLive assemblies of the build above; -r compiles only DbLive.Console again.
+    - name: Publish the tool for the image
+      run: |
+        dotnet publish src/DbLive.Console --configuration Release --runtime linux-x64 --no-self-contained --output "$RUNNER_TEMP/image/amd64" -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }}
+        dotnet publish src/DbLive.Console --configuration Release --runtime linux-arm64 --no-self-contained --output "$RUNNER_TEMP/image/arm64" -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }}
+
+    # A builder that builds an image for several platforms.
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Build the image for the tests
+      run: docker buildx build --pull --load --platform linux/amd64 --tag dblive:test --file src/DbLive.Console/Dockerfile "$RUNNER_TEMP/image"
+
+    - name: Test the image
+      run: dotnet run .github/scripts/image-tests.cs -- --image dblive:test
+
+    # On a pull request too, without a push: a base image without linux/arm64 fails here and not in the release.
+    - name: Build the image for all platforms
+      run: docker buildx build --platform linux/amd64,linux/arm64 --file src/DbLive.Console/Dockerfile "$RUNNER_TEMP/image"
+
+    - name: Log in to ghcr.io
+      if: github.ref == 'refs/heads/main'
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+
+    # Before the packages: a failed run can push the image again, a package on nuget.org cannot be replaced.
+    - name: Publish the image
+      if: github.ref == 'refs/heads/main'
+      run: |
+        docker buildx build --push --platform linux/amd64,linux/arm64 \
+          --label "org.opencontainers.image.version=${{ steps.gitversion.outputs.SemVer }}" \
+          --label "org.opencontainers.image.revision=${{ github.sha }}" \
+          --tag "$IMAGE:${{ steps.gitversion.outputs.SemVer }}" \
+          --tag "$IMAGE:${{ steps.gitversion.outputs.Major }}.${{ steps.gitversion.outputs.Minor }}" \
+          --tag "$IMAGE:${{ steps.gitversion.outputs.Major }}" \
+          --file src/DbLive.Console/Dockerfile "$RUNNER_TEMP/image"
 
     # Pushes the .snupkg next to each .nupkg too. Quoted: dotnet expands the wildcard.
     - name: Publish packages

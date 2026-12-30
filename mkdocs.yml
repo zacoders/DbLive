@@ -71,6 +71,7 @@ nav:
   - Home: index.md
   - Getting Started: gettingstarted.md
   - Add DbLive to an Existing Database: existing-database.md
+  - 'Without .NET: the Docker Image': docker.md
   - Database as a Service: database-as-service.md
   - Project:
       - project/index.md
