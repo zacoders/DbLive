@@ -215,17 +215,36 @@ Not in the migration file: with a second statement the file is one implicit tran
 Batch large updates, in their own version with `TransactionWrapLevel: None`, re-runnable (each batch picks the rows not done yet), with a migration test (Section 8.6), which runs such a migration as production does. SQL Server: a `while` loop of `update top (n) ...`; each statement commits on its own. PostgreSQL: a file with several statements is one implicit transaction (Section 16), so the batches must commit themselves: a `do` block with `commit` after each batch (or `call` of a procedure that does it), alone in its file:
 ```sql
 do $$
-declare n int;
+declare
+  batch_size int := 10000;
+  from_id int := (select min(user_id) from users);
+  to_id int;
+  n int;
 begin
   loop
-    update users set active = true
-    where user_id in (select user_id from users where active is null limit 10000);
-    get diagnostics n = row_count;
-    exit when n = 0;
+    -- the last user of the batch
+    select max(user_id), count(*) into to_id, n
+    from ( 
+      select user_id 
+      from users 
+      where user_id >= from_id 
+      order by user_id 
+      limit batch_size
+    ) b;
+
+    update users 
+    set active = true
+    where user_id between from_id and to_id
+      and active is null;
+
     commit;
+
+    exit when n < batch_size;
+    from_id := to_id; -- this user is done, the next batch only starts from it
   end loop;
 end $$;
 ```
+Go through the key in ranges, with the condition on the updated table itself. Not `where user_id in (select user_id from users where active is null limit 10000)`: when the batch waits for a row that the application is changing, PostgreSQL then checks only `user_id in (...)` again, which is still true, and the batch overwrites the new value without an error. It also searches the table from the start for every batch. The loop does not fill a row that the running application inserts with `null` during the last batch or later: give the column a default, or a trigger, in an earlier version.
 
 ### 18.9 Someone edited an applied migration
 Preferred: revert the file to its applied content (git history) and add a new version with the intended change. If the edit is cosmetic and the database already matches: deploy once with `RepairMigrationChecksums = true`.

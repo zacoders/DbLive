@@ -157,17 +157,38 @@ The implicit transaction also means that on PostgreSQL several `update` statemen
 -- 20260815130000.migration.sql, with "TransactionWrapLevel": "None" in its settings file
 do $$
 declare
+    batch_size int := 10000;
+    from_id int := (select min(user_id) from users);
+    to_id int;
     n int;
 begin
     loop
-        update users set active = true
-        where user_id in (select user_id from users where active is null limit 10000);
-        get diagnostics n = row_count;
-        exit when n = 0;
+        -- the last user of the batch
+        select max(user_id), count(*) into to_id, n
+        from ( 
+            select user_id 
+            from users 
+            where user_id >= from_id 
+            order by user_id 
+            limit batch_size
+        ) b;
+
+        update users 
+        set active = true
+        where user_id between from_id and to_id
+          and active is null;
+
         commit;
+
+        exit when n < batch_size;
+        from_id := to_id; -- this user is done, the next batch only starts from it
     end loop;
 end $$;
 ```
+
+The loop goes through the key in ranges, and the condition `active is null` is on the updated table itself. That matters while the application writes to the table. When a batch waits for a row that the application is changing, PostgreSQL checks the condition again after the wait and leaves the row alone if it is no longer `null`. With `where user_id in (select user_id from users where active is null limit 10000)` it checks only `user_id in (...)` again, and the batch overwrites the new value without an error.
+
+A row that the running application inserts with `null` during the last batch or later stays `null`: give the column a default, or a trigger, in an earlier migration.
 
 `"TransactionWrapLevel": "None"` is the author's promise that the database keeps working if the script stops halfway. A failed script is not marked as applied, so the next deployment runs the **whole** script again: write it to be re-runnable (`if not exists`, `drop ... if exists`, `create index concurrently if not exists`).
 
