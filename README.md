@@ -210,7 +210,7 @@ public class MyDbTestFixture()
 
 ### Test structure
 
-Each `.test.sql` file is a standalone test with Arrange / Act / Assert sections:
+Each `.test.sql` file is a standalone test with Arrange / Act / Assert sections. When the act itself returns the rows to check, Act and Assert are one section:
 
 ```sql
 -- Arrange
@@ -219,10 +219,9 @@ set identity_insert dbo.Users on;
 insert into dbo.Users ( UserId, Name )
 values ( 10, 'TestUser10' )
 
--- Act
+-- Act / Assert
 exec dbo.GetUser @UserId = 10
 
--- Assert
 select assert = 'rows'
 
 select 10 as UserId, 'TestUser10' as Name
@@ -310,10 +309,9 @@ Example test that relies on the folder setup:
 -- Arrange
 -- Note: Test data was prepared in setup.test.sql file.
 
--- Act
+-- Act / Assert
 select OrderId from dbo.Orders
 
--- Assert
 select assert = 'row-count=3'
 ```
 

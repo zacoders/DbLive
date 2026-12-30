@@ -28,11 +28,14 @@ set identity_insert dbo.Users on;
 insert into dbo.Users (UserId, Name) values (1000, 'test-user');
 set identity_insert dbo.Users off;
 
--- Act
+-- Act / Assert
+
+-- Actual
 exec dbo.GetUser @UserId = 1000;
 
--- Assert
 select assert = 'rows';
+
+-- Expected
 select 1000 as UserId, 'test-user' as Name;
 ```
 

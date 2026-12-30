@@ -131,23 +131,30 @@ select 2500 as Users, 2500 as Copied;
 
 ```sql
 -- Migrations/003.old-and-new-app-are-synced.test.sql
--- Act: the old application knows only Name
--- Two rows in one statement: with one row a wrong unique index on FullName passes
+---------------------------------------------------------
+-- Act
+---------------------------------------------------------
+-- the old application knows only Name. Two rows in one statement: with one row a wrong unique index on FullName passes
 insert into dbo.Users ( Name ) values ( N'Old insert 1' ), ( N'Old insert 2' );
 update dbo.Users set Name = N'Old update' where UserId = 1;
 update dbo.Users set Name = N'USER-2' where UserId = 2; -- only the case changes
 
--- Act: the new application knows only FullName
+-- the new application knows only FullName
 insert into dbo.Users ( FullName ) values ( N'New insert 1' ), ( N'New insert 2' );
 update dbo.Users set FullName = N'New update' where UserId = 3;
 
+---------------------------------------------------------
+-- Assert
+---------------------------------------------------------
+
+-- Actual
 select Name, FullName
 from dbo.Users
 where UserId <= 3 or UserId > 2500;
 
--- Assert
 select 'rows-unordered' as assert;
 
+-- Expected
 select Name, Name as FullName
 from ( values
     ( N'Old insert 1' ), ( N'Old insert 2' ), ( N'Old update' ), ( N'USER-2' ), ( N'New insert 1' ), ( N'New insert 2' ), ( N'New update' )
@@ -348,22 +355,30 @@ select 2500 as users, 2500 as copied;
 
 ```sql
 -- Migrations/003.old-and-new-app-are-synced.test.sql
--- Act: the old application knows only name
+---------------------------------------------------------
+-- Act
+---------------------------------------------------------
+-- the old application knows only name
 insert into users (name) values ('Old insert');
 update users set name = 'Old update' where user_id = 1;
 update users set name = 'USER-2' where user_id = 2; -- only the case changes
 
--- Act: the new application knows only full_name
+-- the new application knows only full_name
 insert into users (full_name) values ('New insert 1'), ('New insert 2');
 update users set full_name = 'New update' where user_id = 3;
 
+---------------------------------------------------------
+-- Assert
+---------------------------------------------------------
+
+-- Actual
 select name, full_name
 from users
 where user_id <= 3 or user_id > 2500;
 
--- Assert
 select 'rows-unordered' as assert;
 
+-- Expected
 select name, name as full_name
 from (values
     ('Old insert'), ('Old update'), ('USER-2'), ('New insert 1'), ('New insert 2'), ('New update')

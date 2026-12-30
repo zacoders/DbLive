@@ -1,8 +1,10 @@
 -- Arrange
 -- invoice 1 with the lines 1 and 2, one track for 0.99 each: 20260206161536.sample-data.sql
 
--- Act / Assert
+-- Act 
 call change_quantity(1, 3);
+
+-- Assert
 
 -- Actual
 select i.total, il.quantity

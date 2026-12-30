@@ -48,13 +48,25 @@ set identity_insert dbo.Users on;
 insert into dbo.Users (UserId, Name) values (10, 'TestUser10');
 set identity_insert dbo.Users off;
 
--- Act
+-- Act / Assert
+
+-- Actual
 exec dbo.GetUser @UserId = 10;
 
--- Assert
 select assert = 'rows';
+
+-- Expected
 select 10 as UserId, 'TestUser10' as Name;
 ```
+
+What belongs to which section:
+
+- **Arrange**: the rows that the test needs. When a [`setup.test.sql`](#shared-setup-with-setuptestsql) or a migration inserts them, name the file in a comment.
+- **Act**: only what is tested.
+- **Assert**: the `select` that reads back what the act changed, the assert result set and the expected rows.
+- **Act / Assert**: one section, when the act itself returns the rows to check, like the procedure above.
+
+A test of an error has Arrange, [Expect](#expected-errors) and Act. The sections are comments for the reader, DbLive does not read them: leave out a section that would be empty.
 
 The **assert result set** is a result set whose first column is named `assert` (in any case). Its value chooses the assertion. Result sets returned **before** it are the actual results; result sets **after** it are the expected results. Statements that return no result set (`insert`, `set`, `declare`) are ignored.
 
@@ -186,11 +198,14 @@ select 'no-error' as assert;
 A query without `order by` may return its rows in any order, and a new index or another plan can change it. `rows` compares the rows by position, so a test of such a procedure can fail although the procedure is right. Use `rows-unordered`:
 
 ```sql
--- Act: the procedure has no "order by"
+-- Act / Assert: the procedure has no "order by"
+
+-- Actual
 exec dbo.GetOrdersByStatus @Status = 'Pending';
 
--- Assert
 select assert = 'rows-unordered';
+
+-- Expected
 select OrderId, CustomerId from (values (3, 103), (1, 101)) as t (OrderId, CustomerId);
 ```
 
@@ -207,28 +222,40 @@ A failed `rows-unordered` lists the expected rows that were not found and the ac
     ```sql
     -- Act
     exec dbo.CreateOrder @CustomerId = 7;
+    
+    -- Assert
+
+    -- Actual result 1
     select CustomerId, Status from dbo.Orders;
+    -- Actual result 2
     select Event from dbo.OrderLog;
 
-    -- Assert
     select assert = 'rows';
+    
+    -- Expected result 1
     select 7 as CustomerId, 'New' as Status;   -- what the procedure returned
-    select 7 as CustomerId, 'New' as Status;   -- dbo.Orders
+    -- Expected result 2
     select 'Created' as Event;                 -- dbo.OrderLog
     ```
 
 === "PostgreSQL"
 
     ```sql
-    -- Act
-    select * from create_order(7);
-    select customer_id, status from orders;
-    select event from order_log;
+    -- Act 
+    call create_order(7);
 
     -- Assert
+    
+    -- Actual result 1
+    select customer_id, status from orders;
+    -- Actual result 2
+    select event from order_log;
+
     select 'rows' as assert;
-    select 7 as customer_id, 'New' as status;   -- what the function returned
-    select 7 as customer_id, 'New' as status;   -- orders
+    
+    -- Expected result 1
+    select 7 as customer_id, 'New' as status;   -- orders    
+    -- Expected result 2
     select 'Created' as event;                  -- order_log
     ```
 
