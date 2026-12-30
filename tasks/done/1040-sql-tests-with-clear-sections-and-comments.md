@@ -31,7 +31,7 @@ Not in this task: `example.sql` of `DbLive.Tests` and `DbLive.xunit.v3.Tests`, a
 
 ## Fix
 ### The layout
-The maintainer changed it on 2026-12-30, see Notes: small tests have one-line headers, and Act and Assert are one section when the act itself returns the rows. The layout as it is now: `Development.md`.
+The maintainer changed it on 2026-12-30, see Notes: small tests have one-line headers, and Act and Assert are one section when the act itself returns the rows. The tests themselves show the layout as it is now.
 
 From `ed6fb02`:
 
@@ -128,7 +128,7 @@ Answered by the maintainer, 2026-12-30:
 ## Docs to update
 - `docs/unit-testing/index.md`: "Anatomy of a test" says what belongs to which section; "Several result sets in one test" has the `select`s under Act (SQL Server and PostgreSQL)
 - `docs/llms/rename-column.txt` §18.5: `003.old-and-new-app-are-synced.test.sql` has two Act headers and the `select` under Act (SQL Server and PostgreSQL). 1029 changes this recipe too
-- `Development.md`: the layout, for new tests of the demo projects. 1034 and 1039 add some
+- `Development.md`: the layout, for new tests of the demo projects. Not done, see Notes
 
 ## Done when
 - [x] The questions are answered
@@ -140,16 +140,17 @@ Answered by the maintainer, 2026-12-30:
 
 ## Notes
 - 2026-12-30: found on the way: `get_top_tracks_by_genre` of Chinook does not return the top tracks, and its test expects that. It is 1041, which changes the expected rows of the test.
-- **2026-12-30, decision of the maintainer: headers of three lines only in a test whose sections have many lines and comments.** In a small test, such as `GetUser.rowcount.test.sql`, they make it harder to read: `-- Arrange`, `-- Act`, `-- Assert` are enough there. All tests had the large headers first. Now 6 have them, chosen by the maintainer: `GetOrdersByStatus` and the 5 tests of migration 007. The small tests also have no bare `-- Actual` and `-- Expected`, and no comment that repeats the SQL.
+- **2026-12-30, decision of the maintainer: headers of three lines only in a test whose sections have many lines and comments.** In a small test, such as `GetUser.rowcount.test.sql`, they make it harder to read: `-- Arrange`, `-- Act`, `-- Assert` are enough there. All tests had the large headers first. Now 21 have them, chosen by the maintainer, and 34 have one-line headers.
 - **2026-12-30, decision of the maintainer: one section `Act / Assert` when the act itself returns the rows to check.** The header between them separated the actual rows from the expected ones. 17 tests of the demo projects, the 2 tests of the template that call a procedure or a function, and the samples in `README.md` and `docs/`. Where the act changes rows and a `select` reads them back, and in the tests of an error, the sections stay separate.
-- 2026-12-30: the large tests have the labels `-- Actual` and `-- Expected`, with a capital letter, as the maintainer wrote them.
+- 2026-12-30: the labels are `-- Actual` and `-- Expected`, with a capital letter, as the maintainer wrote them.
+- **2026-12-30, decision of the maintainer: no section about the layout in `Development.md`.** It was written and taken out again.
 - 2026-12-30: no test got a new case, and no comment showed that one is missing. Verified with a script: without comments and white space all changed files are the same as before, but `007.execute-permission-is-enough.test.sql`, where the maintainer put the text of the procedure on several lines, and the deleted `Tests/Common/setup.test.sql` had no SQL. The script also checked the headers of the 55 tests of the demo projects.
 - 2026-12-30: where the rows come from a deployment that is itself the tested thing, Act names it and the `select` is under Assert, as in a migration test: `admin-must-exists`, `no_user_tables`, `first.test.sql` of AdventureWorks. The tests of the sample data of Chinook (`genre_is_not_empty`, `media_types`) keep the `select` under Act, with the file of the data under Arrange.
 - 2026-12-30: `20261227120000.setup.test.sql` of Chinook got a comment on invoice 1001, the only row without one, so that the expected row can repeat it.
 - 2026-12-30: a run of `DbLive.MSSQL.Tests` at the same time as `package-tests.cs` failed at the start of its container (`No such container`), before any test. Alone all its tests pass.
 
 ## Result
-- The 55 SQL tests of the demo projects have the sections in the right place and comments that say where the rows and the numbers come from: 6 large ones with the headers of `ed6fb02`, 49 small ones with one-line headers. In 17 of them Act and Assert are one section. Two `setup.test.sql` files got comments (AdventureWorks `Tests/Functions`, Chinook migration 20261227120000). `DemoMSSQL/Scripts/Tests/Common/setup.test.sql` is deleted.
+- The 55 SQL tests of the demo projects have the sections in the right place and comments that say where the rows and the numbers come from: 21 large ones with the headers of `ed6fb02`, 34 small ones with one-line headers. In 17 of them Act and Assert are one section. Two `setup.test.sql` files got comments (AdventureWorks `Tests/Functions`, Chinook migration 20261227120000). `DemoMSSQL/Scripts/Tests/Common/setup.test.sql` is deleted.
 - Template: `dbo.GetUser.test.sql` and `get_user.test.sql` have the section `Act / Assert`. The two tests of an error are as before.
-- Docs: in `docs/unit-testing/index.md` "Anatomy of a test", "Rows in any order" and "Several result sets in one test"; the sample tests in `README.md`, `docs/unit-testing/stored-proc-and-unit-test.md` and `docs/llms/writing-tests.txt` §8.4; the synced test of both recipes in `docs/llms/rename-column.txt` §18.5; the layout in `Development.md` ("SQL tests of the demo projects").
+- Docs: in `docs/unit-testing/index.md` "Anatomy of a test", "Rows in any order" and "Several result sets in one test"; the sample tests in `README.md`, `docs/unit-testing/stored-proc-and-unit-test.md` and `docs/llms/writing-tests.txt` §8.4; the synced test of both recipes in `docs/llms/rename-column.txt` §18.5.
 - Tests: `DemoMSSQL.Tests` (21), `DemoMSSQL.MSTest.Tests` (20), `Demo.PostgreSQL.Chinook.Tests` (11), `AdventureWorks.Tests` (27), `DbLive.Tests`, `DbLive.xunit.v3.Tests`, `DbLive.MSSQL.Tests`, `package-tests.cs` and `llms-docs.cs` pass.

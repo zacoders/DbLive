@@ -12,7 +12,7 @@ Found by the code review of 2026-12-29 before the release of 3.0.0. The drop was
 
 One way to get there: bulk loads do not fire triggers by default. Verified on SQL Server 2025 with the trigger of DemoMSSQL: `bulk insert dbo.Person from ...` of two persons with a phone gives 2 persons and 0 rows in `dbo.PersonPhones`. `SqlBulkCopy` without `SqlBulkCopyOptions.FireTriggers` and `bcp` without a hint are documented to do the same (not run). No page mentions them. A wrong copy is another way (1027, 1033).
 
-The recipe for renaming a column checks first and fails while `Name` is still there (`docs/llms/rename-column.txt:159-161`).
+The recipe for renaming a column checks first and fails while `Name` is still there (`docs/llms/rename-column.txt:166-168`).
 
 ## Where
 - `docs/deployment/zero-downtime.md:256`

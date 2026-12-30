@@ -27,7 +27,7 @@ Name the two cases in §18.4 and in step 1, and the way around them for a large 
 
 1. A nullable column with a default that holds for new rows only. SQL Server: `add Source int null constraint DF_Orders_Source default 0`, without `with values`. PostgreSQL: `add column` without a default, then `alter column ... set default`.
 2. A version of its own fills the old rows in batches (§18.7).
-3. Then `not null`, or a check constraint, which is faster on SQL Server (`docs/llms/rename-column.txt:175`).
+3. Then `not null`, or a check constraint, which is faster on SQL Server (`docs/llms/rename-column.txt:182`).
 
 Rule 3 of `migrations.md` needs only a link.
 

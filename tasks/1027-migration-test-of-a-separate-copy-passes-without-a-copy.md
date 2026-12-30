@@ -21,7 +21,7 @@ After the breaking phase the new table has the only copy of the phones, so a wro
 
 The page names DemoMSSQL as the example. It does not show the problem: there the copy is in 007 itself, and the setup runs before the trigger exists.
 
-`docs/llms/rename-column.txt:170` says it ("The setup switches the trigger off"). The pages for people do not.
+`docs/llms/rename-column.txt:177` says it ("The setup switches the trigger off"). The pages for people do not.
 
 ## Where
 - `docs/deployment/zero-downtime.md:177`

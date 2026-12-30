@@ -16,7 +16,7 @@ No page mentions deletes. A reader who adds a foreign key without a cascade shou
 
 ## Where
 - `docs/deployment/zero-downtime.md:56`
-- `docs/llms/rename-column.txt:224`
+- `docs/llms/rename-column.txt:231`
 - `src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql:27`
 
 ## Fix

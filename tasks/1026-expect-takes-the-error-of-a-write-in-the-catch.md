@@ -55,7 +55,7 @@ DbLive has a message for this case, `CaughtUncommittableErrorMessage`, without a
 ## Docs to update
 - `docs/llms/running-tests.txt` §8.2, "An error that dooms the transaction"
 - `docs/llms/test-failures.txt` §17.2, the row with Msg 3998
-- `docs/unit-testing/index.md:151` ("`XACT_ABORT ON` and a failed conversion all work") and `:527`
+- `docs/unit-testing/index.md:163` ("`XACT_ABORT ON` and a failed conversion all work") and `:554`
 
 ## Done when
 - [ ] The three procedures (a write in the `catch`, a failed conversion, a savepoint) fail with the message of DbLive and without a line to paste: with `expect` alone, with `message`, with `no-error`, and in `setup.test.sql`

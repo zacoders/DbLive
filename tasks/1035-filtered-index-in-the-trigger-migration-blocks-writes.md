@@ -16,12 +16,12 @@ On a small table nobody notices. On one with millions of rows the old applicatio
 
 ## Where
 - `docs/deployment/zero-downtime.md:127`
-- `docs/llms/rename-column.txt:252`
+- `docs/llms/rename-column.txt:259`
 
 ## Fix
 For a large table: a version of its own before the triggers, `TransactionWrapLevel: None`, `with ( drop_existing = on, online = on )`. `online` needs Enterprise or Developer edition or Azure SQL; on Standard edition the build blocks writes. The filter does not disturb the old application, so it can come earlier.
 
-The recipe for renaming says this for its own index already (`docs/llms/rename-column.txt:206`).
+The recipe for renaming says this for its own index already (`docs/llms/rename-column.txt:213`).
 
 ## Docs to update
 - `docs/deployment/zero-downtime.md`, step 1

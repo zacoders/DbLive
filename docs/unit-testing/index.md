@@ -215,14 +215,14 @@ A failed `rows-unordered` lists the expected rows that were not found and the ac
 
 ### Several result sets in one test
 
-`rows` and its variants compare as many result sets as you expect, by position. So one test can check what a procedure returns and what it wrote to several tables:
+`rows` and its variants compare as many result sets as you expect, by position. So one test can check what a procedure wrote to several tables:
 
 === "SQL Server"
 
     ```sql
     -- Act
     exec dbo.CreateOrder @CustomerId = 7;
-    
+
     -- Assert
 
     -- Actual result 1
@@ -231,9 +231,9 @@ A failed `rows-unordered` lists the expected rows that were not found and the ac
     select Event from dbo.OrderLog;
 
     select assert = 'rows';
-    
+
     -- Expected result 1
-    select 7 as CustomerId, 'New' as Status;   -- what the procedure returned
+    select 7 as CustomerId, 'New' as Status;   -- dbo.Orders
     -- Expected result 2
     select 'Created' as Event;                 -- dbo.OrderLog
     ```
@@ -241,20 +241,20 @@ A failed `rows-unordered` lists the expected rows that were not found and the ac
 === "PostgreSQL"
 
     ```sql
-    -- Act 
+    -- Act
     call create_order(7);
 
     -- Assert
-    
+
     -- Actual result 1
     select customer_id, status from orders;
     -- Actual result 2
     select event from order_log;
 
     select 'rows' as assert;
-    
+
     -- Expected result 1
-    select 7 as customer_id, 'New' as status;   -- orders    
+    select 7 as customer_id, 'New' as status;   -- orders
     -- Expected result 2
     select 'Created' as event;                  -- order_log
     ```

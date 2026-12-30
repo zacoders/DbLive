@@ -19,7 +19,7 @@ The trigger takes every row with `FullName is null` for an insert of the old app
 The table of the example has `Name ... not null`, but nothing says that the recipe is only for such a column. The PostgreSQL trigger tells an insert from an update (`tg_op`), and the recipe for two tables handles `null`.
 
 ## Where
-`docs/llms/rename-column.txt:55-69`, the trigger `TMP_Users_SyncFullName`, and the explanation at `:173`
+`docs/llms/rename-column.txt:55-69`, the trigger `TMP_Users_SyncFullName`, and the explanation at `:180`
 
 ## Fix
 `FullName is null` means the old application only in an insert:
