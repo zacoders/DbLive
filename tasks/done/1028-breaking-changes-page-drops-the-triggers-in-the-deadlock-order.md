@@ -2,8 +2,12 @@
 type: docs
 priority: high
 created: 2026-12-29
+closed: 2026-12-31
 ---
 # Docs: `breaking-changes.md` drops the sync triggers in the order that deadlocks
+
+## Release note
+None. Docs only, and the table split with two triggers is new in this release (1007).
 
 ## Problem
 Found by the code review of 2026-12-29 before the release of 3.0.0.
@@ -24,8 +28,13 @@ Swap the two drops and take over the comment of `docs/deployment/zero-downtime.m
 - `docs/deployment/breaking-changes.md` ("Breaking scripts of migrations")
 
 ## Done when
-- [ ] The page has the order of `zero-downtime.md`, with the reason
-- [ ] No other page or demo has the old order
+- [x] The page has the order of `zero-downtime.md`, with the reason
+- [x] No other page or demo has the old order
 
 ## Notes
 - 1032 changes the same script.
+- A transaction around the drops is not a fix: the script already runs in one (`TransactionWrapLevel: Migration`), and the deadlock needs it, because the script keeps the lock of the first drop while it waits for the second. 1019 measured `None` too and kept the transaction.
+- **Maintainer, 2026-12-31:** swap the drops, as in 1019, and close this task before 1032.
+
+## Result
+Docs only. The script of `docs/deployment/breaking-changes.md` drops the trigger of the new table first and says why, and the page says that the application retries Msg 1205 or the breaking phase runs at a quiet time. A search for `drop trigger` in the docs, the demos and the sources found no other place with the old order. No tests: nothing that runs has changed, and the order was measured in 1019.

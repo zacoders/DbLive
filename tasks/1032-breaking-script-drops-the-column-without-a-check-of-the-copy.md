@@ -16,7 +16,7 @@ The recipe for renaming a column checks first and fails while `Name` is still th
 
 ## Where
 - `docs/deployment/zero-downtime.md:256`
-- `docs/deployment/breaking-changes.md:28`
+- `docs/deployment/breaking-changes.md:30`
 - `src/Demo/DemoMSSQL/Scripts/Migrations/007.breaking.sql:16`
 - `docs/llms/rename-column.txt` §18.5, "A column that moves to another table": its breaking script is described, not shown
 
