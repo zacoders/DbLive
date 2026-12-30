@@ -4,19 +4,34 @@
 	the test would pass also when every update of dbo.Person writes the old column over the new table.
 */
 
+---------------------------------------------------------
 -- Arrange
+---------------------------------------------------------
+
+-- person 1001: 007.setup.test.sql
+
+-- the old column keeps +1-202-555-0101, the phone of the setup
 disable trigger dbo.TMP_DataMigration_PersonPhones_To_Person on dbo.PersonPhones;
 
 update dbo.PersonPhones set PhoneNumber = '+1-202-555-0121' where PersonId = 1001;
 
+---------------------------------------------------------
 -- Act
+---------------------------------------------------------
+
 update dbo.Person set LastName = 'Clark' where PersonId = 1001;
 
+---------------------------------------------------------
+-- Assert
+---------------------------------------------------------
+
+-- Actual
 select PhoneNumber
 from dbo.PersonPhones
 where PersonId = 1001;
 
--- Assert
 select 'rows' as assert;
 
+-- Expected
+-- Not the phone of the old column
 select '+1-202-555-0121' as PhoneNumber;

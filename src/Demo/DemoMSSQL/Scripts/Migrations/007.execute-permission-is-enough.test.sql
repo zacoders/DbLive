@@ -4,25 +4,48 @@
 	each other until the write fails (Msg 217).
 */
 
+---------------------------------------------------------
 -- Arrange
+---------------------------------------------------------
+
+-- person 1001: 007.setup.test.sql
+
+-- the application: no permission but this procedure
 create user TestApplication without login;
 
-exec ( 'create proc dbo.TestSetPrimaryPhone @PersonId int, @PhoneNumber varchar(32) as
-	update dbo.PersonPhones set PhoneNumber = @PhoneNumber where PersonId = @PersonId and IsPrimary = 1' );
+exec ( '
+create proc dbo.TestSetPrimaryPhone 
+	@PersonId int, 
+	@PhoneNumber varchar(32) 
+as
+	update dbo.PersonPhones 
+	set PhoneNumber = @PhoneNumber 
+	where PersonId = @PersonId 
+	  and IsPrimary = 1
+' );
 
 grant execute on dbo.TestSetPrimaryPhone to TestApplication;
 
+---------------------------------------------------------
 -- Act
+---------------------------------------------------------
+
 execute as user = 'TestApplication';
 exec dbo.TestSetPrimaryPhone @PersonId = 1001, @PhoneNumber = '+1-202-555-0121';
 revert;
 
+---------------------------------------------------------
+-- Assert
+---------------------------------------------------------
+
+-- Actual
 select p.PhoneNumber as OldColumn, pp.PhoneNumber
 from dbo.Person p
 	join dbo.PersonPhones pp on pp.PersonId = p.PersonId
 where p.PersonId = 1001;
 
--- Assert
 select 'rows' as assert;
 
+-- Expected
+-- The trigger copied the phone to the old column
 select '+1-202-555-0121' as OldColumn, '+1-202-555-0121' as PhoneNumber;

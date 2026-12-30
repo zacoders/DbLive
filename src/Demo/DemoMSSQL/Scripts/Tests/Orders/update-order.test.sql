@@ -1,15 +1,11 @@
 -- Arrange
--- Note: Test data was prepared in setup.test.sql file.
+-- order 1: setup.test.sql
 
-
--- Act
-
+-- Act / Assert
+-- "output" returns a row for each changed order
 update dbo.Orders
 set Status = 'Shipped'
-	output inserted.OrderID
+output inserted.OrderID
 where OrderID = 1
 
-
--- Assert
 select assert = 'row-count=1'
-

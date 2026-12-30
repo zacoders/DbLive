@@ -1,14 +1,10 @@
-
 -- Arrange
 set identity_insert dbo.Users on;
 
 insert into dbo.Users ( UserId, Name )
 values ( 10, 'TestUser10' )
 
-
--- Act
+-- Act / Assert
 exec dbo.GetUser2 @UserId = 10
 
-
--- Assert
-select assert = 'has-rows' 
+select assert = 'has-rows'

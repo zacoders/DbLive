@@ -1,4 +1,6 @@
 -- Arrange
+-- product 1: setup.test.sql
+
 -- No value of a work order makes the insert of the trigger fail, so the test adds a constraint. It is rolled back with the test.
 alter table Production.TransactionHistory add constraint CK_Test_Quantity check ( Quantity < 1000 )
 

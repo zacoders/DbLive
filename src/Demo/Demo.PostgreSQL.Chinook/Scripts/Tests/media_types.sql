@@ -1,8 +1,9 @@
+-- Arrange
+-- the media types: 20260206161536.sample-data.sql
 
--- Act
+-- Act / Assert
 select media_type_id, name from media_type;
 
--- Assert
 -- Without "order by" the server may return the rows in any order.
 select 'rows-unordered' as assert;
 

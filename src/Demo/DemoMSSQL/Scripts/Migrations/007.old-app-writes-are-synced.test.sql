@@ -33,14 +33,14 @@ values
 -- Assert
 ---------------------------------------------------------
 
--- actual
+-- Actual
 select PersonId, PhoneNumber, IsPrimary
 from dbo.PersonPhones
 where PersonId > 1000;
 
 select 'rows-unordered' as assert;
 
--- expected
+-- Expected
 select PersonId, PhoneNumber, cast(IsPrimary as bit) as IsPrimary
 from ( values
 	  ( 1001, '+1-202-555-0102', 0 ) -- not touched

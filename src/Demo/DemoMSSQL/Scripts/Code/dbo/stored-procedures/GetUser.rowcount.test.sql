@@ -1,13 +1,11 @@
-
 -- Arrange
+-- a user that the procedure must not return
 set identity_insert dbo.Users on;
 
 insert into dbo.Users ( UserId, Name )
 values ( 10, 'TestUser10' )
 
--- Act
-exec dbo.GetUser2 @UserId = -999
+-- Act / Assert
+exec dbo.GetUser2 @UserId = -999 -- no user has this id
 
-
--- Assert
-select assert = 'row-count=0' 
+select assert = 'row-count=0'
