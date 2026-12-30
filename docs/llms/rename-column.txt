@@ -4,7 +4,7 @@
 > Sections by file, https://zacoders.github.io/DbLive/llms/<file>: `code.txt` 6, 7, 18.6; `csharp-api.txt` 11.1, 11.2, 11.3, 11.4, 11.5; `database.txt` 15, 16; `deployment.txt` 10, 12, 18.8; `docker-image.txt` 19; `exceptions.txt` 17.1; `files-and-settings.txt` 4, 9; `migrations.txt` 5, 8.6, 18.3, 18.4, 18.7, 18.9; `project.txt` 2, 3, 14, 18.1, 18.2, 18.10, 18.11; `rename-column.txt` 18.5; `running-tests.txt` 8.2; `test-failures.txt` 17.2; `test-frameworks.txt` 11.6, 13, 18.12; `writing-tests.txt` 8.1, 8.3, 8.4, 8.5.
 
 ### 18.5 Rename or move a column (expand/contract)
-1. Migrations. Version v adds the new column or table and a temporary trigger that keeps old and new in sync. Version v+1 copies the existing rows, in batches (Section 18.7); for a small table the copy can be at the end of version v. Next to the copy a migration test of it and one of the trigger, `<version>.setup.test.sql` and `<version>.<name>.test.sql` (Section 8.6): on the empty tables of a test database a wrong copy passes, and step 3 drops the only copy of what it left out.
+1. Migrations. Version v adds the new column or table and a temporary trigger that keeps old and new in sync. Version v+1 copies the existing rows, in batches (Section 18.7); the copy can be at the end of version v for a small table, or when version v runs without a transaction and each of its steps can run twice (`src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql` of the DbLive repository). Next to the copy a migration test of it and one of the trigger, `<version>.setup.test.sql` and `<version>.<name>.test.sql` (Section 8.6): on the empty tables of a test database a wrong copy passes, and step 3 drops the only copy of what it left out.
 2. Code: new procedure versions (`..._v2`) use the new structure; old versions keep working (Section 18.6).
 3. Breaking script of the version that copies the rows, `<v+1>.breaking.sql`: drop the sync trigger and the old column. Drop the old procedure versions in breaking scripts next to their files (Section 6.1); they run before the migration breaking scripts, so a view or function of the old version that reads the old column is gone before the column is dropped.
 4. Release: deploy `Default` → deploy the new app → drain the old app → deploy `Breaking`. Until `Breaking` runs, the previous application works on the new schema, so a rollback is a rollback of the application (Section 18.8). Run `Breaking` only when the release is confirmed.
@@ -240,7 +240,7 @@ as
     if not update(PhoneNumber) return;
 
     with s as ( select PersonId, PhoneNumber from inserted where PhoneNumber is not null ),
-         t as ( select * from dbo.PersonPhones where IsPrimary = 1 and PersonId in ( select PersonId from inserted ) )
+         t as ( select * from dbo.PersonPhones with ( forceseek ) where IsPrimary = 1 and PersonId in ( select PersonId from inserted ) )
     merge into t using s on s.PersonId = t.PersonId
     when matched then update set PhoneNumber = s.PhoneNumber
     when not matched then insert ( PersonId, PhoneNumber, IsPrimary ) values ( s.PersonId, s.PhoneNumber, 1 )
@@ -262,6 +262,7 @@ as
 - **Each trigger stops its own second call, with `@@procid`.** Not `trigger_nestlevel(object_id('<the other trigger>'))`: `object_id` is null for a user that has only `execute` on the procedures, so every write fails with Msg 217. As the owner it works, and tests run as the owner: write one that does `execute as user`.
 - **The unique index**: one row of the new table for the old column. Without it the triggers write one value over the other. The new application switches the primary row in one `update`, or clears the old one first.
 - **A unique index on the old column** needs a filter before the new application runs. It inserts the person first and the phone next, and a plain index allows one person without a phone (Msg 2601). In the migration of the triggers: `create unique index UX_Person_PhoneNumber on dbo.Person ( PhoneNumber ) where PhoneNumber is not null with ( drop_existing = on );`. A unique index on the phone of the new table needs none: the trigger inserts whole rows.
+- **`forceseek`**: without it SQL Server scans the new table in a part of the batches of the copy, and locks all of it.
 - **The copy sets the old column**, `set PhoneNumber = PhoneNumber`: an `update` of another column copies nothing, without an error.
 - **Both applications retry Msg 1205** while they run side by side. A write of the old application locks the old table, then the new one in the trigger; a write of the new application locks them in the other order. Two writes of the same person at the same moment deadlock (verified): rare, and the tables stay in sync. Repeat the whole transaction, not only the statement. The old application needs the retry before the migration of the triggers is deployed. No hint in the triggers prevents it: an `after` trigger starts when its own table is already locked.
 - **`OUTPUT` without `INTO`** (Msg 334) now fails on the new table too: the new application needs `HasTrigger` in its model for `dbo.PersonPhones`.

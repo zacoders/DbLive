@@ -160,6 +160,7 @@ Rules:
 - A foreign key needs its parent rows: insert them, or switch the key off in the setup (`alter table dbo.Orders nocheck constraint all` on SQL Server; the migration then sees it switched off too).
 - `TransactionWrapLevel: None` can be tested (`create index concurrently`, `alter database`, batches with `commit`). On PostgreSQL the test can use an enum value that the migration added.
 - **The sync triggers of an expand/contract migration** (Section 18.5) are tested here only, in both directions: the test writes the old column, as the previous application does, and reads the new one, then the other way round. A SQL test of `Tests/` also runs after the breaking phase, where the old column is gone. Examples: `007.old-app-writes-are-synced.test.sql` and `007.new-app-writes-are-synced.test.sql` in `src/Demo/DemoMSSQL/Scripts/Migrations/` of the DbLive repository.
+- **See the test of a copy fail once**: take the copy out of the migration and run it.
 
 The error message names the version and the step. When the setup fails, it lists the columns, the foreign keys and the checks of the tables that the file names, because no file of the project has the schema before version 7:
 

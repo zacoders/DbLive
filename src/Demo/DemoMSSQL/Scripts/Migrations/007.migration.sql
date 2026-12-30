@@ -2,27 +2,50 @@
 	* new table dbo.PersonPhones
 	* and data migration triggers, one in each direction
 	* data migration to a new table 
+
+	Runs without a transaction (007.migration.settings.json): in one transaction, create trigger would lock
+	dbo.Person, for reads too, until all phones are copied. After a failure the next deployment runs the whole
+	script again, so each step can run twice.
 */
 
-create table dbo.PersonPhones
-(
-	PersonPhoneId int identity not null
-  , PersonId int not null
-  , PhoneNumber varchar(32) not null
-  , IsPrimary bit not null constraint DEF_PersonPhones_IsPrimary default 0
-  , CreatedUtc datetime2(2) not null
-  , ModifiedUtc datetime2(2) not null
-  , constraint PK_PersonPhones primary key clustered ( PersonPhoneId )
-)
+if object_id('dbo.PersonPhones') is null
+
+	create table dbo.PersonPhones
+	(
+		PersonPhoneId int identity not null
+	  , PersonId int not null
+	  , PhoneNumber varchar(32) not null
+	  , IsPrimary bit not null constraint DEF_PersonPhones_IsPrimary default 0
+	  , CreatedUtc datetime2(2) not null
+	  , ModifiedUtc datetime2(2) not null
+	  , constraint PK_PersonPhones primary key clustered ( PersonPhoneId )
+	)
+go
+
+-- The new application finds the phones of a person by PersonId
+if not exists ( select *
+				from sys.indexes
+				where object_id = object_id('dbo.PersonPhones')
+				  and name = 'IX_PersonPhones_PersonId' )
+
+	create index IX_PersonPhones_PersonId 
+	on dbo.PersonPhones ( PersonId )
 go
 
 -- One primary phone per person: dbo.Person.PhoneNumber has room for one.
 -- To switch it, update both rows in one statement, or clear the old one first.
-create unique index UX_PersonPhones_Primary on dbo.PersonPhones ( PersonId ) where IsPrimary = 1
+if not exists ( select *
+				from sys.indexes
+				where object_id = object_id('dbo.PersonPhones')
+				  and name = 'UX_PersonPhones_Primary' )
+
+	create unique index UX_PersonPhones_Primary 
+	on dbo.PersonPhones ( PersonId ) 
+	where IsPrimary = 1
 go
 
 -- Temporary: what the old application writes goes to the new table
-create trigger dbo.TMP_DataMigration_Person_To_PersonPhones
+create or alter trigger dbo.TMP_DataMigration_Person_To_PersonPhones
 on dbo.Person
 after insert, update
 as
@@ -44,8 +67,9 @@ as
 	),
 	cteTarget
 	as (
+		-- forceseek: without it SQL Server scans the table in a part of the batches below, and locks all of it
 		select pp.*
-		from dbo.PersonPhones pp
+		from dbo.PersonPhones pp with ( forceseek )
 		where pp.IsPrimary = 1
 		  and pp.PersonId in ( select PersonId from Inserted )
 	)
@@ -65,7 +89,7 @@ go
 
 -- Temporary: what the new application writes goes back to the old column.
 -- The old application reads it, also after a rollback of the new one.
-create trigger dbo.TMP_DataMigration_PersonPhones_To_Person
+create or alter trigger dbo.TMP_DataMigration_PersonPhones_To_Person
 on dbo.PersonPhones
 after insert, update, delete
 as
@@ -87,8 +111,35 @@ as
 	);
 go
 
--- initial data migration: a no-op update that fires the trigger of dbo.Person.
--- It has to set PhoneNumber, the trigger ignores an update of other columns.
-update dbo.Person
-set PhoneNumber = PhoneNumber
+-- Initial data migration: copies the existing phones, 1000 persons per batch.
+-- No transaction: each batch commits on its own and locks only its rows of dbo.Person.
+-- Starts from the smallest id, not from 0: ids can be 0 or negative.
+declare @FromId int = ( select min(PersonId) from dbo.Person )
+	  , @ToId int
+	  , @RowCount int
+	  , @BatchSize int = 1000; -- keep it small, so that the locks do not escalate to the whole table
+
+while 1 = 1
+begin
+	-- the last person of the batch
+	select @ToId = max(PersonId), @RowCount = count(*)
+	from ( select top ( @BatchSize ) PersonId
+		   from dbo.Person
+		   where PersonId >= @FromId
+		   order by PersonId
+		 ) b;
+
+	-- A no-op update: it changes no data, but fires the trigger of dbo.Person,
+	-- which copies the phones of the batch to dbo.PersonPhones.
+	-- It has to set PhoneNumber, the trigger ignores an update of other columns.
+	update dbo.Person
+	set PhoneNumber = PhoneNumber
+	where PersonId >= @FromId
+	  and PersonId <= @ToId;
+
+	if @RowCount < @BatchSize break;
+
+	-- this person is done, the next batch only starts from it
+	set @FromId = @ToId;
+end
 go

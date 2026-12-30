@@ -15,9 +15,9 @@ The old application does not know the new table, so it cannot delete the row its
 No page mentions deletes. A reader who adds a foreign key without a cascade should get Msg 547 for the delete of the old application instead (not run).
 
 ## Where
-- `docs/deployment/zero-downtime.md:56`
-- `docs/llms/rename-column.txt:231`
-- `src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql:27`
+- `docs/deployment/zero-downtime.md:78`
+- `docs/llms/rename-column.txt:236`
+- `src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql:48`
 
 ## Fix
 Two ways, neither run yet:

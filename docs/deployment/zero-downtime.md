@@ -24,34 +24,58 @@ Follow these six steps for any change you want to ship without downtime.
 
 Migrations may only **expand**. Add tables, columns (nullable or with a default), and indexes. When reshaping storage, add the new structure alongside the old, keep them in sync with temporary triggers, and copy the existing rows. Do **not** drop or rename anything a running application still reads.
 
-The example moves phone numbers from `dbo.Person.PhoneNumber` to a new table `dbo.PersonPhones`. The table and the triggers are migration 007 of DemoMSSQL ([007.migration.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql)); the index on `PersonId` is added here for a large table.
+The example moves phone numbers from `dbo.Person.PhoneNumber` to a new table `dbo.PersonPhones`. It is migration 007 of DemoMSSQL ([007.migration.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql)): it creates the table and the triggers, and then copies the existing rows.
+
+In one transaction the migration would lock `dbo.Person`, for reads too, from `create trigger` until the whole copy is committed. So it runs without a transaction:
+
+```json
+// Migrations/007.migration.settings.json
+{
+  "TransactionWrapLevel": "None"
+}
+```
 
 ```sql
 -- Migrations/007.migration.sql
 -- Expand: add the new table, keep the legacy column in place for now
-create table dbo.PersonPhones
-(
-    PersonPhoneId int identity not null
-  , PersonId int not null
-  , PhoneNumber varchar(32) not null
-  , IsPrimary bit not null constraint DEF_PersonPhones_IsPrimary default 0
-  , CreatedUtc datetime2(2) not null
-  , ModifiedUtc datetime2(2) not null
-  , constraint PK_PersonPhones primary key clustered ( PersonPhoneId )
-)
+if object_id('dbo.PersonPhones') is null
+
+    create table dbo.PersonPhones
+    (
+        PersonPhoneId int identity not null
+      , PersonId int not null
+      , PhoneNumber varchar(32) not null
+      , IsPrimary bit not null constraint DEF_PersonPhones_IsPrimary default 0
+      , CreatedUtc datetime2(2) not null
+      , ModifiedUtc datetime2(2) not null
+      , constraint PK_PersonPhones primary key clustered ( PersonPhoneId )
+    )
 go
 
 -- The new application finds the phones of a person by PersonId
-create index IX_PersonPhones_PersonId on dbo.PersonPhones ( PersonId )
+if not exists ( select *
+                from sys.indexes
+                where object_id = object_id('dbo.PersonPhones')
+                  and name = 'IX_PersonPhones_PersonId' )
+
+    create index IX_PersonPhones_PersonId
+    on dbo.PersonPhones ( PersonId )
 go
 
 -- One primary phone per person: dbo.Person.PhoneNumber has room for one.
 -- To switch it, update both rows in one statement, or clear the old one first.
-create unique index UX_PersonPhones_Primary on dbo.PersonPhones ( PersonId ) where IsPrimary = 1
+if not exists ( select *
+                from sys.indexes
+                where object_id = object_id('dbo.PersonPhones')
+                  and name = 'UX_PersonPhones_Primary' )
+
+    create unique index UX_PersonPhones_Primary
+    on dbo.PersonPhones ( PersonId )
+    where IsPrimary = 1
 go
 
 -- Temporary: what the old application writes goes to the new table
-create trigger dbo.TMP_DataMigration_Person_To_PersonPhones
+create or alter trigger dbo.TMP_DataMigration_Person_To_PersonPhones
 on dbo.Person
 after insert, update
 as
@@ -73,8 +97,9 @@ as
     ),
     cteTarget
     as (
+        -- forceseek: without it SQL Server scans the table in a part of the batches below, and locks all of it
         select pp.*
-        from dbo.PersonPhones pp
+        from dbo.PersonPhones pp with ( forceseek )
         where pp.IsPrimary = 1
           and pp.PersonId in ( select PersonId from Inserted )
     )
@@ -94,7 +119,7 @@ go
 
 -- Temporary: what the new application writes goes back to the old column.
 -- The old application reads it, also after a rollback of the new one.
-create trigger dbo.TMP_DataMigration_PersonPhones_To_Person
+create or alter trigger dbo.TMP_DataMigration_PersonPhones_To_Person
 on dbo.PersonPhones
 after insert, update, delete
 as
@@ -115,35 +140,9 @@ as
         select PersonId from Deleted where IsPrimary = 1
     );
 go
-```
 
-What to keep when you change the example:
-
-- **A trigger in each direction.** The old application does not see what the new one writes without the second trigger, neither while both run nor after a rollback of the new one.
-- **`update(PhoneNumber)`.** Without it every update of a person, of the name too, writes the phone again: more locks, and more deadlocks with the new application.
-- **`trigger_nestlevel(@@procid)`.** Do not look for the other trigger by its name: `object_id()` of a trigger is `null` for an application that may only execute procedures. The check is then skipped, and every write of a phone fails with Msg 217, but not when you test it as the owner of the database.
-- **The unique index.** With two primary phones of one person the triggers write one number over the other. The index makes the insert of the second one fail.
-- **A retry of Msg 1205 in both applications** while they run side by side. The old application locks `dbo.Person` and then, in the trigger, `dbo.PersonPhones`; the new one locks them in the other order. When both write the phone of the same person at the same moment, SQL Server rolls one of them back as the victim of a deadlock. It is rare, and the two tables stay in sync. Repeat the whole transaction, not only the failed statement. The old application needs the retry before this migration is deployed. The triggers cannot prevent the deadlock: when an `after` trigger starts, its own table is already locked.
-- **A unique index on the old column**, if yours has one, needs a filter. The new application inserts the person first and the phone next, and a unique index of SQL Server allows only one person without a phone. Recreate it in the migration of the triggers: `create unique index UX_Person_PhoneNumber on dbo.Person ( PhoneNumber ) where PhoneNumber is not null with ( drop_existing = on )`.
-
-!!! warning "SQL Server: `OUTPUT` without `INTO`"
-    A statement with `OUTPUT` and without `INTO` fails on a table with an enabled trigger (Msg 334). So the migration that creates the sync trigger breaks a running application, or a procedure, that has such a statement for that table. Remove these statements in an earlier release. EF Core 7 and later writes them by default: declare the trigger in the model of that earlier release, `modelBuilder.Entity<Person>().ToTable(t => t.HasTrigger("TMP_DataMigration_Person_To_PersonPhones"))`.
-
-    The new table has a trigger too, until the breaking phase. So the same goes for the statements of the new application for `dbo.PersonPhones`, and its model declares `TMP_DataMigration_PersonPhones_To_Person`.
-
-Then copy the existing rows. One `update` of a large table, in the transaction of its migration, would lock the table until the whole copy is committed. So the copy is a migration of its own that runs without a transaction and updates the rows in small batches, each committed on its own:
-
-```json
-// Migrations/008.migration.settings.json
-{
-  "TransactionWrapLevel": "None"
-}
-```
-
-```sql
--- Migrations/008.migration.sql
--- Copies the existing phones, 1000 persons per batch.
--- No transaction: each batch commits on its own and locks only its rows.
+-- Initial data migration: copies the existing phones, 1000 persons per batch.
+-- No transaction: each batch commits on its own and locks only its rows of dbo.Person.
 -- Starts from the smallest id, not from 0: ids can be 0 or negative.
 declare @FromId int = ( select min(PersonId) from dbo.Person )
       , @ToId int
@@ -154,13 +153,13 @@ while 1 = 1
 begin
     -- the last person of the batch
     select @ToId = max(PersonId), @RowCount = count(*)
-    from ( select top ( @BatchSize ) PersonId 
-           from dbo.Person 
-           where PersonId >= @FromId 
-           order by PersonId 
+    from ( select top ( @BatchSize ) PersonId
+           from dbo.Person
+           where PersonId >= @FromId
+           order by PersonId
          ) b;
 
-    -- A no-op update: it changes no data, but fires the sync trigger,
+    -- A no-op update: it changes no data, but fires the trigger of dbo.Person,
     -- which copies the phones of the batch to dbo.PersonPhones.
     -- It has to set PhoneNumber, the trigger ignores an update of other columns.
     update dbo.Person
@@ -176,11 +175,28 @@ end
 go
 ```
 
-If the copy fails halfway, the next deployment runs it again from the first row: the no-op update is safe to repeat. DemoMSSQL has few rows and copies them with one `update` at the end of migration 007.
+What to keep when you change the example:
 
-The test database is new, so the copy runs on an empty table there and passes, whatever it leaves out. Test the copy and the triggers on prepared rows with [migration tests](../unit-testing/migration-tests.md), as DemoMSSQL does: after the breaking phase the new table has the only copy of the phones.
+- **Every step can run twice.** Without a transaction a failure leaves the first steps in the database, and the next deployment runs the whole script again. So the table and the indexes are created only if they do not exist, the triggers with `create or alter`, and the no-op update of the copy is safe to repeat.
+- **The triggers come before the copy.** In the other order a phone that the old application writes between the two is lost.
+- **The copy runs in small batches.** One `update` of the whole table would lock it until the last row is copied. Each batch commits on its own.
+- **A trigger in each direction.** The old application does not see what the new one writes without the second trigger, neither while both run nor after a rollback of the new one.
+- **`update(PhoneNumber)`.** Without it every update of a person, of the name too, writes the phone again: more locks, and more deadlocks with the new application.
+- **`trigger_nestlevel(@@procid)`.** Do not look for the other trigger by its name: `object_id()` of a trigger is `null` for an application that may only execute procedures. The check is then skipped, and every write of a phone fails with Msg 217, but not when you test it as the owner of the database.
+- **The unique index.** With two primary phones of one person the triggers write one number over the other. The index makes the insert of the second one fail.
+- **A retry of Msg 1205 in both applications** while they run side by side. The old application locks `dbo.Person` and then, in the trigger, `dbo.PersonPhones`; the new one locks them in the other order. When both write the phone of the same person at the same moment, SQL Server rolls one of them back as the victim of a deadlock. It is rare, and the two tables stay in sync. Repeat the whole transaction, not only the failed statement. The old application needs the retry before this migration is deployed. The triggers cannot prevent the deadlock: when an `after` trigger starts, its own table is already locked.
+- **A unique index on the old column**, if yours has one, needs a filter. The new application inserts the person first and the phone next, and a unique index of SQL Server allows only one person without a phone. Recreate it in the migration of the triggers: `create unique index UX_Person_PhoneNumber on dbo.Person ( PhoneNumber ) where PhoneNumber is not null with ( drop_existing = on )`.
 
-An index on a large, live table is built the same way: in a migration of its own without a transaction - see [Transactions](#transactions) below.
+!!! warning "SQL Server: `OUTPUT` without `INTO`"
+    A statement with `OUTPUT` and without `INTO` fails on a table with an enabled trigger (Msg 334). So the migration that creates the sync trigger breaks a running application, or a procedure, that has such a statement for that table. Remove these statements in an earlier release. EF Core 7 and later writes them by default: declare the trigger in the model of that earlier release, `modelBuilder.Entity<Person>().ToTable(t => t.HasTrigger("TMP_DataMigration_Person_To_PersonPhones"))`.
+
+    The new table has a trigger too, until the breaking phase. So the same goes for the statements of the new application for `dbo.PersonPhones`, and its model declares `TMP_DataMigration_PersonPhones_To_Person`.
+
+The test database is new, so the copy runs on an empty table there and passes, whatever it leaves out. Test the copy and the triggers on prepared rows with [migration tests](../unit-testing/migration-tests.md), as DemoMSSQL does: after the breaking phase the new table has the only copy of the phones. Put more persons into the [setup](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.setup.test.sql) than one batch has, also with ids of 0 and below. Then take the loop out of the migration once: the test of the copy has to fail.
+
+Keep the copy in the migration that creates the triggers. The setup of its test then runs before the triggers exist, so only the copy can fill the new table.
+
+An index on a large, live table needs a migration without a transaction too, one of its own - see [Transactions](#transactions) below.
 
 ### Step 2 - Add a new procedure version, do not mutate the old one
 
@@ -247,7 +263,7 @@ drop proc if exists dbo.GetUsers_v1
 ```
 
 ```sql
--- Migrations/008.breaking.sql
+-- Migrations/007.breaking.sql
 -- Both triggers: one that is left fails every write of a phone once the column is gone
 -- The trigger of the new table first: a write of the new application locks dbo.PersonPhones and then, in this
 -- trigger, dbo.Person. Dropped in the other order, the two can deadlock, and the application gets Msg 1205.
@@ -263,7 +279,7 @@ go
 
 Even in this order a write of the application is, rarely, the victim of a deadlock with `drop trigger`: let the application retry Msg 1205, or run the breaking phase at a quiet time.
 
-The old procedure version is dropped by a breaking script of the Code folder, next to its file; legacy columns and sync triggers by the breaking script of the migration that uses them last (`<version>.breaking.sql`). In the example it is the copy, so the script is `008.breaking.sql`. With `007.breaking.sql` the triggers and the column could be gone before the copy runs: see [With and without the earlier breaking scripts](breaking-changes.md#with-and-without-the-earlier-breaking-scripts). Code breaking scripts run on every breaking deployment, so write them with `if exists`. See [Dropping an old procedure version](breaking-changes.md#dropping-an-old-procedure-version).
+The old procedure version is dropped by a breaking script of the Code folder, next to its file; legacy columns and sync triggers by the breaking script of the migration (`007.breaking.sql` in the example). When a later migration still reads the column, they belong to the breaking script of that one: see [With and without the earlier breaking scripts](breaking-changes.md#with-and-without-the-earlier-breaking-scripts). Code breaking scripts run on every breaking deployment, so write them with `if exists`. See [Dropping an old procedure version](breaking-changes.md#dropping-an-old-procedure-version).
 
 The breaking deployment fails with `CodeNotDeployedException` if the code of this build is not deployed yet (step 3 failed or was skipped), so a breaking stage started too early cannot drop `GetUsers_v1` under the running old application.
 

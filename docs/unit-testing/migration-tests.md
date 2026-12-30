@@ -82,6 +82,7 @@ A deployment never runs these tests. `RunAllTestsAsync` and the [deployment test
 - **The code of the project is not deployed**: no code objects, no breaking scripts of the Code folder, no AfterDeploy. A trigger in `Code` does not fire during the migration.
 - **Rows that earlier migrations insert are there too.** Give your rows ids of their own, and select only them in the test.
 - **The tables that a foreign key points to need their rows too.** Insert them in the setup, or switch the key off there (`alter table dbo.Orders nocheck constraint all` on SQL Server).
+- **See the test of a copy fail once.** Take the copy out of the migration and run the test. A test that still passes checks nothing.
 - **Edit or delete the tests at any time**, also after the migration was applied: they have no checksum, and DbLive writes nothing about them to the database. Once every production database has the migration, the test can be deleted.
 
 ## Test the sync triggers

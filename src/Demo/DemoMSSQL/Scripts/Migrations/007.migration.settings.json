@@ -1,0 +1,4 @@
+{
+  "TransactionWrapLevel": "none", // each batch of the copy commits on its own.
+  "TransactionIsolationLevel": "ReadCommitted" // the project has serializable: its range locks also block new persons.
+}

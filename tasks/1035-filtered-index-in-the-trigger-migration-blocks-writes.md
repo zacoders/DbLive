@@ -30,3 +30,6 @@ The recipe for renaming says this for its own index already (`docs/llms/rename-c
 ## Done when
 - [ ] The statement with `online = on` was run in a migration of its own while another session writes persons
 - [ ] Docs updated
+
+## Notes
+- Since 1027 (2026-12-31) the migration of the triggers on `zero-downtime.md` and in DemoMSSQL runs without a transaction. So there the lock ends with the build of the index, not with the migration, and `online = on` can stand in the same migration: no version of its own. The recipe in `rename-column.txt` follows with 1043.
