@@ -2,8 +2,12 @@
 type: bug
 priority: low
 created: 2026-12-30
+closed: 2026-12-31
 ---
 # Demo Chinook: `get_top_tracks_by_genre` returns the first tracks, not the top ones
+
+## Release note
+None. Demo project only.
 
 ## Problem
 Found while working on 1040.
@@ -45,9 +49,15 @@ The test calls the function with genre 8 and limit 3 instead of genre 1. In genr
 None. No page shows the function.
 
 ## Done when
-- [ ] The function returns the most sold tracks first
-- [ ] The test expects the rows above, and fails with the old `order by`
-- [ ] The tests of `Demo.PostgreSQL.Chinook.Tests` pass
+- [x] The function returns the most sold tracks first
+- [x] The test expects the rows above, and fails with the old `order by`
+- [x] The tests of `Demo.PostgreSQL.Chinook.Tests` pass
 
 ## Notes
 - 1040 gives the test its new layout, and 1031 changes the `drop function` of the function file.
+- 2026-12-31, verified on PostgreSQL 19: with the old `order by` the new test fails, the function returns 285, 286, 287. With the fix it passes.
+
+## Result
+- `get_top_tracks_by_genre` sorts by the sold quantity, the highest first, then by `track_id`.
+- Its test asks for the top 3 of genre 8, Reggae, and expects two tracks sold twice before a track with a lower id sold once. The expected rows have the order of the function.
+- Tests: all 11 of `Demo.PostgreSQL.Chinook.Tests` pass, without the `LocalOnly` one, which needs a local server.

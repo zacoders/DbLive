@@ -25,7 +25,7 @@ begin
         join invoice_line il on il.track_id = t.track_id
     where t.genre_id = p_genre_id
     group by t.track_id, t.name
-    order by t.track_id, t.name
+    order by sum(il.quantity) desc, t.track_id
     limit p_limit;
 end;
 $$;
