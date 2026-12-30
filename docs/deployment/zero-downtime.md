@@ -144,30 +144,34 @@ Then copy the existing rows. One `update` of a large table, in the transaction o
 -- Migrations/008.migration.sql
 -- Copies the existing phones, 1000 persons per batch.
 -- No transaction: each batch commits on its own and locks only its rows.
-declare @PersonId int = 0
-      , @ToPersonId int;
+-- Starts from the smallest id, not from 0: ids can be 0 or negative.
+declare @FromId int = ( select min(PersonId) from dbo.Person )
+      , @ToId int
+      , @RowCount int
+      , @BatchSize int = 1000; -- keep it small, so that the locks do not escalate to the whole table
 
 while 1 = 1
 begin
-    -- the last person of the next batch
-    select @ToPersonId = max(PersonId)
-    from ( select top ( 1000 ) PersonId 
+    -- the last person of the batch
+    select @ToId = max(PersonId), @RowCount = count(*)
+    from ( select top ( @BatchSize ) PersonId 
            from dbo.Person 
-           where PersonId > @PersonId 
+           where PersonId >= @FromId 
            order by PersonId 
          ) b;
-
-    if @ToPersonId is null break;
 
     -- A no-op update: it changes no data, but fires the sync trigger,
     -- which copies the phones of the batch to dbo.PersonPhones.
     -- It has to set PhoneNumber, the trigger ignores an update of other columns.
     update dbo.Person
     set PhoneNumber = PhoneNumber
-    where PersonId > @PersonId
-      and PersonId <= @ToPersonId;
+    where PersonId >= @FromId
+      and PersonId <= @ToId;
 
-    set @PersonId = @ToPersonId;
+    if @RowCount < @BatchSize break;
+
+    -- this person is done, the next batch only starts from it
+    set @FromId = @ToId;
 end
 go
 ```

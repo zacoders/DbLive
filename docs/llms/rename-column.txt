@@ -85,12 +85,15 @@ go
 -- Migrations/003.copy-full-name.sql
 -- Copies the rows written before migration 2, 1000 per batch. Each batch commits on its own. Can run again after a failure.
 declare @FromId int = ( select min(UserId) from dbo.Users )
-      , @ToId int;
+      , @ToId int
+      , @RowCount int
+      , @BatchSize int = 1000; -- keep it small, so that the locks do not escalate to the whole table
 
-while @FromId is not null
+while 1 = 1
 begin
-    select @ToId = max(UserId)
-    from ( select top ( 1000 ) UserId from dbo.Users where UserId >= @FromId order by UserId ) b;
+    -- the last user of the batch
+    select @ToId = max(UserId), @RowCount = count(*)
+    from ( select top ( @BatchSize ) UserId from dbo.Users where UserId >= @FromId order by UserId ) b;
 
     -- changes no value, but fires the sync trigger, which writes FullName
     update dbo.Users
@@ -98,7 +101,9 @@ begin
     where UserId between @FromId and @ToId
       and FullName is null;
 
-    set @FromId = ( select min(UserId) from dbo.Users where UserId > @ToId );
+    if @RowCount < @BatchSize break;
+
+    set @FromId = @ToId; -- this user is done, the next batch only starts from it
 end
 ```
 
@@ -312,12 +317,15 @@ for each row execute function tmp_users_sync_full_name();
 -- Copies the rows written before migration 2, 1000 per batch. Each batch commits on its own. Can run again after a failure.
 do $$
 declare
+    batch_size int := 1000;
     from_id int := (select min(user_id) from users);
     to_id int;
+    n int;
 begin
-    while from_id is not null loop
-        select max(user_id) into to_id
-        from (select user_id from users where user_id >= from_id order by user_id limit 1000) b;
+    loop
+        -- the last user of the batch
+        select max(user_id), count(*) into to_id, n
+        from (select user_id from users where user_id >= from_id order by user_id limit batch_size) b;
 
         update users
         set full_name = name
@@ -326,7 +334,8 @@ begin
 
         commit;
 
-        from_id := (select min(user_id) from users where user_id > to_id);
+        exit when n < batch_size;
+        from_id := to_id; -- this user is done, the next batch only starts from it
     end loop;
 end $$;
 ```
