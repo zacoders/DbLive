@@ -24,6 +24,22 @@ Follow these six steps for any change you want to ship without downtime.
 
 Migrations may only **expand**. Add tables, columns (nullable or with a default), and indexes. When reshaping storage, add the new structure alongside the old, keep them in sync with temporary triggers, and copy the existing rows. Do **not** drop or rename anything a running application still reads.
 
+!!! warning "A `not null` column with a default on a large table"
+    It can write every row, and every query of the table waits until that is done: seconds for a few million rows. On SQL Server Standard edition any default does it, on Enterprise and Developer only a default with a value per row, such as `newid()`. On PostgreSQL it is a volatile default, such as `gen_random_uuid()`, and `bigserial`; a constant or `now()` writes no rows.
+
+    There add a nullable column with a default for new rows only:
+
+    ```sql
+    -- SQL Server, without "with values"
+    alter table dbo.Orders add Source int null constraint DF_Orders_Source default 0;
+
+    -- PostgreSQL, in two statements
+    alter table orders add column token uuid;
+    alter table orders alter column token set default gen_random_uuid();
+    ```
+
+    The existing rows keep `null`. Handle it in the procedures, or fill the rows in batches in a later version, see [Long-running migrations](migrations.md#long-running-migrations). Do not make the column `not null` afterwards: that reads the whole table under a lock.
+
 The example moves phone numbers from `dbo.Person.PhoneNumber` to a new table `dbo.PersonPhones`. It is migration 007 of DemoMSSQL ([007.migration.sql](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql)): it creates the table and the triggers, and then copies the existing rows.
 
 In one transaction the migration would lock `dbo.Person`, for reads too, from `create trigger` until the whole copy is committed. So it runs without a transaction:

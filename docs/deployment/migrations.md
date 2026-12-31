@@ -6,7 +6,7 @@ Migrations change the **internal state** of the database: tables, columns, index
 
 1. **Never edit a migration after it has been applied** to a shared database. Add a new version instead.
 2. **Never delete an applied migration or change its version.** A build without an applied version [fails](#which-migrations-run) with `DatabaseAheadOfProjectException`.
-3. **Only expand.** A migration must keep the running application working: add tables, nullable columns or columns with defaults, indexes, sync triggers. Put drops and renames of things the application still uses into the version's [breaking script](breaking-changes.md). Then the previous application runs on the new schema too, and a release is [rolled back](#roll-back-a-release) without touching the database.
+3. **Only expand.** A migration must keep the running application working: add tables, nullable columns or columns with defaults ([not every default on a large table](zero-downtime.md#step-1-write-a-backward-compatible-migration)), indexes, sync triggers. Put drops and renames of things the application still uses into the version's [breaking script](breaking-changes.md). Then the previous application runs on the new schema too, and a release is [rolled back](#roll-back-a-release) without touching the database.
 4. **Fix a wrong migration with a new one.** DbLive has no undo scripts.
 5. **Test a migration that moves or changes rows** with a [migration test](../unit-testing/migration-tests.md): in every other test it runs on empty tables, where a wrong `insert ... select` passes.
 6. **Do not read what an earlier version drops.** A migration works [with and without the earlier breaking scripts](breaking-changes.md#with-and-without-the-earlier-breaking-scripts).
