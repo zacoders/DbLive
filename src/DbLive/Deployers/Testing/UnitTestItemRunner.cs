@@ -29,7 +29,8 @@ internal class UnitTestItemRunner(
 	internal const string CaughtUncommittableErrorMessage =
 		"The test, its setup.test.sql or the code they call caught an error after which SQL Server allows only a rollback of the whole transaction: "
 		+ "any run-time error with XACT_ABORT ON, or a failed conversion. "
-		+ $"Do not catch it in the test, state it before the act: {ExpectedError.Example};";
+		+ "Do not catch it, let it reach the caller: an error log belongs in the application. "
+		+ $"A test states the error before the act: {ExpectedError.Example};";
 
 	public async Task<TestRunResult> RunTestAsync(TestItem test)
 	{

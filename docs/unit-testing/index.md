@@ -169,7 +169,7 @@ select 'error' as expect, 'CK_Users_Name' as message;
 Check that it is the error you mean. The line has only the part of the text that is the same in every database: the whole text above names the test database, which has another name on the next run. When the error comes from the call itself, such as a misspelled procedure or a missing parameter, there is no line to paste, and the message says to check the call.
 
 - An error before the `expect` result set, in the Arrange part, fails the test.
-- Do not catch the error in the test. The code may do with its transaction what it does in production: a handler with `rollback`, `XACT_ABORT ON` and a failed conversion all work. Only a [`COMMIT` of the test's transaction](#code-that-rolls-back-the-transaction) before the error fails the test, on PostgreSQL also a `ROLLBACK` in the test itself.
+- Do not catch the error in the test. The code may do with its transaction what it does in production: a handler with `rollback`, `XACT_ABORT ON` and a failed conversion all work. Only a [`COMMIT` of the test's transaction](#code-that-rolls-back-the-transaction) before the error fails the test, on PostgreSQL also a `ROLLBACK` in the test itself. On SQL Server the test also fails when the code [catches an error that dooms the transaction](#code-that-rolls-back-the-transaction) and goes on in it.
 - Only an error of a statement counts. A timeout or a broken connection fails the test.
 - Result sets that the act returns before its error are ignored.
 - When the act raises several errors on SQL Server (`raiserror`, then `throw`), only the first one is compared. A [Msg 266 that only a test gets](#msg-266-in-a-test) does not count.
@@ -567,6 +567,8 @@ The test, its setup.test.sql or the code they call caught an error after which S
 ```
 
 State such an error with `expect`.
+
+The same message comes when a procedure catches such an error and goes on in the transaction, for example writes it to a log table. SQL Server then raises error 3930 or 3931, `The current transaction cannot be committed and ...`, whatever error the procedure caught. A test cannot expect it: such a test would pass on any error. Do not catch the error in the procedure. It reaches the caller, and your application writes the log.
 
 On PostgreSQL a procedure cannot end the transaction of its caller: `ROLLBACK` or `COMMIT` in it fails with `invalid transaction termination`, and so does the test.
 

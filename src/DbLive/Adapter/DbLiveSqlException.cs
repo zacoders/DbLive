@@ -30,8 +30,8 @@ public class DbLiveSqlException : Exception
 
 	/// <summary>
 	/// SQL Server: the script caught an error after which only a rollback of the whole transaction is allowed (any run-time error with
-	/// <c>XACT_ABORT ON</c>, a failed conversion), and the server rolled it back at the end of the batch (Msg 3998). When nobody caught
-	/// the error, that error comes instead.
+	/// <c>XACT_ABORT ON</c>, a failed conversion). The server rolled it back at the end of the batch (Msg 3998), or refused what the script
+	/// did next in the transaction (Msg 3930, 3931). When nobody caught the error, that error comes instead.
 	/// </summary>
 	internal bool CaughtUncommittableError { get; init; }
 

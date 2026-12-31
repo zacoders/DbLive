@@ -79,6 +79,11 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 			begin try {Write} end try
 			begin catch select 'failed' as Status; end catch
 			""",
+		// these catch an error that dooms the transaction and go on in it; dbo.Customers stands for a log of errors.
+		["LogsError"] = "create or alter proc dbo.LogsError as set xact_abort on; begin try throw 50001, 'boom', 1; end try begin catch insert into dbo.Customers ( Id ) values ( 1 ); throw; end catch",
+		["LogsAndSwallows"] = "create or alter proc dbo.LogsAndSwallows as set xact_abort on; begin try throw 50001, 'boom', 1; end try begin catch insert into dbo.Customers ( Id ) values ( 1 ); end catch",
+		["LogsConversion"] = "create or alter proc dbo.LogsConversion as begin try insert into dbo.Customers ( Id ) values ( 'abc' ); end try begin catch insert into dbo.Customers ( Id ) values ( 1 ); throw; end catch",
+		["RollsBackToSavepoint"] = "create or alter proc dbo.RollsBackToSavepoint as set xact_abort on; save transaction s; begin try throw 50001, 'boom', 1; end try begin catch rollback transaction s; throw; end catch",
 		// it returns after its error, so SQL Server adds Msg 266 in a test.
 		["RaiserrorAfterRollback"] = Handler("RaiserrorAfterRollback", "raiserror('boom', 16, 1);"),
 		["Quote"] = "create or alter proc dbo.Quote as throw 50003, 'The user ''x'' isn''t found.', 1;",
@@ -721,6 +726,43 @@ public class SqlTestExpectedErrorTests(SqlServerIntegrationFixture fixture, ITes
 		);
 
 		Assert.All(notCaught.Keys, name => Assert.Equal("Id must be positive.", results[name].ErrorMessage));
+	}
+
+	/// <summary>
+	/// The code goes on in the doomed transaction, and SQL Server raises Msg 3930 or 3931, the same for every error that the code caught.
+	/// A test that expected it would pass on any of them, so DbLive gives no line to paste, and a line with its text does not pass (1026).
+	/// </summary>
+	[Theory]
+	[InlineData("LogsError", 3930)]
+	[InlineData("LogsAndSwallows", 3930)]
+	[InlineData("LogsConversion", 3930)]
+	[InlineData("RollsBackToSavepoint", 3931)]
+	public async Task Error_of_a_doomed_transaction_cannot_be_expected(string procedure, int number)
+	{
+		Dictionary<string, string> tests = new()
+		{
+			["expect-alone"] = $"select 'error' as expect; exec dbo.{procedure};",
+			["expect-boom"] = $"{ExpectBoom} exec dbo.{procedure};",
+			["expect-text-of-the-transaction"] = $"select 'error' as expect, 'The current transaction cannot be committed' as message; exec dbo.{procedure};",
+			["expect-code-of-the-transaction"] = $"select 'error' as expect, {number} as code; exec dbo.{procedure};",
+			["no-error"] = $"exec dbo.{procedure}; select 'no-error' as assert;",
+		};
+
+		using TempProject project = CreateProject(tests)
+			.AddFile("Tests/Setup/setup.test.sql", $"exec dbo.{procedure};")
+			.AddFile("Tests/Setup/test.sql", "select 'no-error' as assert;");
+		Dictionary<string, TestRunResult> results = await RunAsync(CreateBuilder(project), [.. tests.Keys, "Setup/test"]);
+
+		Assert.All(results, r =>
+		{
+			string setup = r.Key == "Setup/test" ? "Setup file error (Tests/Setup/setup.test.sql): " : "";
+			Assert.False(r.Value.IsSuccess, r.Key);
+			Assert.StartsWith(
+				$"{setup}{UnitTestItemRunner.CaughtUncommittableErrorMessage}{Environment.NewLine}SQL Server error:",
+				r.Value.ErrorMessage
+			);
+			Assert.Contains($"Msg {number}", r.Value.ErrorMessage);
+		});
 	}
 
 	[Fact]

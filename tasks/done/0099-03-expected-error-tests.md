@@ -20,7 +20,7 @@ exec dbo.AddOrder @CustomerId = 1, @Id = -1;
 
 To upgrade: a result set of a test whose first column is named `expect` now has this meaning. When your act returns such a column, give it another alias. Tests that catch the error themselves work as before.
 
-SQL Server: a test that catches an error after which only a rollback of the whole transaction is allowed still fails, but its message now says why and what to write. Before, it was only `Uncommittable transaction is detected at the end of the batch. ...`.
+SQL Server: a test that catches an error after which only a rollback of the whole transaction is allowed still fails, but its message now says why and what to write. Before, it was only `Uncommittable transaction is detected at the end of the batch. ...`. A procedure that catches such an error and goes on in the transaction, for example writes it to a log table, fails its test with the same message, also with `expect`: let the error reach the caller, and write the log in the application.
 
 ## Problem
 Validation errors are part of a procedure's contract, so a test that a procedure rejects bad input is common, and among the first tests of a project. tSQLt has `ExpectException`. In DbLive an error in the act fails the test, so the test has to catch the error itself.

@@ -1047,14 +1047,21 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		}
 	}
 
-	// "Uncommittable transaction is detected at the end of the batch. The transaction is rolled back." Comes alone, or after Msg 3930 when
-	// the script wrote something after the error it caught ("The current transaction cannot be committed and cannot support operations that
-	// write to the log file."). Not there when nobody caught the error (verified, 0099-03).
+	// Three errors of a transaction that an earlier error left uncommittable. None of them comes when nobody caught that error (verified,
+	// 0099-03, 1026), and none is an error of the code: whatever error it caught, the number and the text are the same.
+	// "Uncommittable transaction is detected at the end of the batch. The transaction is rolled back."
 	private const int UncommittableTransactionError = 3998;
+	// "The current transaction cannot be committed and cannot support operations that write to the log file. Roll back the transaction."
+	// The code went on in the transaction: an insert into a table with a log of errors, DDL, COMMIT, SAVE TRANSACTION.
 	private const int CannotWriteInUncommittableTransactionError = 3930;
+	// "The current transaction cannot be committed and cannot be rolled back to a savepoint. Roll back the entire transaction."
+	private const int CannotRollBackToSavepointError = 3931;
+
+	private static bool IsErrorOfUncommittableTransaction(SqlError error) =>
+		error.Number is UncommittableTransactionError or CannotWriteInUncommittableTransactionError or CannotRollBackToSavepointError;
 
 	private static bool IsCaughtUncommittableError(SqlException e) =>
-		e.Errors.Cast<SqlError>().Any(err => err.Number == UncommittableTransactionError);
+		e.Errors.Cast<SqlError>().Any(IsErrorOfUncommittableTransaction);
 
 	// "Transaction count after EXECUTE indicates a mismatching number of BEGIN and COMMIT statements. Previous count = 1, current count = 0."
 	// SQL Server raises it when a procedure returns with another @@trancount than it was called with, and the caller goes on.
@@ -1090,7 +1097,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	/// <summary>
 	/// The error of a test that it can expect, or null: a timeout, a broken connection, or no error of the code under test but only the one
-	/// of its transaction, because the code caught its own (<see cref="IsCaughtUncommittableError"/>). The first error of the code: a Msg 266
+	/// of its transaction, because the code caught its own (<see cref="IsErrorOfUncommittableTransaction"/>). The first error of the code: a Msg 266
 	/// that only a test gets does not count (<see cref="IsTransactionCountErrorOfTest"/>).
 	/// </summary>
 	private static SqlTestError? GetTestError(SqlException e, string database, IReadOnlyList<SqlResult> resultsBeforeError, int? tranCount)
@@ -1100,7 +1107,7 @@ internal partial class MsSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 		if (IsCommandTimeout(e)
 			|| e.Errors.Cast<SqlError>().Any(err => err.Class >= ConnectionBrokenSeverity)
-			|| (IsCaughtUncommittableError(e) && error.Number is UncommittableTransactionError or CannotWriteInUncommittableTransactionError))
+			|| IsErrorOfUncommittableTransaction(error))
 		{
 			return null;
 		}
