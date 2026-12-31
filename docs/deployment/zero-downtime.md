@@ -193,7 +193,7 @@ What to keep when you change the example:
 - **`trigger_nestlevel(@@procid)`.** Do not look for the other trigger by its name: `object_id()` of a trigger is `null` for an application that may only execute procedures. The check is then skipped, and every write of a phone fails with Msg 217, but not when you test it as the owner of the database.
 - **The unique index.** With two primary phones of one person the triggers write one number over the other. The index makes the insert of the second one fail.
 - **A retry of Msg 1205 in both applications** while they run side by side. The old application locks `dbo.Person` and then, in the trigger, `dbo.PersonPhones`; the new one locks them in the other order. When both write the phone of the same person at the same moment, SQL Server rolls one of them back as the victim of a deadlock. It is rare, and the two tables stay in sync. Repeat the whole transaction, not only the failed statement. The old application needs the retry before this migration is deployed. The triggers cannot prevent the deadlock: when an `after` trigger starts, its own table is already locked.
-- **A unique index on the old column**, if yours has one, needs a filter. The new application inserts the person first and the phone next, and a unique index of SQL Server allows only one person without a phone. Recreate it in the migration of the triggers: `create unique index UX_Person_PhoneNumber on dbo.Person ( PhoneNumber ) where PhoneNumber is not null with ( drop_existing = on )`.
+- **A unique index on the old column**, if yours has one, needs a filter. The new application inserts the person first and the phone next, and a unique index of SQL Server allows only one person without a phone. Recreate it in this migration, before the triggers: `create unique index UX_Person_PhoneNumber on dbo.Person ( PhoneNumber ) where PhoneNumber is not null with ( drop_existing = on, online = on )`. Without `online = on` every read and write of `dbo.Person` waits until the index is built, and that grows with the table. The option needs Enterprise or Developer edition or Azure SQL. Standard edition fails with Msg 1712: leave it out there, and run the migration of a large table at a quiet time.
 
 !!! warning "SQL Server: `OUTPUT` without `INTO`"
     A statement with `OUTPUT` and without `INTO` fails on a table with an enabled trigger (Msg 334). So the migration that creates the sync trigger breaks a running application, or a procedure, that has such a statement for that table. Remove these statements in an earlier release. EF Core 7 and later writes them by default: declare the trigger in the model of that earlier release, `modelBuilder.Entity<Person>().ToTable(t => t.HasTrigger("TMP_DataMigration_Person_To_PersonPhones"))`.
@@ -204,7 +204,7 @@ The test database is new, so the copy runs on an empty table there and passes, w
 
 Keep the copy in the migration that creates the triggers. The setup of its test then runs before the triggers exist, so only the copy can fill the new table.
 
-An index on a large, live table needs a migration without a transaction too, one of its own - see [Transactions](#transactions) below.
+Any other index on a large, live table needs a migration without a transaction too, one of its own - see [Transactions](#transactions) below.
 
 ### Step 2 - Add a new procedure version, do not mutate the old one
 
