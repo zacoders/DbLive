@@ -2,8 +2,12 @@
 type: chore
 priority: medium
 created: 2026-12-31
+closed: 2026-12-31
 ---
 # Demo projects: rename a column without downtime
+
+## Release note
+None. Demo projects and docs only.
 
 ## Problem
 No project of the repository renames a column. The recipe in `docs/llms/rename-column.md` §18.5 exists only as text: its scripts were run for 1029, but no test in CI runs them, so an error in a later edit of the text stays unnoticed. Migration 007 of DemoMSSQL is the nearest example, and it moves a column to another table.
@@ -66,14 +70,14 @@ DemoMSSQL:
 - [x] Docs updated
 
 Chinook:
-- [ ] The migration tests, the SQL tests and the deployment test pass on PostgreSQL 13 and 19
-- [ ] Without the copy the test of the copy fails, without the trigger the tests of the sync fail
-- [ ] The migration stopped after the first batch runs again and copies the rest
-- [ ] Docs updated: the row of Chinook
+- [x] The migration tests, the SQL tests and the deployment test pass on PostgreSQL 13 and 19
+- [x] Without the copy the test of the copy fails, without the trigger the tests of the sync fail
+- [x] The migration stopped after the first batch runs again and copies the rest
+- [x] Docs updated: the row of Chinook
 
 ## Notes
 - 1043 takes the scripts from here, so the recipe and the demo stay the same.
-- 2026-12-31, maintainer: SQL Server first. Chinook is still open.
+- 2026-12-31, maintainer: SQL Server first, then Chinook.
 - Verified on SQL Server 2017 and 2025 (Developer), 2 million rows, while another session reads and one writes. How long the statement ran, and the longest wait of the two (2017 / 2025):
 
 | Statement | ms | Read waits, ms | Write waits, ms |
@@ -106,3 +110,15 @@ Chinook:
 - **Maintainer, 2026-12-31:** tests are not complex: one problem, one test, single responsibility. It is a recommendation, not a rule: such tests are easier to write and to understand. Written down in the docs and in `AGENTS.md`.
 - The other SQL tests of the demo projects were read for the same (maintainer, 2026-12-31: split and simplify them). AdventureWorks: the tests of `uPurchaseOrderHeader` and `uSalesOrderHeader` are two and three files, and `iduSalesOrderDetail` compares three result sets instead of one joined row. `uPurchaseOrderDetail` and `uWorkOrder` stay as they were, with the history row of their arrange in the expected rows (the maintainer reverted the `delete` in the arrange: it is clumsy). `uPurchaseOrderDetail.order_with_two_lines` has no such `delete` any more either; with the bug of 1013 back in the trigger it still fails (verified). DemoMSSQL: `007.new-app-updates-are-synced` does not change `LastName` any more, `007.other-columns-change-no-phone` checks it. The tests of the recipe in `docs/llms/rename-column.md` are left to 1043.
 - Verified: with the condition on `Status` inverted in both header triggers the old tests of these triggers passed, the four new tests of `RevisionNumber` fail. Without the update of the territory only `subtotal_changes_the_territory` fails. The SQL tests and the deployment test of both projects pass on SQL Server 2017 and 2025.
+- Chinook, how it differs from 008 of DemoMSSQL: `employee_id` has no identity, so the tests of the inserts give the ids themselves (from 20001), as the application does, and the rows of the setup have the ids 1001 to 6000 and from 10001. The copy leaves out the rows without a title. The tests of the updates also clear a title and set one for an employee who has none.
+- Verified on PostgreSQL 13 and 19 with the command `test`: all 14 SQL tests and the deployment test pass. Changes of the migration and the tests that fail: no copy, a loop that ends after its first batch, a copy from id 1 → the copy; a trigger function that does nothing → the four tests of the writes; one that knows only one application → the two tests of the other; `<>` instead of `is distinct from`, or a comparison without the case → both tests of the updates. Without the settings file the migration fails at its first `commit` (`2D000: invalid transaction termination`).
+- Verified on both: an error in the third batch leaves 1999 of 5016 titles copied and the migration not applied. The next deployment copies the rest.
+- Verified on both: a row with the id -500 that another transaction commits while `alter table` waits for it is copied.
+- Verified on both, 30 000 rows with 8 writers and 2 million rows with 4: the old application writes during the migration, both side by side, the new one during the breaking script. No lost write, no row where the columns differ, no error, no deadlock. On 2 million rows the migration takes 27 s and 30 s, and the longest write waits 0.3 s and 0.2 s. The breaking script takes 19 ms, and the longest write during it 60 ms and 52 ms.
+
+## Result
+- DemoMSSQL: migration 008 renames `dbo.Users.Name` to `FullName`, a `not null` column with a unique index: the column, the filtered index built online, the sync trigger and the copy in batches in one migration without a transaction. `008.breaking.sql` changes only the metadata. `GetUser3` replaces `GetUser2`.
+- Demo.PostgreSQL.Chinook: migration 20261231120000 renames `employee.title` to `job_title`, a nullable column: one `do` block with the column, the trigger and the copy in batches. Its breaking script drops the trigger, its function and `title`.
+- Tests: each migration has a setup with 5000 generated rows and a few that are checked by value, a test of the copy, and tests of the updates and the inserts of the old and of the new application. The same rows and the split of the tests are in 007 of DemoMSSQL.
+- The SQL tests of AdventureWorks were split and simplified: one problem, one test, a recommendation that is now in the docs and in `AGENTS.md`.
+- The recipe in `docs/llms/rename-column.md` takes the scripts from here in 1043.

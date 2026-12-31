@@ -1,0 +1,3 @@
+{
+  "TransactionWrapLevel": "None" // the migration commits by itself: after the trigger, and after each batch of the copy
+}

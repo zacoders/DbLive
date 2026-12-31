@@ -64,6 +64,8 @@ begin
 end $do$;
 ```
 
+The full script for a nullable column is `20261231120000.employee-job-title.sql` of Demo.PostgreSQL.Chinook, with its breaking script and tests (1045). Its copy also has `and title is not null`: without it every run updates the rows without a value again.
+
 `from_id` gets its value after the first `commit`, not in `declare` as in 003. `declare` runs before `alter table` waits for the open transactions, so a row with a smaller id that one of them commits meanwhile is not copied, and the migration succeeds. See Notes.
 
 **A column that moves to another table** (`:244`): its script has a plain `create table`, `create unique index` and `create trigger`. Without a transaction they need `if object_id(...) is null`, `if not exists` and `create or alter`, as in 007 of DemoMSSQL.
