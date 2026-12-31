@@ -1,7 +1,4 @@
-
-drop function if exists get_album_summary(int);
-
-create function get_album_summary(p_album_id int)
+create or replace function get_album_summary(p_album_id int)
 returns table
 (
     album_id int,

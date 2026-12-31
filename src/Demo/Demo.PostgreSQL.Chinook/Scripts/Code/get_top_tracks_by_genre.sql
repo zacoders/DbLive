@@ -1,6 +1,4 @@
-drop function if exists get_top_tracks_by_genre(int, int);
-
-create function get_top_tracks_by_genre(
+create or replace function get_top_tracks_by_genre(
     p_genre_id int,
     p_limit int default 10
 )

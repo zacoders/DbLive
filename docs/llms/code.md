@@ -35,12 +35,10 @@ as
 go
 ```
 
-PostgreSQL code file (`create or replace` cannot change a function's return type, so drop first when the signature changes):
+PostgreSQL code file:
 
 ```sql
-drop function if exists get_customer_total_spent(int);
-
-create function get_customer_total_spent(p_customer_id int)
+create or replace function get_customer_total_spent(p_customer_id int)
 returns numeric(12,2)
 language plpgsql
 as
@@ -50,6 +48,8 @@ begin
 end;
 $$;
 ```
+
+PostgreSQL: no `drop function` before `create` in a code file (verified on PostgreSQL 19). It loses the grants, so `PUBLIC` may execute the function again, and fails when a view uses the function (`2BP01`), though not in a new database, where the tests run. Another return type, `returns table` column or parameter name (`42P13`) and other parameters (a second function; `f(1)` can fail: `is not unique`) are a new contract: a new name (Section 18.6). Permissions: Section 16.
 
 PostgreSQL: a function or procedure with the SQL-standard body `begin atomic ... end` (PostgreSQL 14) cannot be deployed, in a code file or in any other script. Npgsql splits a script into statements at each `;` outside quotes, comments and parentheses, also at a `;` inside that body, and the server reports the cut statement as `42601: syntax error at end of input`, on every deployment. To that error DbLive adds a line that names `begin atomic` (in the message and in `SqlError`, Section 11.2) when the script has the words, anywhere in its text. Write the body as a string (`as $$ ... $$`, above) or, for one expression, as `return <expression>`, which has no `;` inside: `create or replace function add_numbers(a int, b int) returns int language sql return a + b;`. `pg_dump` and `pg_get_functiondef` script a function created with `begin atomic` with that body (Section 18.2).
 

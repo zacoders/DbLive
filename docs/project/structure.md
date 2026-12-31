@@ -117,7 +117,7 @@ Migrations are matched by version and type, not by path. You can rename an appli
 
 ## Code files
 
-Any `*.sql` file under `Code` that is not a test and not a breaking script is a code object: a procedure, function, view, trigger or schema. Organise subfolders as you like (by schema, by object type). A file is executed again whenever its content changes, so it must be safe to run repeatedly: `create or alter` on SQL Server, `create or replace` (or `drop ... if exists` followed by `create`) on PostgreSQL. See [Code Deployment](../deployment/code.md).
+Any `*.sql` file under `Code` that is not a test and not a breaking script is a code object: a procedure, function, view, trigger or schema. Organise subfolders as you like (by schema, by object type). A file is executed again whenever its content changes, so it must be safe to run repeatedly: `create or alter` on SQL Server, `create or replace` on PostgreSQL. See [Code Deployment](../deployment/code.md).
 
 `breaking.sql` and `*.breaking.sql` under `Code` are breaking scripts: they drop old versions of code objects in the breaking phase, on every breaking deployment, so they must be idempotent (`drop ... if exists`). Keep `GetUser.breaking.sql` next to `GetUser.sql`, or one `breaking.sql` per folder. See [Dropping an old procedure version](../deployment/breaking-changes.md#dropping-an-old-procedure-version).
 

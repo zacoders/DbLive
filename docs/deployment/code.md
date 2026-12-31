@@ -13,7 +13,14 @@ Code objects are the **interface** of the database: procedures, functions, views
 | Engine | Re-runnable pattern |
 |--------|---------------------|
 | SQL Server | `create or alter proc / function / view / trigger` |
-| PostgreSQL | `create or replace function / view`; `drop function if exists f(args);` followed by `create function` when the signature or the return type changes |
+| PostgreSQL | `create or replace function / procedure / view / trigger` (a trigger: PostgreSQL 14) |
+
+On PostgreSQL do not write `drop function` and `create function` in a code file:
+
+- The drop removes the permissions of the function, and the new function has the default ones: every role may execute it, also when it is `security definer`. See [Permissions](#permissions).
+- When a view uses the function, the drop fails with `cannot drop function ... because other objects depend on it`. A new database has nothing to drop, so the tests pass and the deployment to production fails.
+
+`create or replace` cannot change the return type, the columns of `returns table` or the names of the parameters. With other parameters it creates a second function next to the old one, and a call that fits both fails: with `f(a int)` and `f(a int, b int default 0)` the call `f(1)` ends with `function f(integer) is not unique`. All of these are a new contract, so [give the function a new name](#versioned-interface).
 
 On PostgreSQL write the body of a function or procedure as a string (`as $$ ... $$`) or, for one expression, as `return <expression>`. The SQL-standard body `begin atomic ... end` (PostgreSQL 14) cannot be deployed, in a code file or in any other script: Npgsql splits a script into statements at each `;` outside quotes, comments and parentheses, also inside that body. The file fails on every deployment with `42601: syntax error at end of input`, and DbLive adds a line that names `begin atomic` to the error. `pg_dump` scripts a function created with `begin atomic` with that body: rewrite it when you move existing functions into `Code`.
 
@@ -71,6 +78,91 @@ drop proc if exists dbo.GetUsers_v1;
 After deployment the database contains both versions: old application instances call `_v1`, new ones call `_v2`. The breaking phase drops `_v1` once the old application is gone (see [Dropping an old procedure version](breaking-changes.md#dropping-an-old-procedure-version)). Code is deployed by state: to make `_v1` the current version again, revert `GetUsers.sql` in git and deploy a new release; `_v2` stays. Not with [one script for all old versions](breaking-changes.md#one-script-for-all-old-versions): there, give the old contract the next number. See [Roll back a release](migrations.md#roll-back-a-release).
 
 When only the implementation changes and the contract stays the same, keep the name: the object is redeployed and its callers do not notice. See [Database as a Service](../database-as-service.md#a-procedure-is-a-module-with-a-history) and [Zero-Downtime Deployment](zero-downtime.md).
+
+## Permissions
+
+Keep the permissions of the application in the scripts of the project. They are then in git next to the code they are for, and every new database has them, those of the tests too. Only the login of the application and its password stay outside: an administrator creates the login and adds it to the role.
+
+**The role** is created in `BeforeDeploy`, which runs before the migrations and the code, so all of them can use it:
+
+=== "SQL Server"
+
+    ```sql
+    -- BeforeDeploy/roles.sql
+    if database_principal_id('sales_app') is null
+        create role sales_app;
+    ```
+
+=== "PostgreSQL"
+
+    ```sql
+    -- BeforeDeploy/roles.sql
+    do $$
+    begin
+        if not exists (select from pg_roles where rolname = 'sales_app') then
+            create role sales_app;
+        end if;
+    exception
+        -- A role belongs to the server: the deployment of another database has just created it.
+        when duplicate_object or unique_violation then null;
+    end $$;
+    ```
+
+**The permissions** are given once on the schema, in the migration that creates it, or in a new migration when the schema exists:
+
+=== "SQL Server"
+
+    ```sql
+    -- Migrations/012.sales.sql
+    create schema sales;
+    go
+    grant execute on schema::sales to sales_app;
+    ```
+
+=== "PostgreSQL"
+
+    ```sql
+    -- Migrations/012.sales.sql
+    create schema sales;
+    grant usage on schema sales to sales_app;
+    ```
+
+    Every role may execute a new function, but only a role with `usage` on the schema can call it. On the schema `public` every role has `usage`, so put functions that not every role may call, such as `security definer` ones, into another schema.
+
+    A view needs a grant of its own. `alter default privileges in schema sales grant select on tables to sales_app;` gives it on the tables and views that the same login creates in the schema later.
+
+They also apply to the procedures and functions that you add to the schema later. What is granted on one object stays when `create or alter` or `create or replace` changes it, but a new version, such as `GetUsers_v2`, is a new object without the permissions of `GetUsers_v1`.
+
+**On one object** the permissions are given in its file, after the object. On PostgreSQL first take them from `public`, which means every role:
+
+=== "SQL Server"
+
+    ```sql
+    -- Code/dbo/GetTotal.sql
+    create or alter proc dbo.GetTotal
+        @CustomerId int
+    as
+        select sum(Total) as Total from dbo.Invoice where CustomerId = @CustomerId
+    go
+    grant execute on dbo.GetTotal to sales_app;
+    ```
+
+=== "PostgreSQL"
+
+    ```sql
+    -- Code/get_total.sql
+    create or replace function get_total(p_customer_id int)
+    returns numeric
+    language sql
+    as $$
+        select sum(i.total) from invoice i where i.customer_id = p_customer_id;
+    $$;
+
+    revoke execute on function get_total(int) from public;
+    grant execute on function get_total(int) to sales_app;
+    ```
+
+The login that deploys must be allowed to create the role and to grant: on SQL Server add it to `db_securityadmin`; on PostgreSQL it needs the attribute `createrole`, and it can grant on the objects that it created.
 
 ## Order, parallelism and retries
 

@@ -42,7 +42,7 @@ Create a solution [with the template](gettingstarted.md#with-the-template). Then
 
 Leave out:
 
-- **Users, roles and permissions.** They belong to the server, not to the project. The permissions that production has stay: `create or alter` and `create or replace` keep them.
+- **Users, roles and permissions.** The first deployment does not need them: production has them, and `create or alter` and `create or replace` keep them, while a `drop` and `create` of a function does not. Afterwards add the roles and permissions of the application to the project ([Permissions](deployment/code.md#permissions)), so that a new database has them too. Users and their passwords stay outside.
 - **The history table of your old migration tool**, such as `__EFMigrationsHistory` or `flyway_schema_history`.
 
 ## 3. Write the first migration
