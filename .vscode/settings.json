@@ -12,6 +12,8 @@
         "Deployers",
         "nestlevel",
         "nocount",
-        "Serilog"
+        "plpgsql",
+        "Serilog",
+        "varchar"
     ]
 }

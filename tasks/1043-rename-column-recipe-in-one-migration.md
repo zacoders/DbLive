@@ -22,6 +22,8 @@ The split has a cost of its own: the trigger is on in the setup of 003, so the t
 - `:291-458`, the example for PostgreSQL, and `:430-458`, what differs
 
 ## Fix
+After 1045: the rename is done in the demo projects first, and the recipe takes the scripts from there (maintainer, 2026-12-31).
+
 Migration 002 does all of it, with `TransactionWrapLevel: None`. Each step can run twice, and the copy in batches is at its end. The model is `src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql`.
 
 **SQL Server** (not run yet)

@@ -174,7 +174,9 @@ from ( values
 -- Migrations/003.breaking.sql
 -- Contract, after the old application is gone.
 -- First the check: it fails while a row has no FullName, and Name is still there.
-alter table dbo.Users with check add constraint CK_Users_FullName_NotNull check ( FullName is not null );
+alter table dbo.Users with check 
+add constraint CK_Users_FullName_NotNull 
+check ( FullName is not null );
 go
 drop trigger dbo.TMP_Users_SyncFullName;
 go
@@ -194,13 +196,17 @@ What to keep when you change the example:
 **A unique index on the old column, SQL Server** (verified on SQL Server 2017 and 2025): `Name` has `UX_Users_Name`. The index of `FullName` is filtered until the breaking script. A plain one breaks the running application: the trigger is an `after` trigger, so SQL Server checks the index while `FullName` of the new rows is null, and a unique index allows one `NULL`. An insert of two rows fails (Msg 2601), and an insert of one row waits for every other transaction that inserted one. The files are the same, with these changes:
 
 ```sql
--- Migrations/002.add-full-name.sql: another default, the value differs in every row
+-- Migrations/002.add-full-name.sql: the new application inserts rows without Name, and not null and UX_Users_Name are checked
+-- before the trigger replaces the value. So the default differs in every row
 alter table dbo.Users add
     FullName nvarchar(100) null
   , constraint TMP_DF_Users_Name default newid() for Name;
 go
+
 -- Temporary filter: the breaking script removes it
-create unique index UX_Users_FullName on dbo.Users ( FullName ) where FullName is not null;
+create unique index UX_Users_FullName 
+on dbo.Users ( FullName ) 
+where FullName is not null;
 go
 -- then the trigger, as above
 ```
@@ -208,12 +214,18 @@ go
 ```sql
 -- Migrations/003.breaking.sql
 -- Every row has a FullName now: the same index without the filter. It fails when several rows have none, the check when one has none.
-create unique index UX_Users_FullName on dbo.Users ( FullName ) with ( drop_existing = on );
+create unique index UX_Users_FullName 
+on dbo.Users ( FullName ) 
+with ( drop_existing = on );
 go
-alter table dbo.Users with check add constraint CK_Users_FullName_NotNull check ( FullName is not null );
+
+alter table dbo.Users with check 
+add constraint CK_Users_FullName_NotNull check ( FullName is not null );
 go
+
 drop trigger dbo.TMP_Users_SyncFullName;
 go
+
 drop index UX_Users_Name on dbo.Users;
 alter table dbo.Users drop constraint TMP_DF_Users_Name, column Name;
 ```
@@ -227,16 +239,13 @@ alter table dbo.Users drop constraint TMP_DF_Users_Name, column Name;
 
 **A nullable column, SQL Server** (verified on SQL Server 2017 and 2025): `Name nvarchar(100) null`, a row without a name is valid. The files and the trigger are the same, with these changes:
 - **No temporary default.** `Name` needs none, and with `TMP_DF_Users_Name` a row that the new application inserts without a name gets `?` in both columns.
-- **Another check in the breaking script.** `CK_Users_FullName_NotNull` fails on a row without a name. Without any check the script drops the only copy of what a wrong copy left out:
+- **No check in the breaking script.** `CK_Users_FullName_NotNull` fails on a row without a name: leave it out. The test of the copy fails before the release when the copy leaves a row out, so the script does not read the table again:
 
 ```sql
 -- Migrations/003.breaking.sql
--- First the check: it fails while a row has a Name and no FullName, and Name is still there.
-if exists ( select * from dbo.Users where Name is not null and FullName is null )
-    throw 50000, 'dbo.Users has rows with a Name and without a FullName.', 1;
-go
 drop trigger dbo.TMP_Users_SyncFullName;
 go
+
 alter table dbo.Users drop column Name;
 ```
 
@@ -444,17 +453,7 @@ What to keep: the breaking script in the version of the copy, the setup with the
 - **A `before` trigger sets both columns of the row**, before the `not null` check, so `name` needs no temporary default. Statements with `returning` work on a table with a trigger.
 - **A unique index on the new column is a plain one** from the start: the trigger fills the column before the index is checked, and the index allows many `NULL`.
 - **The trigger compares the values.** When equality of the column ignores case, a change of case only is lost: compare `new.full_name::text` for `citext`, `new.full_name collate "C"` for a nondeterministic collation, in both comparisons.
-- **A nullable column**: the trigger is the same, it tells an insert from an update by `tg_op`. `set not null` fails on a row without a name, so the breaking script begins with another check in its place, and the two versions for a large table (below) are not needed:
-
-```sql
-do $$
-begin
-    if exists (select from users where name is not null and full_name is null) then
-        raise exception 'users has rows with a name and without a full_name';
-    end if;
-end $$;
-```
-
+- **A nullable column**: the trigger is the same, it tells an insert from an update by `tg_op`. `set not null` fails on a row without a name: leave it out of the breaking script. The two versions for a large table (below) are not needed then.
 - **The copy is a `do` block alone in its file**, with `None` in its settings: otherwise its `commit` fails (Section 16).
 - **`set not null` reads the whole table under an exclusive lock**, 0.1 s on 2 million rows. When that is too long, add two versions after the copy, one statement in each file, and put the breaking script into the last one, `005.breaking.sql`. In one file the two statements are one transaction, and `validate` reads the table under the exclusive lock of `add constraint`.
 

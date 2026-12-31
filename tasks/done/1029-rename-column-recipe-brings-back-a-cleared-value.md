@@ -69,4 +69,5 @@ For a nullable column the recipe also has to say:
 ## Result
 Docs only, no change in DbLive. `docs/llms/rename-column.txt` §18.5:
 - The trigger for SQL Server takes `FullName is null` for an insert of the old application only when `deleted` has no rows. An update to `null` clears both columns, or fails with Msg 515 while `Name` is `not null`.
-- New: what changes for a nullable column on SQL Server (no temporary default, another check in the breaking script, the test, the unique index) and on PostgreSQL (the check instead of `set not null`).
+- New: what changes for a nullable column on SQL Server (no temporary default, no check in the breaking script, the test, the unique index) and on PostgreSQL (no `set not null`).
+- 2026-12-31, maintainer: the check `Name is not null and FullName is null` is out of the breaking script again. It reads the whole table, which is too much for a huge one, and the test of the copy covers it.
