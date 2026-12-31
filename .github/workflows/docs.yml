@@ -13,6 +13,8 @@ on:
       - '.github/workflows/docs.yml'
       - '.github/scripts/llms-docs.cs'
       - '.github/scripts/llms-docs/**'
+      # docs/llms/rename-column.md has copies of these scripts
+      - 'src/Demo/*/Scripts/Migrations/**'
 
 # Permissions for direct GitHub Pages access without branches
 permissions:
@@ -40,7 +42,8 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # The reference for AI agents: no file too long for an agent, no reference to a section that does not exist.
+      # The reference for AI agents: no file too long for an agent, no reference to a section that does not exist,
+      # and its copies of the demo scripts are the same as the scripts.
       - name: Check llms.txt
         run: dotnet run .github/scripts/llms-docs.cs
 

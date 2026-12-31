@@ -2,8 +2,12 @@
 type: docs
 priority: medium
 created: 2026-12-29
+rejected: 2026-12-31
 ---
 # The table split: the breaking script drops the old column without a check that every phone was copied
+
+## Rejected
+Maintainer, 2026-12-31: rejected. The docs cannot recommend such a check: reading large tables can bring the database down. The tests are there to check the copy (`007.phones-moved.test.sql`, and `008.names-are-copied.test.sql` for a renamed column).
 
 ## Problem
 Found by the code review of 2026-12-29 before the release of 3.0.0. The drop was there before this branch.
@@ -39,7 +43,7 @@ if exists ( select *
 - Say what to do when it fails: run the no-op update of the copy again for these persons.
 - Name bulk loads next to the triggers: `FireTriggers`, `bulk insert ... with ( fire_triggers )`, or run the copy again after the load.
 
-- [ ] Is the check still wanted? It reads both tables in the breaking script. For 1045 the maintainer decided on 2026-12-31 that a check that reads every row is not acceptable for a huge table, and that the migration test covers the copy. What is left without it: the docs name bulk loads.
+- [x] Is the check still wanted? No, see "Rejected". It reads both tables in the breaking script. For 1045 the maintainer decided on 2026-12-31 that a check that reads every row is not acceptable for a huge table, and that the migration test covers the copy. What is left without it: the docs name bulk loads.
 
 ## Docs to update
 The three files above under `docs/`.

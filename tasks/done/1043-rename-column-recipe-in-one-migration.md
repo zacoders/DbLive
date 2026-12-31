@@ -86,7 +86,7 @@ The full script for a nullable column is `20261231120000.employee-job-title.sql`
 - `docs/llms/rename-column.md` §18.5
 - `docs/llms.txt`, the description of the file
 - `docs/llms/migrations.md` §18.7 and `docs/deployment/migrations.md`, "Long-running migrations": both give a copy in batches a version of its own
-- `Development.md`, "Documentation": the scripts of the recipe are copies
+- `Development.md`, "Documentation": the scripts of the recipe are copies, and how to update them
 
 ## Done when
 - [x] The scripts taken from the text run with the command `test` on SQL Server 2017 and 2025 and on PostgreSQL 13 and 19: the migration tests and the deployment test
@@ -97,6 +97,7 @@ The full script for a nullable column is `20261231120000.employee-job-title.sql`
 - [x] No statement of §18.5 for SQL Server reads the whole table under a lock, but those named for a small table
 - [x] §18.5 does not split the column, the trigger and the copy into several migrations. Only an index of a large table has a version of its own
 - [x] The tests of the writes are split in both examples
+- [x] CI fails when a script of the recipe differs from the one of the demo project
 - [x] Docs updated
 
 ## Notes
@@ -124,5 +125,5 @@ The full script for a nullable column is `20261231120000.employee-job-title.sql`
 - `docs/llms/rename-column.md` §18.5: one migration for the column, the trigger and the copy. The scripts are those of 008 of DemoMSSQL and of 20261231120000 of Demo.PostgreSQL.Chinook, without a change but tabs, which are spaces. No statement reads the whole table under a lock. The variants are described as changes of these scripts. New: bulk loads do not fire the trigger, and the check constraint on PostgreSQL is in the same `do` block, instead of two more versions.
 - Of the five tests of an example the text has the copy and two of the writes on SQL Server; the others are named, and those of PostgreSQL have their addresses, so that the file stays below 30 000 characters (it has 29 529).
 - `docs/llms/migrations.md` §18.7 and `docs/deployment/migrations.md`: the copy of a renamed or moved column is not a version of its own.
-- `Development.md`: the scripts of the recipe are copies, the demo project changes first. Nothing checks that they are the same.
+- `.github/scripts/llms-docs.cs` compares the scripts of the recipe with those of the demo projects, and copies them with `-- --fix` (maintainer, 2026-12-31: add it if it is simple). The workflow of the docs also runs when only a migration of a demo project changes. `Development.md` says so.
 - 1032, 1034, 1035 and 1036 name the recipe: their text follows it.

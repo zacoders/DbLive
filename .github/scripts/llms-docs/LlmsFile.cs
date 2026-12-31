@@ -34,9 +34,16 @@ sealed partial class LlmsFile
 
 	public void WriteMapLine(string line)
 	{
-		if (MapLine is not string old || old == line)
+		if (MapLine is string old)
+			Write(Text.Replace(old, line));
+	}
+
+	/// <summary>Writes the file when the text is a new one, with the line endings it has.</summary>
+	public void Write(string text)
+	{
+		if (text == Text)
 			return;
-		Text = Text.Replace(old, line);
+		Text = text;
 		string lineEnding = File.ReadAllText(Path).Contains("\r\n") ? "\r\n" : "\n";
 		File.WriteAllText(Path, Text.ReplaceLineEndings(lineEnding), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 	}

@@ -10,6 +10,7 @@
     "dotnet.unitTests.runSettingsPath": "src/.runsettings",
     "cSpell.words": [
         "Deployers",
+        "Llms",
         "nestlevel",
         "nocount",
         "plpgsql",
