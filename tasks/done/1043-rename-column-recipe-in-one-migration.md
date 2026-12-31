@@ -2,8 +2,12 @@
 type: docs
 priority: medium
 created: 2026-12-31
+closed: 2026-12-31
 ---
 # The recipe for renaming a column: one migration instead of two
+
+## Release note
+None. Docs only.
 
 ## Problem
 Found while working on 1027.
@@ -80,19 +84,45 @@ The full script for a nullable column is `20261231120000.employee-job-title.sql`
 
 ## Docs to update
 - `docs/llms/rename-column.md` §18.5
-- `docs/llms.txt`, if the description of the file changes
+- `docs/llms.txt`, the description of the file
+- `docs/llms/migrations.md` §18.7 and `docs/deployment/migrations.md`, "Long-running migrations": both give a copy in batches a version of its own
+- `Development.md`, "Documentation": the scripts of the recipe are copies
 
 ## Done when
-- [ ] The scripts taken from the text run with the command `test` on SQL Server 2017 and 2025 and on PostgreSQL 13 and 19: the migration tests and the deployment test
-- [ ] Without the loop the test of the copy fails on each of them
-- [ ] The migration stopped after the first batch runs again and copies the rest
-- [ ] The variants with the unique index and with a nullable column were run too
-- [ ] PostgreSQL: a row with a smaller id that another transaction commits while `alter table` waits is copied
-- [ ] No statement of §18.5 for SQL Server reads the whole table under a lock, but those named for a small table
-- [ ] §18.5 does not split the column, the trigger and the copy into several migrations. Only an index of a large table has a version of its own
-- [ ] The tests of the writes are split in both examples
-- [ ] Docs updated
+- [x] The scripts taken from the text run with the command `test` on SQL Server 2017 and 2025 and on PostgreSQL 13 and 19: the migration tests and the deployment test
+- [x] Without the loop the test of the copy fails on each of them
+- [x] The migration stopped after the first batch runs again and copies the rest
+- [x] The variants with the unique index and with a nullable column were run too
+- [x] PostgreSQL: a row with a smaller id that another transaction commits while `alter table` waits is copied
+- [x] No statement of §18.5 for SQL Server reads the whole table under a lock, but those named for a small table
+- [x] §18.5 does not split the column, the trigger and the copy into several migrations. Only an index of a large table has a version of its own
+- [x] The tests of the writes are split in both examples
+- [x] Docs updated
 
 ## Notes
+- **Maintainer, 2026-12-31:** the demo projects have it right already, so the docs only repeat them, and the recipe has a place where it is tested. So the examples are not the ones of "Fix": the main one for SQL Server is 008 of DemoMSSQL, with its unique index, and the one for PostgreSQL is the nullable column of Chinook. The scripts are copied as they are. A column without a unique index, a nullable one on SQL Server and a `not null` one on PostgreSQL are described as changes of these.
 - 1035 wants a version of its own for the filtered index of the old column. In a migration without a transaction it does not need one.
 - Verified on PostgreSQL 18, 2026-12-31, with the `do` block of "Fix": another transaction inserts a row with id 1 and commits while `alter table` waits. With `from_id` set in `declare` the row has no `full_name` after the migration, on an empty table and on one with 2500 rows from id 10; set after the first `commit`, every row is copied.
+- The recipe had a simplified copy of 007 for a column that moves to another table. It is gone: the text has the addresses of the scripts of 007.
+- Verified with the scripts taken from the text, with the command `test`, on SQL Server 2017 and 2025 and on PostgreSQL 13 and 19: the SQL tests and the deployment test pass, for the examples and for these variants: no unique index and the default `N'?'`, a nullable column with a unique index, a foreign key to `FullName` (SQL Server); a `not null` column, also with an index built `concurrently` in a version of its own (PostgreSQL).
+- Verified on the same servers: without the copy the test of the copy fails, in the examples and in the variants without a unique index and with a nullable column. In the variant with `not null` on PostgreSQL the migration itself fails, at `validate constraint` (23514).
+- Verified on the same servers, the examples and the variants without a foreign key and without an own index: an error after the first batch leaves 1000 rows copied, the next deployment copies the rest, and the breaking phase succeeds. The `do` block with the check constraint also runs three times in a row.
+- Verified in 1045 with the same script, not run again here: on PostgreSQL 13 and 19 a row with a smaller id that another transaction commits while `alter table` waits is copied.
+- Verified on PostgreSQL 13 and 19: with the check constraint before the copy, an update of another column of a row that is not copied yet fails (23514), so it comes after the copy. `validate constraint` holds `ShareUpdateExclusiveLock`, and a read and a write go on meanwhile. `set not null` after it takes 4 to 6 ms on 3 million rows.
+- Verified on SQL Server 2025, a nullable column: when the unique index of `Name` gets no filter, the test of the inserts of the new application fails.
+- Verified on SQL Server 2017 and 2025, 6 million rows, one session reads and one writes. How long the statement ran, and the longest wait of the two, ms (2017 / 2025, the two runs):
+
+| Statement | Ran | Read waits | Write waits |
+| --- | --- | --- | --- |
+| the filter for the index of the old column, `drop_existing = on, online = on` | 6100, 2926 / 4913, 3174 | 514, 33 / 34, 37 | 884, 311 / 578, 261 |
+| the same without `online = on` | 771, 619 / 649, 586 | 767, 619 / 649, 590 | 775, 623 / 650, 607 |
+| the breaking script that begins with the index without its filter, `online = on`, in one transaction | 4653 / 5204 | 16 / 37 | 194 / 574 |
+
+- So without `online = on` reads and writes wait for the whole build. This build is short because it reads the old index, which is sorted already.
+
+## Result
+- `docs/llms/rename-column.md` §18.5: one migration for the column, the trigger and the copy. The scripts are those of 008 of DemoMSSQL and of 20261231120000 of Demo.PostgreSQL.Chinook, without a change but tabs, which are spaces. No statement reads the whole table under a lock. The variants are described as changes of these scripts. New: bulk loads do not fire the trigger, and the check constraint on PostgreSQL is in the same `do` block, instead of two more versions.
+- Of the five tests of an example the text has the copy and two of the writes on SQL Server; the others are named, and those of PostgreSQL have their addresses, so that the file stays below 30 000 characters (it has 29 529).
+- `docs/llms/migrations.md` §18.7 and `docs/deployment/migrations.md`: the copy of a renamed or moved column is not a version of its own.
+- `Development.md`: the scripts of the recipe are copies, the demo project changes first. Nothing checks that they are the same.
+- 1032, 1034, 1035 and 1036 name the recipe: their text follows it.

@@ -16,7 +16,7 @@ No page mentions deletes. A reader who adds a foreign key without a cascade shou
 
 ## Where
 - `docs/deployment/zero-downtime.md:78`
-- `docs/llms/rename-column.md:236`
+- `docs/llms/rename-column.md` §18.5, "A column that moves to another table": since 1043 it has only the addresses of the scripts of 007, and what to keep of them
 - `src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql:48`
 
 ## Fix

@@ -16,20 +16,19 @@ On a small table nobody notices. On one with millions of rows the old applicatio
 
 ## Where
 - `docs/deployment/zero-downtime.md:127`
-- `docs/llms/rename-column.md:259`
+- `docs/llms/rename-column.md` §18.5: done in 1043
 
 ## Fix
 For a large table: a version of its own before the triggers, `TransactionWrapLevel: None`, `with ( drop_existing = on, online = on )`. `online` needs Enterprise or Developer edition or Azure SQL; on Standard edition the build blocks writes. The filter does not disturb the old application, so it can come earlier.
 
-The recipe for renaming says this for its own index already (`docs/llms/rename-column.md:213`).
+The recipe for renaming has `online = on` for all its indexes since 1043.
 
 ## Docs to update
 - `docs/deployment/zero-downtime.md`, step 1
-- `docs/llms/rename-column.md` §18.5
 
 ## Done when
 - [ ] The statement with `online = on` was run in a migration of its own while another session writes persons
 - [ ] Docs updated
 
 ## Notes
-- Since 1027 (2026-12-31) the migration of the triggers on `zero-downtime.md` and in DemoMSSQL runs without a transaction. So there the lock ends with the build of the index, not with the migration, and `online = on` can stand in the same migration: no version of its own. The recipe in `rename-column.md` follows with 1043.
+- Since 1027 (2026-12-31) the migration of the triggers on `zero-downtime.md` and in DemoMSSQL runs without a transaction. So there the lock ends with the build of the index, not with the migration, and `online = on` can stand in the same migration: no version of its own. The recipe in `rename-column.md` followed with 1043. The statement with `drop_existing = on, online = on` was measured there on 6 million rows: it runs for 3 to 6 s, a write waits 0.3 to 0.9 s. What is left is the statement on `zero-downtime.md`.

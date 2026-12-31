@@ -18,6 +18,8 @@ The workflow builds with `--strict`, also on pull requests that change the docs,
 
 An agent reads `docs/llms.txt` always and opens a file of `docs/llms/` for its task. The shell tool of Claude Code shows only the beginning of an output over 30 000 characters, and WebFetch gives the first 40 000 characters of a page and a summary of the rest (both verified 2026-12-27), so a file has at most 30 000 characters. The sections are numbered across the files, and code and docs refer to them by number: do not renumber them. A new hard rule, or a file that an agent has to open for a new kind of task, goes into `docs/llms.txt`. `dotnet run .github/scripts/llms-docs.cs` checks the length, the references to sections and rules and the lists of the files, also in the workflow; with `-- --fix` it writes the list at the top of every file.
 
+The scripts in `docs/llms/rename-column.md` are copies of migration 008 of DemoMSSQL and of migration 20261231120000 of Demo.PostgreSQL.Chinook, where tests run them. Change the demo project first, then copy the script: nothing checks that the two are the same.
+
 ## Scripts
 `.github/scripts/` holds the scripts of CI, .NET file-based apps run with `dotnet run <script>.cs` (.NET 10 SDK). A script file is the outline: it reads the arguments and calls the steps in order. The steps are in the folder of the same name, one file each, included with `#:include`: `release-notes.cs` and `release-notes/`, `package-tests.cs` and `package-tests/`, `image-tests.cs` and `image-tests/`, `public-api.cs` and `public-api/` (`release-notes.cs` includes `public-api/ApiFile.cs` too), `llms-docs.cs` and `llms-docs/`. The comment at the top of a script lists its arguments and its files.
 

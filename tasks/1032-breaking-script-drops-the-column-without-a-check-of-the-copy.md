@@ -12,7 +12,7 @@ Found by the code review of 2026-12-29 before the release of 3.0.0. The drop was
 
 One way to get there: bulk loads do not fire triggers by default. Verified on SQL Server 2025 with the trigger of DemoMSSQL: `bulk insert dbo.Person from ...` of two persons with a phone gives 2 persons and 0 rows in `dbo.PersonPhones`. `SqlBulkCopy` without `SqlBulkCopyOptions.FireTriggers` and `bcp` without a hint are documented to do the same (not run). No page mentions them. A wrong copy is another way (1027, 1033).
 
-The recipe for renaming a column checks first and fails while `Name` is still there (`docs/llms/rename-column.md:166-168`).
+The recipe for renaming a column checked first and failed while `Name` was still there. Since 1043 it does not (see Notes).
 
 ## Where
 - `docs/deployment/zero-downtime.md:276`
@@ -39,6 +39,8 @@ if exists ( select *
 - Say what to do when it fails: run the no-op update of the copy again for these persons.
 - Name bulk loads next to the triggers: `FireTriggers`, `bulk insert ... with ( fire_triggers )`, or run the copy again after the load.
 
+- [ ] Is the check still wanted? It reads both tables in the breaking script. For 1045 the maintainer decided on 2026-12-31 that a check that reads every row is not acceptable for a huge table, and that the migration test covers the copy. What is left without it: the docs name bulk loads.
+
 ## Docs to update
 The three files above under `docs/`.
 
@@ -49,3 +51,4 @@ The three files above under `docs/`.
 
 ## Notes
 - 1028 changes the same script on `breaking-changes.md`.
+- 1043 (2026-12-31): `rename-column.md` adds its check constraint `with nocheck`, which does not read the existing rows, and names bulk loads. For a column that moves to another table it has no scripts any more, only the addresses of those of 007 in DemoMSSQL.
