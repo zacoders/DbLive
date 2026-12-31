@@ -122,19 +122,34 @@ set identity_insert dbo.Users on;
 insert into dbo.Users ( UserId, Name )
 values ( -1, N'Ann' ), ( 0, N'Bob' ), ( 1, N'Carl' ), ( 2, N'Dina' ), ( 3, N'Eve' );
 
+-- more users than one batch of the copy. Not from sys.columns: it has only about 1000 rows in a new database
+insert into dbo.Users ( UserId, Name )
+select 1000 + Num, concat(N'User ', Num)
+from ( select top ( 5000 ) row_number() over ( order by ( select null ) ) as Num from sys.all_columns ) s;
+
 set identity_insert dbo.Users off;
+
+-- the next new user gets the id 4, not 6001
+dbcc checkident ( 'dbo.Users', reseed, 3 );
 go
 enable trigger dbo.TMP_Users_SyncFullName on dbo.Users;
 ```
 
 ```sql
 -- Migrations/003.names-are-copied.test.sql
-select UserId, FullName from dbo.Users;
+select UserId, FullName from dbo.Users where UserId <= 1000;
+
+-- the generated users: counted, not listed
+select count(*) as Users, count(iif(FullName = concat(N'User ', UserId - 1000), 1, null)) as Copied
+from dbo.Users
+where UserId > 1000;
 
 select 'rows-unordered' as assert;
 
 select UserId, FullName
 from ( values ( -1, N'Ann' ), ( 0, N'Bob' ), ( 1, N'Carl' ), ( 2, N'Dina' ), ( 3, N'Eve' ) ) v ( UserId, FullName );
+
+select 5000 as Users, 5000 as Copied;
 ```
 
 ```sql
@@ -158,7 +173,7 @@ update dbo.Users set FullName = N'New update' where UserId = 3;
 -- Actual
 select Name, FullName
 from dbo.Users
-where UserId > 0;
+where UserId between 1 and 1000;
 
 select 'rows-unordered' as assert;
 
@@ -185,6 +200,7 @@ alter table dbo.Users drop constraint TMP_DF_Users_Name, column Name;
 What to keep when you change the example:
 - **The breaking script belongs to the version of the copy**, `003.breaking.sql`. The tests of migration 3 run after the breaking scripts of the earlier versions, so with `002.breaking.sql` the trigger and `Name` are gone before the copy (Section 5.5).
 - **The setup switches the trigger off.** Otherwise the trigger fills `FullName` in the setup, and the test passes without any copy.
+- **The setup has more rows than one batch.** With fewer the test passes for a loop that ends after its first batch.
 - **The copy sets the old column**, `set Name = Name`, and the trigger writes `FullName`. After `set FullName = Name` the trigger writes `Name` again: with an index on `Name`, unique or not, the copy and the updates of the running application deadlock, and the application gets Msg 1205.
 - **`update(FullName)`, not a comparison of the values.** With a case-insensitive collation `'ann' <> 'Ann'` is false, and a change of case only is lost.
 - **`update(FullName)` is true for every insert**, so the trigger knows an insert of the old application by `FullName is null` and no rows in `deleted`. Without that statement its rows have no `FullName`, and the breaking script fails. Without the condition on `deleted` the trigger takes an update to `null` for such an insert and writes the old `Name` back, without an error. With it the update fails while `Name` is `not null` (Msg 515), and clears both columns when it is nullable.
@@ -248,7 +264,7 @@ go
 alter table dbo.Users drop column Name;
 ```
 
-- **The test of the sync clears the value too**, as each application does: `update dbo.Users set FullName = null where UserId = 0;` and `update dbo.Users set Name = null where UserId = -1;`, without `where UserId > 0` in the actual rows and with two more expected rows, `( null ), ( null )`.
+- **The test of the sync clears the value too**, as each application does: `update dbo.Users set FullName = null where UserId = 0;` and `update dbo.Users set Name = null where UserId = -1;`, with `where UserId <= 1000` in the actual rows and two more expected rows, `( null ), ( null )`.
 - **A unique index on `Name`**: both indexes have the filter `is not null`, and there is no `newid()` default either. A plain `UX_Users_Name` gets the filter in migration 2, before the trigger: `create unique index UX_Users_Name on dbo.Users ( Name ) where Name is not null with ( drop_existing = on );`. Without it an insert of two rows by the new application fails (Msg 2601). The breaking script drops `UX_Users_Name` before the column, and `UX_Users_FullName` keeps its filter: a plain one allows one row without a name.
 
 **A column that moves to another table, SQL Server** (verified on SQL Server 2017 and 2025): `dbo.Person.PhoneNumber` becomes a row of `dbo.PersonPhones`. The versions, the tests and the breaking script are as above, and the sync needs a trigger on each table:
@@ -391,7 +407,11 @@ alter table users disable trigger tmp_users_sync_full_name;
 insert into users (user_id, name) overriding system value
 values (-1, 'Ann'), (0, 'Bob'), (1, 'Carl'), (2, 'Dina'), (3, 'Eve');
 
--- the identity does not see these ids: the inserts of the tests start after them
+-- more users than one batch of the copy
+insert into users (user_id, name) overriding system value
+select 1000 + n, 'User ' || n from generate_series(1, 5000) n;
+
+-- the next new user gets the id 4: the identity does not see the ids above
 alter table users alter column user_id restart with 4;
 
 alter table users enable trigger tmp_users_sync_full_name;
@@ -399,12 +419,19 @@ alter table users enable trigger tmp_users_sync_full_name;
 
 ```sql
 -- Migrations/003.names-are-copied.test.sql
-select user_id, full_name from users;
+select user_id, full_name from users where user_id <= 1000;
+
+-- the generated users: counted, not listed
+select count(*) as users, count(*) filter (where full_name = 'User ' || (user_id - 1000)) as copied
+from users
+where user_id > 1000;
 
 select 'rows-unordered' as assert;
 
 select user_id, full_name
 from (values (-1, 'Ann'), (0, 'Bob'), (1, 'Carl'), (2, 'Dina'), (3, 'Eve')) v (user_id, full_name);
+
+select 5000 as users, 5000 as copied;
 ```
 
 ```sql
@@ -428,7 +455,7 @@ update users set full_name = 'New update' where user_id = 3;
 -- Actual
 select name, full_name
 from users
-where user_id > 0;
+where user_id between 1 and 1000;
 
 select 'rows-unordered' as assert;
 

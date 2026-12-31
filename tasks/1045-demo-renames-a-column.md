@@ -50,7 +50,8 @@ The variants that no demo has, a nullable column on SQL Server and a `not null` 
 ## Docs to update
 - `docs/examples/index.md`, "Worth a look in DemoMSSQL" and the row of Chinook
 - `docs/database-as-service.md`: it names `GetUser2` as the current version of the procedure
-- `docs/llms/rename-column.md`: not here, in 1043
+- `docs/llms/rename-column.md`: here only the rows of its setups and their tests, the rest in 1043
+- `docs/deployment/zero-downtime.md` and `docs/examples/table-split.md`: the rows of the setup of 007
 
 ## Done when
 DemoMSSQL:
@@ -96,6 +97,7 @@ Chinook:
 - The old `GetUser2` is `select *`, so between `Default` and `Breaking` it returns `FullName` too. The old application gets one more column, the last one. `GetUser3` has a list of columns.
 - **Maintainer, 2026-12-31:** the setups of the migration tests have a few rows with ids of 0 and below, not 2500 generated from `sys.all_columns`. The same in 007 of DemoMSSQL and in both examples of `docs/llms/rename-column.md`. `007.all-batches-are-copied.test.sql` is gone, `007.phones-moved.test.sql` checks these persons too. So no test finds a loop that ends after its first batch any more.
 - Verified with these rows, on SQL Server 2017 and 2025 (DemoMSSQL and the recipe, also its nullable variant) and on PostgreSQL 13 and 19 (the recipe), with the command `test`: the SQL tests and the deployment test pass. Without the copy and with a copy from id 1 the test of the copy fails.
-- **Maintainer, 2026-12-31, later:** 008 needs more rows after all, about 5000 generated users, because the copy goes in batches of 1000. This replaces the decision above for 008 only: 007 and `docs/llms/rename-column.md` still have a few rows. The generated users have the ids 1001 to 6000, not negative ones: the three explicit rows with ids of 0 and below are enough for that case. `008.names-are-copied.test.sql` lists the explicit users and counts the generated ones.
+- **Maintainer, 2026-12-31, later:** 008 needs more rows after all, about 5000 generated users, because the copy goes in batches of 1000. The same in 007 and in both examples of `docs/llms/rename-column.md`, so this replaces the decision above. The generated users have the ids 1001 to 6000, not negative ones: the three explicit rows with ids of 0 and below are enough for that case. The tests of the copy list the explicit rows and count the generated ones.
 - The rows come from `sys.all_columns` (9985 rows in a new database on SQL Server 2017, 12838 on 2025). Not from `sys.columns`: it has 998 and 1269 there, so `top (5000)` gives no more than that. `generate_series` needs SQL Server 2022.
-- Verified with these rows on SQL Server 2017 and 2025: the SQL tests and the deployment test pass. On 2025 the test of the copy fails without the copy, with a copy from id 1, and with a loop that ends after its first batch.
+- Verified with these rows, with the command `test`: the SQL tests and the deployment test pass for DemoMSSQL and the recipe, also its variants with a unique index and with a nullable column, on SQL Server 2017 and 2025, and for the recipe on PostgreSQL 13 and 19.
+- Verified: the test of the copy fails without the copy and with a loop that ends after its first batch, in 007 and 008 on SQL Server 2025 and in the recipe on all four servers. In 007 and 008 it fails with a copy from id 1 too.

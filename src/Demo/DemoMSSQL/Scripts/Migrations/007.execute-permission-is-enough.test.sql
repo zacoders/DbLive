@@ -8,7 +8,7 @@
 -- Arrange
 ---------------------------------------------------------
 
--- person 1001: 007.setup.test.sql
+-- person 4: 007.setup.test.sql
 
 -- the application: no permission but this procedure
 create user TestApplication without login;
@@ -31,7 +31,7 @@ grant execute on dbo.TestSetPrimaryPhone to TestApplication;
 ---------------------------------------------------------
 
 execute as user = 'TestApplication';
-exec dbo.TestSetPrimaryPhone @PersonId = 1001, @PhoneNumber = '+1-202-555-0121';
+exec dbo.TestSetPrimaryPhone @PersonId = 4, @PhoneNumber = '+1-202-555-0121';
 revert;
 
 ---------------------------------------------------------
@@ -42,7 +42,7 @@ revert;
 select p.PhoneNumber as OldColumn, pp.PhoneNumber
 from dbo.Person p
 	join dbo.PersonPhones pp on pp.PersonId = p.PersonId
-where p.PersonId = 1001;
+where p.PersonId = 4;
 
 select 'rows' as assert;
 

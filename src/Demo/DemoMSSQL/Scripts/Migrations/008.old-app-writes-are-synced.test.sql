@@ -32,17 +32,17 @@ values ( 'Finn Evans' ), ( 'Gina Evans' );
 -- The binary collation: the names are compared with their case
 select UserId, Name collate Latin1_General_BIN2 as Name, FullName collate Latin1_General_BIN2 as FullName
 from dbo.Users
-where UserId between 2 and 5 or UserId > 6000; -- 1001 to 6000: the generated users of the setup
+where UserId between 2 and 1000;
 
 select 'rows-unordered' as assert;
 
 -- Expected
 select UserId, Name, Name as FullName
 from ( values
-	  ( 2, 'Eve Clark' )     -- changed
-	, ( 3, 'BOB BAKER' )     -- changed
-	, ( 4, 'Dina Davis' )    -- swapped
-	, ( 5, 'Carl Adams' )    -- swapped
-	, ( 6001, 'Finn Evans' ) -- new user
-	, ( 6002, 'Gina Evans' ) -- new user
+	  ( 2, 'Eve Clark' )  -- changed
+	, ( 3, 'BOB BAKER' )  -- changed
+	, ( 4, 'Dina Davis' ) -- swapped
+	, ( 5, 'Carl Adams' ) -- swapped
+	, ( 6, 'Finn Evans' ) -- new user
+	, ( 7, 'Gina Evans' ) -- new user
 ) v ( UserId, Name );
