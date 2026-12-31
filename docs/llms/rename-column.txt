@@ -11,7 +11,7 @@
 
 **Before the release, SQL Server:** a statement with `OUTPUT` and without `INTO` fails on a table with an enabled trigger (Msg 334), so the migration that creates the sync trigger breaks an application that runs such statements. Remove them in an earlier release, from the procedures too. EF Core 7 and later writes them by default: declare the trigger in the model of that earlier release, `modelBuilder.Entity<User>().ToTable(t => t.HasTrigger("TMP_Users_SyncFullName"))`.
 
-**Example, SQL Server** (verified on SQL Server 2017 and 2025): `dbo.Users.Name` becomes `FullName`. The table before:
+**Example, SQL Server** (verified on SQL Server 2017 and 2025): `dbo.Users.Name` becomes `FullName`. `Name` is `not null`; for a nullable column see the changes below. The table before:
 
 ```sql
 create table dbo.Users
@@ -54,25 +54,29 @@ as
 
     if update(FullName) -- true for every insert, also of the old application
     begin
-        -- the new application wrote FullName
+        -- the new application wrote FullName. In an update also null: it cleared the value
         update u
         set Name = i.FullName
         from dbo.Users u
             join inserted i on i.UserId = u.UserId
-        where i.FullName is not null;
+        where i.FullName is not null
+           or exists ( select * from deleted );
 
         -- the old application inserted a row without FullName
         update u
         set FullName = i.Name
         from dbo.Users u
             join inserted i on i.UserId = u.UserId
-        where i.FullName is null;
+        where i.FullName is null
+          and not exists ( select * from deleted );
     end
     else if update(Name) -- the old application changed Name
+    begin
         update u
         set FullName = i.Name
         from dbo.Users u
             join inserted i on i.UserId = u.UserId;
+    end
 go
 ```
 
@@ -182,7 +186,7 @@ What to keep when you change the example:
 - **The setup switches the trigger off.** Otherwise the trigger fills `FullName` in the setup, and the test passes without any copy.
 - **The copy sets the old column**, `set Name = Name`, and the trigger writes `FullName`. After `set FullName = Name` the trigger writes `Name` again: with an index on `Name`, unique or not, the copy and the updates of the running application deadlock, and the application gets Msg 1205.
 - **`update(FullName)`, not a comparison of the values.** With a case-insensitive collation `'ann' <> 'Ann'` is false, and a change of case only is lost.
-- **`update(FullName)` is true for every insert**, so the trigger knows an insert of the old application by `FullName is null`. Without that statement its rows have no `FullName`, and the breaking script fails.
+- **`update(FullName)` is true for every insert**, so the trigger knows an insert of the old application by `FullName is null` and no rows in `deleted`. Without that statement its rows have no `FullName`, and the breaking script fails. Without the condition on `deleted` the trigger takes an update to `null` for such an insert and writes the old `Name` back, without an error. With it the update fails while `Name` is `not null` (Msg 515), and clears both columns when it is nullable.
 - **The temporary default** lets the new application insert rows without the old column, which stays `not null`. It must pass the check constraints of the old column. A column that has a default already needs no other, unless it has a unique index (below).
 - **`check ( FullName is not null )` instead of `alter column ... not null`.** Both read the whole table under a lock, but the check is much faster: 0.3 s against 5.4 s on 2 million rows. The column stays nullable in the metadata. On a small table use `alter column`.
 - **Check constraints, indexes and foreign keys** of the old column: create them on the new column too, indexes in a version of their own (Section 18.7), and drop the old ones in the breaking script before the column. Not a unique index: next.
@@ -220,6 +224,24 @@ alter table dbo.Users drop constraint TMP_DF_Users_Name, column Name;
 - **A filtered index needs `QUOTED_IDENTIFIER ON`** in every session that writes the table, otherwise Msg 1934. `sqlcmd` has it off without `-I`, and a procedure keeps the setting it was created with: `select object_name(object_id) from sys.sql_modules where uses_quoted_identifier = 0`. Correct these in an earlier release.
 - **A foreign key to `FullName`** cannot refer to a filtered index (Msg 1776): add it in the breaking script, after the plain one.
 - A unique constraint on `Name` is the same: `drop constraint UQ_Users_Name` instead of `drop index`.
+
+**A nullable column, SQL Server** (verified on SQL Server 2017 and 2025): `Name nvarchar(100) null`, a row without a name is valid. The files and the trigger are the same, with these changes:
+- **No temporary default.** `Name` needs none, and with `TMP_DF_Users_Name` a row that the new application inserts without a name gets `?` in both columns.
+- **Another check in the breaking script.** `CK_Users_FullName_NotNull` fails on a row without a name. Without any check the script drops the only copy of what a wrong copy left out:
+
+```sql
+-- Migrations/003.breaking.sql
+-- First the check: it fails while a row has a Name and no FullName, and Name is still there.
+if exists ( select * from dbo.Users where Name is not null and FullName is null )
+    throw 50000, 'dbo.Users has rows with a Name and without a FullName.', 1;
+go
+drop trigger dbo.TMP_Users_SyncFullName;
+go
+alter table dbo.Users drop column Name;
+```
+
+- **The test of the sync clears the value too**, as each application does: `update dbo.Users set FullName = null where UserId = 4;` and `update dbo.Users set Name = null where UserId = 5;`, with `UserId <= 5` in the actual rows and two more expected rows, `( null ), ( null )`.
+- **A unique index on `Name`**: both indexes have the filter `is not null`, and there is no `newid()` default either. A plain `UX_Users_Name` gets the filter in migration 2, before the trigger: `create unique index UX_Users_Name on dbo.Users ( Name ) where Name is not null with ( drop_existing = on );`. Without it an insert of two rows by the new application fails (Msg 2601). The breaking script drops `UX_Users_Name` before the column, and `UX_Users_FullName` keeps its filter: a plain one allows one row without a name.
 
 **A column that moves to another table, SQL Server** (verified on SQL Server 2017 and 2025): `dbo.Person.PhoneNumber` becomes a row of `dbo.PersonPhones`. The versions, the tests and the breaking script are as above, and the sync needs a trigger on each table:
 
@@ -411,6 +433,17 @@ What to keep: the breaking script in the version of the copy, the setup with the
 - **A `before` trigger sets both columns of the row**, before the `not null` check, so `name` needs no temporary default. Statements with `returning` work on a table with a trigger.
 - **A unique index on the new column is a plain one** from the start: the trigger fills the column before the index is checked, and the index allows many `NULL`.
 - **The trigger compares the values.** When equality of the column ignores case, a change of case only is lost: compare `new.full_name::text` for `citext`, `new.full_name collate "C"` for a nondeterministic collation, in both comparisons.
+- **A nullable column**: the trigger is the same, it tells an insert from an update by `tg_op`. `set not null` fails on a row without a name, so the breaking script begins with another check in its place, and the two versions for a large table (below) are not needed:
+
+```sql
+do $$
+begin
+    if exists (select from users where name is not null and full_name is null) then
+        raise exception 'users has rows with a name and without a full_name';
+    end if;
+end $$;
+```
+
 - **The copy is a `do` block alone in its file**, with `None` in its settings: otherwise its `commit` fails (Section 16).
 - **`set not null` reads the whole table under an exclusive lock**, 0.1 s on 2 million rows. When that is too long, add two versions after the copy, one statement in each file, and put the breaking script into the last one, `005.breaking.sql`. In one file the two statements are one transaction, and `validate` reads the table under the exclusive lock of `add constraint`.
 
