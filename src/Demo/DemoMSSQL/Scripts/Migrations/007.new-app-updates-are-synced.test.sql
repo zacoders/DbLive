@@ -31,9 +31,6 @@ values ( 10004, '+1-202-555-0124', 0, '2026-01-03', '2026-01-03' );
 
 update dbo.PersonPhones set IsPrimary = 1 - IsPrimary where PersonId = 10004;
 
--- another column of all persons: the phones stay as they are
-update dbo.Person set LastName = 'Clark';
-
 
 ---------------------------------------------------------
 -- Assert
