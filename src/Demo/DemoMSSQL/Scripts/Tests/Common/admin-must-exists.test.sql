@@ -1,11 +1,11 @@
 -- Act
--- the migration that adds the admin: Migrations/Old/002.migration.sql
+-- the migration that adds the admin: Migrations/Old/002.migration.sql. Migrations/008.migration.sql copies the name to FullName
 
 -- Assert
 declare @cnt int = (
 	select count(*) 
 	from dbo.Users 
-	where Name = 'Admin'
+	where FullName = 'Admin'
 )
 
 -- using throw to indicate test failure

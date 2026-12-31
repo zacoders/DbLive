@@ -192,7 +192,7 @@ What to keep when you change the example:
 
     The new table has a trigger too, until the breaking phase. So the same goes for the statements of the new application for `dbo.PersonPhones`, and its model declares `TMP_DataMigration_PersonPhones_To_Person`.
 
-The test database is new, so the copy runs on an empty table there and passes, whatever it leaves out. Test the copy and the triggers on prepared rows with [migration tests](../unit-testing/migration-tests.md), as DemoMSSQL does: after the breaking phase the new table has the only copy of the phones. Put more persons into the [setup](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.setup.test.sql) than one batch has, also with ids of 0 and below. Then take the loop out of the migration once: the test of the copy has to fail.
+The test database is new, so the copy runs on an empty table there and passes, whatever it leaves out. Test the copy and the triggers on prepared rows with [migration tests](../unit-testing/migration-tests.md), as DemoMSSQL does: after the breaking phase the new table has the only copy of the phones. Put a few persons into the [setup](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.setup.test.sql), also without a phone and with ids of 0 and below. Then take the loop out of the migration once: the test of the copy has to fail.
 
 Keep the copy in the migration that creates the triggers. The setup of its test then runs before the triggers exist, so only the copy can fill the new table.
 

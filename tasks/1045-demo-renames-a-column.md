@@ -22,21 +22,21 @@ The column is `not null` and has the unique index `IDX_Users_Name` (migration 00
 
 **Migration 008**, one migration, `TransactionWrapLevel: None` and `ReadCommitted` (the project has `Serializable`), as 007. Each step can run twice:
 1. `FullName nvarchar(128) null`, and the temporary default `newid()` for `Name`: the new application inserts rows without `Name`, and `not null` and `IDX_Users_Name` are checked before the trigger replaces the value.
-2. The unique index `UX_Users_FullName` with the filter `FullName is not null`.
+2. The unique index `UX_Users_FullName` with the filter `FullName is not null`, `online = on`.
 3. The sync trigger.
 4. The copy in batches, `set Name = Name`.
 
-**Breaking script** `008.breaking.sql`: drops the trigger, `IDX_Users_Name`, the default and `Name`. It does not read the whole table. The maintainer, 2026-12-31: a check that reads every row is not acceptable for a huge table, and the migration test covers the copy. The recipe has two more statements that read it, so here (not run yet):
+**Breaking script** `008.breaking.sql`: drops the trigger, `IDX_Users_Name`, the default and `Name`. It does not read the whole table. The maintainer, 2026-12-31: a check that reads every row is not acceptable for a huge table, and the migration test covers the copy. The recipe has two more statements that read it, so here (verified, see Notes):
 - `with nocheck add constraint ... check ( FullName is not null )` instead of `with check`: new rows are checked, existing ones are not read. The constraint is then not trusted (`is_not_trusted = 1`). It cannot move into the migration: the `after` trigger fills `FullName` after the check, so the inserts of the old application would fail.
 - `UX_Users_FullName` keeps its filter instead of the rebuild with `drop_existing`. A foreign key cannot refer to a filtered index.
 
-- [ ] Is a constraint that is not trusted good enough for the demo? Suggested: yes, with a comment that `with check` is the choice for a small table.
+- [x] Is a constraint that is not trusted good enough for the demo? Suggested: yes, with a comment that `with check` is the choice for a small table. Done as suggested: the maintainer, 2026-12-31, "the main idea of a move without downtime is that there are no long blocking operations", and named the check constraint of the docs, which blocks the table, as a gap.
 
 **Procedure.** `GetUser2` is `select *`, so the new column changes its result. `GetUser.sql` creates `GetUser3` with a list of columns, and `GetUser.breaking.sql` drops `GetUser2` too.
 
 **Tests.** The SQL tests run before and after the breaking phase, so those that use `Users.Name` go over to `FullName`: the two in `Tests/Common` and the three of `GetUser`. `unique-user-name.test.sql` expects `IDX_Users_Name` in the error, which becomes `UX_Users_FullName`.
 
-**Migration tests**: `008.setup.test.sql` with more rows than two batches and ids of 0 and below, a test of the copy, and tests of the writes of the old and of the new application, with two rows in one insert and a change of case only.
+**Migration tests**: `008.setup.test.sql` with a few rows, also with ids of 0 and below, a test of the copy, and tests of the writes of the old and of the new application, with two rows in one insert and a change of case only.
 
 ### Chinook: `employee.title` becomes `job_title`
 The column is nullable and has no index, and no code uses it: the simple variant.
@@ -53,15 +53,46 @@ The variants that no demo has, a nullable column on SQL Server and a `not null` 
 - `docs/llms/rename-column.md`: not here, in 1043
 
 ## Done when
-- [ ] The question above is answered
-- [ ] DemoMSSQL: the migration tests, the SQL tests and the deployment test pass on SQL Server 2017 and 2025
-- [ ] Chinook: the same on PostgreSQL 13 and 19
-- [ ] Without the copy the test of the copy fails, without the trigger the tests of the sync fail, in both projects
-- [ ] The migration stopped after the first batch runs again and copies the rest, on both servers
-- [ ] SQL Server, 2 million rows: the time of the breaking script is measured, and its statements read no whole table
-- [ ] SQL Server: `where FullName = @FullName` uses the filtered index
-- [ ] Both applications write during the migration and during the breaking script: no lost write, and no row where the columns differ
-- [ ] Docs updated
+DemoMSSQL:
+- [x] The question above is answered
+- [x] The migration tests, the SQL tests and the deployment test pass on SQL Server 2017 and 2025
+- [x] Without the copy the test of the copy fails, without the trigger the tests of the sync fail
+- [x] The migration stopped after the first batch runs again and copies the rest
+- [x] 2 million rows: the time of the breaking script is measured, and its statements read no whole table
+- [x] `where FullName = @FullName` uses the filtered index
+- [x] Both applications write during the migration and during the breaking script: no lost write, and no row where the columns differ
+- [x] Docs updated
+
+Chinook:
+- [ ] The migration tests, the SQL tests and the deployment test pass on PostgreSQL 13 and 19
+- [ ] Without the copy the test of the copy fails, without the trigger the tests of the sync fail
+- [ ] The migration stopped after the first batch runs again and copies the rest
+- [ ] Docs updated: the row of Chinook
 
 ## Notes
 - 1043 takes the scripts from here, so the recipe and the demo stay the same.
+- 2026-12-31, maintainer: SQL Server first. Chinook is still open.
+- Verified on SQL Server 2017 and 2025 (Developer), 2 million rows, while another session reads and one writes. How long the statement ran, and the longest wait of the two (2017 / 2025):
+
+| Statement | ms | Read waits, ms | Write waits, ms |
+| --- | --- | --- | --- |
+| `add FullName ... null, constraint ... default newid() for Name` | 79 / 21 | 65 / 12 | 119 / 27 |
+| the filtered unique index, offline | 226 / 233 | 21 / 13 | 261 / 243 |
+| the same with `online = on` | 293 / 235 | 24 / 21 | 239 / 213 |
+| `with check add constraint` | 392 / 501 | 377 / 495 | 386 / 540 |
+| `with nocheck add constraint` | 17 / 19 | 17 / 13 | 62 / 63 |
+| `with check check constraint` after `with nocheck` | 307 / 469 | 297 / 443 | 304 / 446 |
+| the index without the filter, `drop_existing = on` | 1911 / 2728 | 1908 / 2722 | 1926 / 2731 |
+| the same with `online = on` | 3940 / 4795 | 23 / 24 | 138 / 124 |
+| `alter column ... not null` | 6138 / 6061 | 6132 / 6044 | 6161 / 6083 |
+| the same with `online = on` | 7334 / 2965 | 13 / 16 | 1416 / 1023 |
+
+- So nothing makes the constraint trusted without a lock of the whole table: `with check check constraint` holds `Sch-M` while it reads every row, as `with check add constraint` does.
+- `online = on` still makes writes wait for about 0.2 s, but this does not grow with the build: 0.2 to 0.3 s on 8 million rows, for a build of 0.3 s and for one of 20 s. The offline build grows with the table, so the migration has `online = on`. The index is built before the copy, while the column is empty: 0.3 s on 8 million rows, 5 s after the copy.
+- Verified on both, 2 million rows, the breaking script while the new application writes: each statement takes 1 to 3 ms and 49 to 174 logical reads, of a table with 22 000 pages. `alter table` waits for the open transactions of the application first: 0.36 s once, while the tests of the solution ran on the same machine.
+- Verified on both: 2 million rows with 4 writers, 30 000 rows with 8 writers (also with `RECURSIVE_TRIGGERS` and with `READ_COMMITTED_SNAPSHOT` on). The old application writes during the migration, both side by side, the new one during the breaking script. No lost write, no row where the columns differ, no error, no deadlock. The migration takes 49 s and 53 s on 2 million rows (with `delayed_durability = forced`, so without the wait for the disk at each commit), and no lock escalates.
+- Verified: the breaking script 408 times on 2017 and 321 times on 2025 against 8 writers of the new application, rolled back each time: no deadlock.
+- Verified on both, changes of the migration and the test that fails: no copy, a copy from id 1 → the copy; the default `N'?'` → the new application; a comparison of the values instead of `update(Name)` → the old application; no filter, or a trigger that does nothing → all three.
+- The old `GetUser2` is `select *`, so between `Default` and `Breaking` it returns `FullName` too. The old application gets one more column, the last one. `GetUser3` has a list of columns.
+- **Maintainer, 2026-12-31:** the setups of the migration tests have a few rows with ids of 0 and below, not 2500 generated from `sys.all_columns`. The same in 007 of DemoMSSQL and in both examples of `docs/llms/rename-column.md`. `007.all-batches-are-copied.test.sql` is gone, `007.phones-moved.test.sql` checks these persons too. So no test finds a loop that ends after its first batch any more.
+- Verified with these rows, on SQL Server 2017 and 2025 (DemoMSSQL and the recipe, also its nullable variant) and on PostgreSQL 13 and 19 (the recipe), with the command `test`: the SQL tests and the deployment test pass. Without the copy and with a copy from id 1 the test of the copy fails.

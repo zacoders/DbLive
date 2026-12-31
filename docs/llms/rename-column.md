@@ -118,10 +118,9 @@ disable trigger dbo.TMP_Users_SyncFullName on dbo.Users;
 go
 set identity_insert dbo.Users on;
 
--- more rows than one batch
+-- also ids of 0 and below: a copy that starts from id 1 leaves them out
 insert into dbo.Users ( UserId, Name )
-select n, concat(N'user-', n)
-from ( select top ( 2500 ) row_number() over ( order by ( select null ) ) as n from sys.all_columns ) s;
+values ( -1, N'Ann' ), ( 0, N'Bob' ), ( 1, N'Carl' ), ( 2, N'Dina' ), ( 3, N'Eve' );
 
 set identity_insert dbo.Users off;
 go
@@ -130,12 +129,12 @@ enable trigger dbo.TMP_Users_SyncFullName on dbo.Users;
 
 ```sql
 -- Migrations/003.names-are-copied.test.sql
-select count(*) as Users, count(iif(FullName = concat(N'user-', UserId), 1, null)) as Copied
-from dbo.Users;
+select UserId, FullName from dbo.Users;
 
-select 'rows' as assert;
+select 'rows-unordered' as assert;
 
-select 2500 as Users, 2500 as Copied;
+select UserId, FullName
+from ( values ( -1, N'Ann' ), ( 0, N'Bob' ), ( 1, N'Carl' ), ( 2, N'Dina' ), ( 3, N'Eve' ) ) v ( UserId, FullName );
 ```
 
 ```sql
@@ -146,7 +145,7 @@ select 2500 as Users, 2500 as Copied;
 -- the old application knows only Name. Two rows in one statement: with one row a wrong unique index on FullName passes
 insert into dbo.Users ( Name ) values ( N'Old insert 1' ), ( N'Old insert 2' );
 update dbo.Users set Name = N'Old update' where UserId = 1;
-update dbo.Users set Name = N'USER-2' where UserId = 2; -- only the case changes
+update dbo.Users set Name = N'DINA' where UserId = 2; -- only the case changes
 
 -- the new application knows only FullName
 insert into dbo.Users ( FullName ) values ( N'New insert 1' ), ( N'New insert 2' );
@@ -159,14 +158,14 @@ update dbo.Users set FullName = N'New update' where UserId = 3;
 -- Actual
 select Name, FullName
 from dbo.Users
-where UserId <= 3 or UserId > 2500;
+where UserId > 0;
 
 select 'rows-unordered' as assert;
 
 -- Expected
 select Name, Name as FullName
 from ( values
-    ( N'Old insert 1' ), ( N'Old insert 2' ), ( N'Old update' ), ( N'USER-2' ), ( N'New insert 1' ), ( N'New insert 2' ), ( N'New update' )
+    ( N'Old insert 1' ), ( N'Old insert 2' ), ( N'Old update' ), ( N'DINA' ), ( N'New insert 1' ), ( N'New insert 2' ), ( N'New update' )
 ) v ( Name );
 ```
 
@@ -249,7 +248,7 @@ go
 alter table dbo.Users drop column Name;
 ```
 
-- **The test of the sync clears the value too**, as each application does: `update dbo.Users set FullName = null where UserId = 4;` and `update dbo.Users set Name = null where UserId = 5;`, with `UserId <= 5` in the actual rows and two more expected rows, `( null ), ( null )`.
+- **The test of the sync clears the value too**, as each application does: `update dbo.Users set FullName = null where UserId = 0;` and `update dbo.Users set Name = null where UserId = -1;`, without `where UserId > 0` in the actual rows and with two more expected rows, `( null ), ( null )`.
 - **A unique index on `Name`**: both indexes have the filter `is not null`, and there is no `newid()` default either. A plain `UX_Users_Name` gets the filter in migration 2, before the trigger: `create unique index UX_Users_Name on dbo.Users ( Name ) where Name is not null with ( drop_existing = on );`. Without it an insert of two rows by the new application fails (Msg 2601). The breaking script drops `UX_Users_Name` before the column, and `UX_Users_FullName` keeps its filter: a plain one allows one row without a name.
 
 **A column that moves to another table, SQL Server** (verified on SQL Server 2017 and 2025): `dbo.Person.PhoneNumber` becomes a row of `dbo.PersonPhones`. The versions, the tests and the breaking script are as above, and the sync needs a trigger on each table:
@@ -388,21 +387,24 @@ end $$;
 -- Rows as they were before migration 2. With the trigger on, it would fill full_name here and leave nothing to copy.
 alter table users disable trigger tmp_users_sync_full_name;
 
--- more rows than one batch
-insert into users (name)
-select 'user-' || n from generate_series(1, 2500) n;
+-- also ids of 0 and below: a copy that starts from id 1 leaves them out
+insert into users (user_id, name) overriding system value
+values (-1, 'Ann'), (0, 'Bob'), (1, 'Carl'), (2, 'Dina'), (3, 'Eve');
+
+-- the identity does not see these ids: the inserts of the tests start after them
+alter table users alter column user_id restart with 4;
 
 alter table users enable trigger tmp_users_sync_full_name;
 ```
 
 ```sql
 -- Migrations/003.names-are-copied.test.sql
-select count(*) as users, count(*) filter (where full_name = 'user-' || user_id) as copied
-from users;
+select user_id, full_name from users;
 
-select 'rows' as assert;
+select 'rows-unordered' as assert;
 
-select 2500 as users, 2500 as copied;
+select user_id, full_name
+from (values (-1, 'Ann'), (0, 'Bob'), (1, 'Carl'), (2, 'Dina'), (3, 'Eve')) v (user_id, full_name);
 ```
 
 ```sql
@@ -413,7 +415,7 @@ select 2500 as users, 2500 as copied;
 -- the old application knows only name
 insert into users (name) values ('Old insert');
 update users set name = 'Old update' where user_id = 1;
-update users set name = 'USER-2' where user_id = 2; -- only the case changes
+update users set name = 'DINA' where user_id = 2; -- only the case changes
 
 -- the new application knows only full_name
 insert into users (full_name) values ('New insert 1'), ('New insert 2');
@@ -426,14 +428,14 @@ update users set full_name = 'New update' where user_id = 3;
 -- Actual
 select name, full_name
 from users
-where user_id <= 3 or user_id > 2500;
+where user_id > 0;
 
 select 'rows-unordered' as assert;
 
 -- Expected
 select name, name as full_name
 from (values
-    ('Old insert'), ('Old update'), ('USER-2'), ('New insert 1'), ('New insert 2'), ('New update')
+    ('Old insert'), ('Old update'), ('DINA'), ('New insert 1'), ('New insert 2'), ('New update')
 ) v (name);
 ```
 

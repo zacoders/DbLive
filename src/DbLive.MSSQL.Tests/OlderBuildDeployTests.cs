@@ -36,7 +36,7 @@ public class OlderBuildDeployTests(SqlServerIntegrationFixture fixture, ITestOut
 				() => olderBuilder.CreateDeployer().DeployAsync(parameters)
 			);
 
-			Assert.Equal([2, 3, 4, 5, 6, 7], ex.Versions);
+			Assert.Equal([2, 3, 4, 5, 6, 7, 8], ex.Versions);
 		}
 
 		// the database is the one DemoMSSQL deployed: its SQL tests pass, and it deploys again.

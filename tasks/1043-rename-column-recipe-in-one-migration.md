@@ -31,6 +31,12 @@ Migration 002 does all of it, with `TransactionWrapLevel: None`. Each step can r
 - The comment "Runs in one transaction, so no write gets between the new column and its trigger" goes. A row that the old application writes between the two has no `FullName`, and the copy takes the rows with `FullName is null`.
 - The filtered unique index comes before the trigger, with `if not exists`. Without a transaction it can have `online = on` in the same migration, so the advice at `:220` to give it a version of its own goes (see 1035).
 
+**SQL Server, statements that block the table** (verified in 1045 on 2 million rows, SQL Server 2017 and 2025; the maintainer, 2026-12-31: a move without downtime has no long blocking operation, and the check constraint of the recipe is a gap). The scripts of 008 in DemoMSSQL have none of them:
+- `:177` and `:222`, `with check add constraint`: reads and writes wait while it reads every row, 0.4 to 0.5 s here, longer on a larger table. `with nocheck` takes 20 ms. `with check check constraint` later is no way out, it locks the table in the same way.
+- `:217`, the index built again without its filter: reads and writes wait 1.9 to 2.7 s. Keep the filter. The advice at `:233`, `online = on` or downtime, goes with it, and so does "add the foreign key after the plain one" at `:237`: a table that needs the foreign key needs this build, with `online = on`.
+- `:193`, `alter column ... not null`: reads and writes wait 6 s. With `online = on` the writes still wait 1 to 1.4 s. Only for a small table.
+- `:176`, "First the check: it fails while a row has no `FullName`": with `nocheck` it does not. The test of the copy covers it.
+
 **PostgreSQL**: a file with several statements is one implicit transaction, so the whole migration is one `do` block. Verified on PostgreSQL 13, 18 and 19 with the command `test`, with the setup and the tests of the recipe, 2500 rows and without `disable trigger`: they pass, and without the loop the test of the copy fails.
 
 ```sql
@@ -79,6 +85,7 @@ end $do$;
 - [ ] The migration stopped after the first batch runs again and copies the rest
 - [ ] The variants with the unique index and with a nullable column were run too
 - [ ] PostgreSQL: a row with a smaller id that another transaction commits while `alter table` waits is copied
+- [ ] No statement of §18.5 for SQL Server reads the whole table under a lock, but those named for a small table
 - [ ] §18.5 does not split the column, the trigger and the copy into several migrations. Only an index of a large table has a version of its own
 - [ ] Docs updated
 
