@@ -19,6 +19,13 @@ if object_id('dbo.PersonPhones') is null
 	  , CreatedUtc datetime2(2) not null
 	  , ModifiedUtc datetime2(2) not null
 	  , constraint PK_PersonPhones primary key clustered ( PersonPhoneId )
+
+	  -- The old application deletes a person and does not know this table. Without the key the phones stay for good,
+	  -- without the cascade the delete fails (Msg 547).
+	  , constraint FK_PersonPhones_Person
+			foreign key ( PersonId )
+			references dbo.Person ( PersonId )
+			on delete cascade
 	)
 go
 

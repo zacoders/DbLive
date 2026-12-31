@@ -49,6 +49,13 @@ if object_id('dbo.PersonPhones') is null
       , CreatedUtc datetime2(2) not null
       , ModifiedUtc datetime2(2) not null
       , constraint PK_PersonPhones primary key clustered ( PersonPhoneId )
+
+      -- The old application deletes a person and does not know this table. Without the key the phones stay for good,
+      -- without the cascade the delete fails (Msg 547).
+      , constraint FK_PersonPhones_Person
+            foreign key ( PersonId )
+            references dbo.Person ( PersonId )
+            on delete cascade
     )
 go
 
@@ -181,6 +188,7 @@ What to keep when you change the example:
 - **The triggers come before the copy.** In the other order a phone that the old application writes between the two is lost.
 - **The copy runs in small batches.** One `update` of the whole table would lock it until the last row is copied. Each batch commits on its own.
 - **A trigger in each direction.** The old application does not see what the new one writes without the second trigger, neither while both run nor after a rollback of the new one.
+- **The foreign key with `on delete cascade`.** The old application deletes a person and does not know the new table. Without the key the phones of that person stay for good, without an error, and they are personal data. With a key without the cascade the delete fails with Msg 547: the migration breaks the running application. The key stays after the breaking phase. A phone that the new application adds for a person who was just deleted fails with Msg 547 too.
 - **`update(PhoneNumber)`.** Without it every update of a person, of the name too, writes the phone again: more locks, and more deadlocks with the new application.
 - **`trigger_nestlevel(@@procid)`.** Do not look for the other trigger by its name: `object_id()` of a trigger is `null` for an application that may only execute procedures. The check is then skipped, and every write of a phone fails with Msg 217, but not when you test it as the owner of the database.
 - **The unique index.** With two primary phones of one person the triggers write one number over the other. The index makes the insert of the second one fail.
