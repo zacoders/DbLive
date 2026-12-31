@@ -1,6 +1,7 @@
 /*
 	The new application writes the new table, while the previous version of the application, still running or back after a rollback,
 	reads the old column: the sync trigger of dbo.PersonPhones copies the changes of the primary phone back.
+	Here the phones of existing persons change. New persons: 007.new-app-inserts-are-synced.test.sql
 */
 
 ---------------------------------------------------------
@@ -30,17 +31,6 @@ values ( 10004, '+1-202-555-0124', 0, '2026-01-03', '2026-01-03' );
 
 update dbo.PersonPhones set IsPrimary = 1 - IsPrimary where PersonId = 10004;
 
--- two new persons in one statement, their phones in the next one: a trigger that handles one row at a time loses the second phone
-insert into dbo.Person ( FirstName, LastName, CreatedUtc, ModifiedUtc )
-values
-	  ( 'Finn', 'Evans', '2026-01-03', '2026-01-03' )
-	, ( 'Gina', 'Evans', '2026-01-03', '2026-01-03' );
-
-insert into dbo.PersonPhones ( PersonId, PhoneNumber, IsPrimary, CreatedUtc, ModifiedUtc )
-values
-	  ( 10005, '+1-202-555-0125', 1, '2026-01-03', '2026-01-03' )
-	, ( 10006, '+1-202-555-0126', 1, '2026-01-03', '2026-01-03' );
-
 -- another column of all persons: the phones stay as they are
 update dbo.Person set LastName = 'Clark';
 
@@ -65,6 +55,4 @@ from ( values
 	, ( 10003, null, null, null )                        -- removed
 	, ( 10004, '+1-202-555-0124', '+1-202-555-0104', 0 ) -- the first phone, not the primary one any more
 	, ( 10004, '+1-202-555-0124', '+1-202-555-0124', 1 ) -- the second phone, which became the primary one
-	, ( 10005, '+1-202-555-0125', '+1-202-555-0125', 1 ) -- new person
-	, ( 10006, '+1-202-555-0126', '+1-202-555-0126', 1 ) -- new person
 ) v ( PersonId, OldColumn, PhoneNumber, IsPrimary );
