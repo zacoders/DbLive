@@ -1,6 +1,7 @@
 /*
 	The previous version of the application still runs after the migration and writes the old column: the sync trigger of dbo.Person copies its changes
 	to the new table. A test in Tests/ or Code/ cannot check it: it also runs after 007.breaking.sql, which drops the column.
+	Here the phones of existing persons change. New persons: 007.old-app-inserts-are-synced.test.sql
 */
 
 ---------------------------------------------------------
@@ -22,12 +23,6 @@ update dbo.Person set PhoneNumber = '+1-202-555-0111' where PersonId = 10001; --
 update dbo.Person set PhoneNumber = '+1-202-555-0112' where PersonId = 10002; -- added
 update dbo.Person set PhoneNumber = null where PersonId = 10003;              -- removed
 
--- two new persons in one statement, a trigger that handles one row at a time loses the second phone
-insert into dbo.Person ( FirstName, LastName, PhoneNumber, CreatedUtc, ModifiedUtc )
-values
-	  ( 'Finn', 'Evans', '+1-202-555-0115', '2026-01-03', '2026-01-03' )
-	, ( 'Gina', 'Evans', '+1-202-555-0116', '2026-01-03', '2026-01-03' );
-
 
 ---------------------------------------------------------
 -- Assert
@@ -48,6 +43,4 @@ from ( values
 	, ( 10002, '+1-202-555-0112', 1 ) -- added
 	, ( 10003, '+1-202-555-0103', 0 ) -- only the primary phone is removed
 	, ( 10004, '+1-202-555-0104', 1 ) -- not touched
-	, ( 10005, '+1-202-555-0115', 1 ) -- new person
-	, ( 10006, '+1-202-555-0116', 1 ) -- new person
 ) v ( PersonId, PhoneNumber, IsPrimary );

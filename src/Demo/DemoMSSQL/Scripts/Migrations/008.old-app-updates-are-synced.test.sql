@@ -1,6 +1,7 @@
 /*
-	The new application knows only the new column, while the previous version of the application, still running or back after a rollback,
-	reads the old one: the sync trigger copies the changes back.
+	The previous version of the application still runs after the migration. It knows only the old column: the sync trigger copies its changes
+	to the new one. A test in Tests/ or Code/ cannot check it: it also runs after 008.breaking.sql, which drops the column.
+	Here the names of existing users change. New users: 008.old-app-inserts-are-synced.test.sql
 */
 
 ---------------------------------------------------------
@@ -13,15 +14,11 @@
 -- Act
 ---------------------------------------------------------
 
-update dbo.Users set FullName = 'Eve Clark' where UserId = 10001; -- changed
-update dbo.Users set FullName = 'BOB BAKER' where UserId = 10002; -- only the case changes
+update dbo.Users set Name = 'Eve Clark' where UserId = 10001; -- changed
+update dbo.Users set Name = 'BOB BAKER' where UserId = 10002; -- only the case changes
 
 -- two names swapped in one statement
-update dbo.Users set FullName = iif(UserId = 10003, 'Dina Davis', 'Carl Adams') where UserId in ( 10003, 10004 );
-
--- two new users in one statement: Name gets its temporary default, which has to be another one in every row because of IDX_Users_Name
-insert into dbo.Users ( FullName )
-values ( 'Finn Evans' ), ( 'Gina Evans' );
+update dbo.Users set Name = iif(UserId = 10003, 'Dina Davis', 'Carl Adams') where UserId in ( 10003, 10004 );
 
 
 ---------------------------------------------------------
@@ -37,12 +34,10 @@ where UserId > 10000;
 select 'rows-unordered' as assert;
 
 -- Expected
-select UserId, FullName as Name, FullName
+select UserId, Name, Name as FullName
 from ( values
 	  ( 10001, 'Eve Clark' )  -- changed
 	, ( 10002, 'BOB BAKER' )  -- changed
 	, ( 10003, 'Dina Davis' ) -- swapped
 	, ( 10004, 'Carl Adams' ) -- swapped
-	, ( 10005, 'Finn Evans' ) -- new user
-	, ( 10006, 'Gina Evans' ) -- new user
-) v ( UserId, FullName );
+) v ( UserId, Name );
