@@ -5,23 +5,23 @@
 */
 set identity_insert dbo.Users on;
 
-insert into dbo.Users ( UserId, Name )
-values
-	  ( 2, 'Eve Adams' )
-	, ( 3, 'Bob Baker' )
-	, ( 4, 'Carl Adams' )
-	, ( 5, 'Dina Davis' )
-	-- ids of 0 and below: a copy that starts from id 1 leaves them out
-	, ( 0, 'Hugo Fisher' )
-	, ( -1, 'Iris Fisher' )
-	, ( -2, 'Jack Fisher' );
-
-
--- Adding more users to test migration batches.
+-- Adding 5k users to test migration batches.
 insert into dbo.Users ( UserId, Name )
 select 1000 + s.Num, concat('User ', s.Num)
 from ( select top(5000) row_number() over ( order by ( select null ) ) as Num
 	   from sys.all_columns -- sys.columns has only about 1000 rows in a new database
 	 ) s;
+
+-- The users that the tests check by value. Their ids are the highest, so new users come right after them.
+insert into dbo.Users ( UserId, Name )
+values
+	  ( 10001, 'Eve Adams' )
+	, ( 10002, 'Bob Baker' )
+	, ( 10003, 'Carl Adams' )
+	, ( 10004, 'Dina Davis' )
+	-- ids of 0 and below: a copy that starts from id 1 leaves them out
+	, ( 0, 'Hugo Fisher' )
+	, ( -1, 'Iris Fisher' )
+	, ( -2, 'Jack Fisher' );
 
 set identity_insert dbo.Users off;

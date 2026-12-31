@@ -5,7 +5,7 @@
 ---------------------------------------------------------
 -- Arrange
 ---------------------------------------------------------
--- persons -2 to 0, 4 to 7 and 1001 to 6000: 007.setup.test.sql, persons 1 to 3: migration 006
+-- the persons of 007.setup.test.sql, and those of migration 006
 
 ---------------------------------------------------------
 -- Act
@@ -20,12 +20,12 @@
 -- Actual
 select PersonId, PhoneNumber, IsPrimary
 from dbo.PersonPhones
-where PersonId <= 1000;
+where PhoneNumber not like 'phone-%';
 
 -- the generated persons: counted, not listed
-select count(*) as Phones, count(iif(PhoneNumber = concat('phone-', PersonId - 1000) and IsPrimary = 1, 1, null)) as Moved
+select count(*) as Phones, count(iif(PhoneNumber = concat('phone-', PersonId) and IsPrimary = 1, 1, null)) as Moved
 from dbo.PersonPhones
-where PersonId > 1000;
+where PhoneNumber like 'phone-%';
 
 select 'rows-unordered' as assert;
 
@@ -38,10 +38,10 @@ from ( values
 	, ( 1, '+1-202-555-0143', 1 )
 	-- 2 has no phone, so there is no row
 	, ( 3, '+44 7700 900123', 1 )
-	, ( 4, '+1-202-555-0101', 1 ) -- a phone that two persons share
-	-- 5 has no phone, so there is no row
-	, ( 6, '+1-202-555-0101', 1 ) -- a phone that two persons share
-	, ( 7, '+1-202-555-0104', 1 )
+	, ( 10001, '+1-202-555-0101', 1 ) -- a phone that two persons share
+	-- 10002 has no phone, so there is no row
+	, ( 10003, '+1-202-555-0101', 1 ) -- a phone that two persons share
+	, ( 10004, '+1-202-555-0104', 1 )
 ) v ( PersonId, PhoneNumber, IsPrimary );
 
 select 5000 as Phones, 5000 as Moved;

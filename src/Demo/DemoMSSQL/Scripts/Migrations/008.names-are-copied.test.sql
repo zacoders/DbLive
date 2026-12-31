@@ -3,7 +3,7 @@
 ---------------------------------------------------------
 -- Arrange
 ---------------------------------------------------------
--- users -2 to 5 and 1001 to 6000: 008.setup.test.sql, only the admin with id 1 is from migration 002
+-- the users of 008.setup.test.sql, and the admin of migration 002
 
 ---------------------------------------------------------
 -- Act
@@ -18,12 +18,12 @@
 -- Actual
 select UserId, Name, FullName
 from dbo.Users
-where UserId <= 1000;
+where Name not like 'User %';
 
 -- the generated users: counted, not listed
-select count(*) as Users, count(iif(FullName = concat('User ', UserId - 1000), 1, null)) as Copied
+select count(*) as Users, count(iif(FullName = Name, 1, null)) as Copied
 from dbo.Users
-where UserId > 1000;
+where Name like 'User %';
 
 select 'rows-unordered' as assert;
 
@@ -34,10 +34,10 @@ from ( values
 	, ( -1, 'Iris Fisher' )
 	, ( 0, 'Hugo Fisher' )
 	, ( 1, 'Admin' )
-	, ( 2, 'Eve Adams' )
-	, ( 3, 'Bob Baker' )
-	, ( 4, 'Carl Adams' )
-	, ( 5, 'Dina Davis' )
+	, ( 10001, 'Eve Adams' )
+	, ( 10002, 'Bob Baker' )
+	, ( 10003, 'Carl Adams' )
+	, ( 10004, 'Dina Davis' )
 ) v ( UserId, Name );
 
 select 5000 as Users, 5000 as Copied;

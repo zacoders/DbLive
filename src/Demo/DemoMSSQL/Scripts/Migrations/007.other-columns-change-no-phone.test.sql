@@ -8,18 +8,18 @@
 -- Arrange
 ---------------------------------------------------------
 
--- person 4: 007.setup.test.sql
+-- person 10001: 007.setup.test.sql
 
 -- the old column keeps +1-202-555-0101, the phone of the setup
 disable trigger dbo.TMP_DataMigration_PersonPhones_To_Person on dbo.PersonPhones;
 
-update dbo.PersonPhones set PhoneNumber = '+1-202-555-0121' where PersonId = 4;
+update dbo.PersonPhones set PhoneNumber = '+1-202-555-0121' where PersonId = 10001;
 
 ---------------------------------------------------------
 -- Act
 ---------------------------------------------------------
 
-update dbo.Person set LastName = 'Clark' where PersonId = 4;
+update dbo.Person set LastName = 'Clark' where PersonId = 10001;
 
 ---------------------------------------------------------
 -- Assert
@@ -28,7 +28,7 @@ update dbo.Person set LastName = 'Clark' where PersonId = 4;
 -- Actual
 select PhoneNumber
 from dbo.PersonPhones
-where PersonId = 4;
+where PersonId = 10001;
 
 select 'rows' as assert;
 

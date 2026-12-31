@@ -118,36 +118,34 @@ disable trigger dbo.TMP_Users_SyncFullName on dbo.Users;
 go
 set identity_insert dbo.Users on;
 
--- also ids of 0 and below: a copy that starts from id 1 leaves them out
-insert into dbo.Users ( UserId, Name )
-values ( -1, N'Ann' ), ( 0, N'Bob' ), ( 1, N'Carl' ), ( 2, N'Dina' ), ( 3, N'Eve' );
-
 -- more users than one batch of the copy. Not from sys.columns: it has only about 1000 rows in a new database
 insert into dbo.Users ( UserId, Name )
 select 1000 + Num, concat(N'User ', Num)
 from ( select top ( 5000 ) row_number() over ( order by ( select null ) ) as Num from sys.all_columns ) s;
 
-set identity_insert dbo.Users off;
+-- The users that the tests check by value. Their ids are the highest, so new users come right after them.
+-- Also ids of 0 and below: a copy that starts from id 1 leaves them out
+insert into dbo.Users ( UserId, Name )
+values ( -1, N'Ann' ), ( 0, N'Bob' ), ( 10001, N'Carl' ), ( 10002, N'Dina' ), ( 10003, N'Eve' );
 
--- the next new user gets the id 4, not 6001
-dbcc checkident ( 'dbo.Users', reseed, 3 );
+set identity_insert dbo.Users off;
 go
 enable trigger dbo.TMP_Users_SyncFullName on dbo.Users;
 ```
 
 ```sql
 -- Migrations/003.names-are-copied.test.sql
-select UserId, FullName from dbo.Users where UserId <= 1000;
+select UserId, FullName from dbo.Users where Name not like N'User %';
 
 -- the generated users: counted, not listed
-select count(*) as Users, count(iif(FullName = concat(N'User ', UserId - 1000), 1, null)) as Copied
+select count(*) as Users, count(iif(FullName = Name, 1, null)) as Copied
 from dbo.Users
-where UserId > 1000;
+where Name like N'User %';
 
 select 'rows-unordered' as assert;
 
 select UserId, FullName
-from ( values ( -1, N'Ann' ), ( 0, N'Bob' ), ( 1, N'Carl' ), ( 2, N'Dina' ), ( 3, N'Eve' ) ) v ( UserId, FullName );
+from ( values ( -1, N'Ann' ), ( 0, N'Bob' ), ( 10001, N'Carl' ), ( 10002, N'Dina' ), ( 10003, N'Eve' ) ) v ( UserId, FullName );
 
 select 5000 as Users, 5000 as Copied;
 ```
@@ -159,12 +157,12 @@ select 5000 as Users, 5000 as Copied;
 ---------------------------------------------------------
 -- the old application knows only Name. Two rows in one statement: with one row a wrong unique index on FullName passes
 insert into dbo.Users ( Name ) values ( N'Old insert 1' ), ( N'Old insert 2' );
-update dbo.Users set Name = N'Old update' where UserId = 1;
-update dbo.Users set Name = N'DINA' where UserId = 2; -- only the case changes
+update dbo.Users set Name = N'Old update' where UserId = 10001;
+update dbo.Users set Name = N'DINA' where UserId = 10002; -- only the case changes
 
 -- the new application knows only FullName
 insert into dbo.Users ( FullName ) values ( N'New insert 1' ), ( N'New insert 2' );
-update dbo.Users set FullName = N'New update' where UserId = 3;
+update dbo.Users set FullName = N'New update' where UserId = 10003;
 
 ---------------------------------------------------------
 -- Assert
@@ -173,7 +171,7 @@ update dbo.Users set FullName = N'New update' where UserId = 3;
 -- Actual
 select Name, FullName
 from dbo.Users
-where UserId between 1 and 1000;
+where UserId > 10000;
 
 select 'rows-unordered' as assert;
 
@@ -264,7 +262,7 @@ go
 alter table dbo.Users drop column Name;
 ```
 
-- **The test of the sync clears the value too**, as each application does: `update dbo.Users set FullName = null where UserId = 0;` and `update dbo.Users set Name = null where UserId = -1;`, with `where UserId <= 1000` in the actual rows and two more expected rows, `( null ), ( null )`.
+- **The test of the sync clears a value too**, as each application does: `update dbo.Users set FullName = null where FullName = N'Old insert 1';` and `update dbo.Users set Name = null where Name = N'New insert 1';`, with `( null )` in the expected rows instead of these two names.
 - **A unique index on `Name`**: both indexes have the filter `is not null`, and there is no `newid()` default either. A plain `UX_Users_Name` gets the filter in migration 2, before the trigger: `create unique index UX_Users_Name on dbo.Users ( Name ) where Name is not null with ( drop_existing = on );`. Without it an insert of two rows by the new application fails (Msg 2601). The breaking script drops `UX_Users_Name` before the column, and `UX_Users_FullName` keeps its filter: a plain one allows one row without a name.
 
 **A column that moves to another table, SQL Server** (verified on SQL Server 2017 and 2025): `dbo.Person.PhoneNumber` becomes a row of `dbo.PersonPhones`. The versions, the tests and the breaking script are as above, and the sync needs a trigger on each table:
@@ -403,33 +401,33 @@ end $$;
 -- Rows as they were before migration 2. With the trigger on, it would fill full_name here and leave nothing to copy.
 alter table users disable trigger tmp_users_sync_full_name;
 
+-- more users than one batch of the copy, ids 1 to 5000
+insert into users (name)
+select 'User ' || n from generate_series(1, 5000) n;
+
+-- the users that the tests check by value, ids 5001 to 5003. New users come right after them
+insert into users (name) values ('Carl'), ('Dina'), ('Eve');
+
 -- also ids of 0 and below: a copy that starts from id 1 leaves them out
 insert into users (user_id, name) overriding system value
-values (-1, 'Ann'), (0, 'Bob'), (1, 'Carl'), (2, 'Dina'), (3, 'Eve');
-
--- more users than one batch of the copy
-insert into users (user_id, name) overriding system value
-select 1000 + n, 'User ' || n from generate_series(1, 5000) n;
-
--- the next new user gets the id 4: the identity does not see the ids above
-alter table users alter column user_id restart with 4;
+values (-1, 'Ann'), (0, 'Bob');
 
 alter table users enable trigger tmp_users_sync_full_name;
 ```
 
 ```sql
 -- Migrations/003.names-are-copied.test.sql
-select user_id, full_name from users where user_id <= 1000;
+select user_id, full_name from users where name not like 'User %';
 
 -- the generated users: counted, not listed
-select count(*) as users, count(*) filter (where full_name = 'User ' || (user_id - 1000)) as copied
+select count(*) as users, count(*) filter (where full_name = name) as copied
 from users
-where user_id > 1000;
+where name like 'User %';
 
 select 'rows-unordered' as assert;
 
 select user_id, full_name
-from (values (-1, 'Ann'), (0, 'Bob'), (1, 'Carl'), (2, 'Dina'), (3, 'Eve')) v (user_id, full_name);
+from (values (-1, 'Ann'), (0, 'Bob'), (5001, 'Carl'), (5002, 'Dina'), (5003, 'Eve')) v (user_id, full_name);
 
 select 5000 as users, 5000 as copied;
 ```
@@ -441,12 +439,12 @@ select 5000 as users, 5000 as copied;
 ---------------------------------------------------------
 -- the old application knows only name
 insert into users (name) values ('Old insert');
-update users set name = 'Old update' where user_id = 1;
-update users set name = 'DINA' where user_id = 2; -- only the case changes
+update users set name = 'Old update' where user_id = 5001;
+update users set name = 'DINA' where user_id = 5002; -- only the case changes
 
 -- the new application knows only full_name
 insert into users (full_name) values ('New insert 1'), ('New insert 2');
-update users set full_name = 'New update' where user_id = 3;
+update users set full_name = 'New update' where user_id = 5003;
 
 ---------------------------------------------------------
 -- Assert
@@ -455,7 +453,7 @@ update users set full_name = 'New update' where user_id = 3;
 -- Actual
 select name, full_name
 from users
-where user_id between 1 and 1000;
+where user_id > 5000;
 
 select 'rows-unordered' as assert;
 
