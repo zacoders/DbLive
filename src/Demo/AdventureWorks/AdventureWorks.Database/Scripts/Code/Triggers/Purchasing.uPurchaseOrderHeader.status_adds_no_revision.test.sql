@@ -7,8 +7,8 @@
 -- Act
 ---------------------------------------------------------
 update Purchasing.PurchaseOrderHeader 
-set Status = 2 
-where PurchaseOrderID = 1    -- approved
+set Status = 2    -- approved
+where PurchaseOrderID = 1
 
 ---------------------------------------------------------
 -- Assert

@@ -79,6 +79,15 @@ The test has no assert result set. Add one, for example: select 'rows' as assert
 !!! warning "No `GO` in SQL Server test files"
     A test file is executed as a single batch, so `GO` is a syntax error there. `setup.test.sql`, migrations and code files may use `GO`.
 
+### One problem, one test
+
+This is a recommendation, not a rule: simple tests that check one thing are easier to write and to understand, and when one fails you know what broke. Two cases are better as two files next to each other, each with a name that says what it checks. In DemoMSSQL [`007.new-app-updates-are-synced.test.sql`](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.new-app-updates-are-synced.test.sql) changes existing rows, and [`007.new-app-inserts-are-synced.test.sql`](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Migrations/007.new-app-inserts-are-synced.test.sql) adds new ones.
+
+- **Two acts with one expected result can hide a mistake.** One `update` has to add 1 to `RevisionNumber`, the next one must not. The expected 1 is right too when the wrong one added it. In AdventureWorks these are two tests: [`change_adds_a_revision`](https://github.com/zacoders/DbLive/blob/main/src/Demo/AdventureWorks/AdventureWorks.Database/Scripts/Code/Triggers/Purchasing.uPurchaseOrderHeader.change_adds_a_revision.test.sql) and [`status_adds_no_revision`](https://github.com/zacoders/DbLive/blob/main/src/Demo/AdventureWorks/AdventureWorks.Database/Scripts/Code/Triggers/Purchasing.uPurchaseOrderHeader.status_adds_no_revision.test.sql).
+- **One act that writes several tables is one problem.** Compare them in one test: [Several result sets in one test](#several-result-sets-in-one-test).
+- **Rows that the cases share** go into [`setup.test.sql`](#shared-setup-with-setuptestsql).
+- **Take the id of a new row from the insert**, not from a literal: on SQL Server `output inserted.PersonId into @NewPersons`. The reader sees where the id comes from. Without `into` the insert fails on a table with a trigger (Msg 334).
+
 ## Assertions
 
 | Assert | Passes when |

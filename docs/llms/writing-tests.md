@@ -147,6 +147,8 @@ Actual rows not expected: 1
 
 ### 8.4 Examples
 
+**One problem, one test.** A recommendation, not a rule: simple tests that check one thing are easier to write and to understand. Two cases are better as two files, each with a name that says what it checks: an insert and an update, the old and the new application, a change that counts and one that does not. Two acts with one expected result can hide a mistake: one `update` has to add 1 to `RevisionNumber`, the next one must not, and the expected 1 is right too when the wrong one added it (verified). One act that writes several tables is one problem: compare them in one test (below). Rows that the cases share go into `setup.test.sql`. Take the id of a new row from the insert, not from a literal, on SQL Server `output inserted.UserId into @NewUsers` (without `into` Msg 334 on a table with a trigger).
+
 SQL Server, exact values:
 
 ```sql

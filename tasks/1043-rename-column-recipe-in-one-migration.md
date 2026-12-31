@@ -70,6 +70,7 @@ end $do$;
 
 **Both**
 - The setup without `disable trigger`. The tests and the breaking script get the number 002.
+- `003.old-and-new-app-are-synced.test.sql` of both examples has the old and the new application, updates and inserts in one test. Split it as in 008 of DemoMSSQL, into `...-app-updates-are-synced` and `...-app-inserts-are-synced` (maintainer, 2026-12-31: here, not in 1045). The file has 28 of the 30 thousand characters that `llms-docs.cs` allows, so the text needs to get shorter elsewhere.
 - To check on PostgreSQL: the two versions after the copy for `check ... not valid` and `validate constraint` (`:446-458`) fit into the `do` block too, each followed by a `commit`. `add constraint` has no `if not exists`: `drop constraint if exists` before it, so that the step can run twice.
 - An index of a large table keeps a version of its own on PostgreSQL: `create index concurrently` cannot run in a `do` block. That is not a split of the change; `zero-downtime.md:199` says the same.
 
@@ -87,6 +88,7 @@ end $do$;
 - [ ] PostgreSQL: a row with a smaller id that another transaction commits while `alter table` waits is copied
 - [ ] No statement of §18.5 for SQL Server reads the whole table under a lock, but those named for a small table
 - [ ] §18.5 does not split the column, the trigger and the copy into several migrations. Only an index of a large table has a version of its own
+- [ ] The tests of the writes are split in both examples
 - [ ] Docs updated
 
 ## Notes

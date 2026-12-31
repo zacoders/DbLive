@@ -52,6 +52,7 @@ The variants that no demo has, a nullable column on SQL Server and a `not null` 
 - `docs/database-as-service.md`: it names `GetUser2` as the current version of the procedure
 - `docs/llms/rename-column.md`: here only the rows of its setups and their tests, the rest in 1043
 - `docs/deployment/zero-downtime.md` and `docs/examples/table-split.md`: the rows of the setup of 007
+- `docs/llms/writing-tests.md` §8.4, `docs/unit-testing/index.md` and `AGENTS.md`: one problem, one test
 
 ## Done when
 DemoMSSQL:
@@ -102,3 +103,6 @@ Chinook:
 - Verified with these rows, with the command `test`: the SQL tests and the deployment test pass for DemoMSSQL and the recipe, also its variants with a unique index and with a nullable column, on SQL Server 2017 and 2025, and for the recipe on PostgreSQL 13 and 19.
 - Verified: the test of the copy fails without the copy, with a loop that ends after its first batch and with a copy from id 1, and the tests of the writes fail when the triggers do nothing: 007, 008 and the recipe on SQL Server 2025, the recipe on PostgreSQL 19.
 - **Maintainer, 2026-12-31:** the tests of the writes of each application are split, in 007 and in 008: `...-app-updates-are-synced.test.sql` changes existing rows, `...-app-inserts-are-synced.test.sql` adds new ones. The second one takes the new ids from `output inserted.PersonId into @NewPersons`, also for the expected rows. Verified on SQL Server 2017 and 2025: the tests of the inserts fail when a trigger handles only one row of a statement.
+- **Maintainer, 2026-12-31:** tests are not complex: one problem, one test, single responsibility. It is a recommendation, not a rule: such tests are easier to write and to understand. Written down in the docs and in `AGENTS.md`.
+- The other SQL tests of the demo projects were read for the same (maintainer, 2026-12-31: split and simplify them). AdventureWorks: the tests of `uPurchaseOrderHeader` and `uSalesOrderHeader` are two and three files, and `iduSalesOrderDetail` compares three result sets instead of one joined row. `uPurchaseOrderDetail` and `uWorkOrder` stay as they were, with the history row of their arrange in the expected rows (the maintainer reverted the `delete` in the arrange: it is clumsy). `uPurchaseOrderDetail.order_with_two_lines` has no such `delete` any more either; with the bug of 1013 back in the trigger it still fails (verified). DemoMSSQL: `007.new-app-updates-are-synced` does not change `LastName` any more, `007.other-columns-change-no-phone` checks it. The tests of the recipe in `docs/llms/rename-column.md` are left to 1043.
+- Verified: with the condition on `Status` inverted in both header triggers the old tests of these triggers passed, the four new tests of `RevisionNumber` fail. Without the update of the territory only `subtotal_changes_the_territory` fails. The SQL tests and the deployment test of both projects pass on SQL Server 2017 and 2025.

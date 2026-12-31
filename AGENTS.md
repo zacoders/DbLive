@@ -24,6 +24,10 @@ Work items (features, bugs, chores) are Markdown files in `tasks/`, one file per
   2. Set `rejected:` in the front matter.
   3. `git mv` the file to `tasks/rejected/`. It keeps its name and number, and needs no `## Release note`.
 
+## Tests
+
+A recommendation: one problem, one test. Simple tests that check one thing are easier to write and to understand. For SQL tests see "One problem, one test" in [docs/llms/writing-tests.md](docs/llms/writing-tests.md).
+
 ## The `dblive` tables
 
 A change after which an older DbLive misreads or miswrites the `dblive` tables (a new stored value, a dropped or renamed column, a `NOT NULL` column without a default), with a self-migration or in C# alone, raises `MinCompatibleVersion` to the version of the release. The rule and the release check: "Compatibility of the `dblive` tables" in [Development.md](Development.md).

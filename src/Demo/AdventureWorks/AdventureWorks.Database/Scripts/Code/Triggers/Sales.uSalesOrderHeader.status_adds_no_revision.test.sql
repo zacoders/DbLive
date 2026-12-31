@@ -7,8 +7,8 @@
 -- Act
 ---------------------------------------------------------
 update Sales.SalesOrderHeader 
-set Status = 6 
-where SalesOrderID = 1    -- cancelled, it was shipped
+set Status = 6    -- cancelled, it was shipped
+where SalesOrderID = 1
 
 ---------------------------------------------------------
 -- Assert
