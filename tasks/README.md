@@ -60,7 +60,7 @@ What is wrong or missing, and why it matters. Mark facts confirmed by an experim
 Planned approach. Open questions as `- [ ] ...?` items.
 
 ## Docs to update
-- `docs/llms/<file>.txt` §N
+- `docs/llms/<file>.md` §N
 - `docs/<page>.md` (section "...")
 
 ## Done when

@@ -17,7 +17,7 @@ Found by the code review of 2026-12-29 before the release of 3.0.0.
 ## Where
 - `docs/existing-database.md:168`
 - `docs/deployment/code.md`, "How it works"
-- `docs/llms/code.txt` §6 and `docs/llms/project.txt` §18.2
+- `docs/llms/code.md` §6 and `docs/llms/project.md` §18.2
 
 ## Fix
 Say it, and what to do:

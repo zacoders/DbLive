@@ -513,7 +513,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// The session default applies to the implicit transaction of each next command on this connection,
 	// also to a command that cannot run in a transaction block ('create index concurrently', 'vacuum').
 	// Npgsql resets the session ('discard all') when the connection goes back to the pool, unless the connection string sets
-	// No Reset On Close (docs/llms/csharp-api.txt, Section 11.1).
+	// No Reset On Close (docs/llms/csharp-api.md, Section 11.1).
 	private static async Task SetTransactionIsolationLevelAsync(NpgsqlConnection cnn, TranIsolationLevel isolationLevel)
 	{
 		string isolationLevelSql = TranIsolationLevelMapper.ToSql(isolationLevel, DbProvider.PostgreSql);

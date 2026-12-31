@@ -1,7 +1,7 @@
 # DbLive: rename or move a column without downtime
 
 > One file of the DbLive reference for AI agents. Read https://zacoders.github.io/DbLive/llms.txt first: it has the hard rules ("rule 14") and says when to open which file.
-> Sections by file, https://zacoders.github.io/DbLive/llms/<file>: `code.txt` 6, 7, 18.6; `csharp-api.txt` 11.1, 11.2, 11.3, 11.4, 11.5; `database.txt` 15, 16; `deployment.txt` 10, 12, 18.8; `docker-image.txt` 19; `exceptions.txt` 17.1; `files-and-settings.txt` 4, 9; `migrations.txt` 5, 8.6, 18.3, 18.4, 18.7, 18.9; `project.txt` 2, 3, 14, 18.1, 18.2, 18.10, 18.11; `rename-column.txt` 18.5; `running-tests.txt` 8.2; `test-failures.txt` 17.2; `test-frameworks.txt` 11.6, 13, 18.12; `writing-tests.txt` 8.1, 8.3, 8.4, 8.5.
+> Sections by file, `https://zacoders.github.io/DbLive/llms/<file>`: `code.md` 6, 7, 18.6; `csharp-api.md` 11.1, 11.2, 11.3, 11.4, 11.5; `database.md` 15, 16; `deployment.md` 10, 12, 18.8; `docker-image.md` 19; `exceptions.md` 17.1; `files-and-settings.md` 4, 9; `migrations.md` 5, 8.6, 18.3, 18.4, 18.7, 18.9; `project.md` 2, 3, 14, 18.1, 18.2, 18.10, 18.11; `rename-column.md` 18.5; `running-tests.md` 8.2; `test-failures.md` 17.2; `test-frameworks.md` 11.6, 13, 18.12; `writing-tests.md` 8.1, 8.3, 8.4, 8.5.
 
 ### 18.5 Rename or move a column (expand/contract)
 1. Migrations. Version v adds the new column or table and a temporary trigger that keeps old and new in sync. Version v+1 copies the existing rows, in batches (Section 18.7); the copy can be at the end of version v for a small table, or when version v runs without a transaction and each of its steps can run twice (`src/Demo/DemoMSSQL/Scripts/Migrations/007.migration.sql` of the DbLive repository). Next to the copy a migration test of it and one of the trigger, `<version>.setup.test.sql` and `<version>.<name>.test.sql` (Section 8.6): on the empty tables of a test database a wrong copy passes, and step 3 drops the only copy of what it left out.
@@ -253,8 +253,10 @@ create table dbo.PersonPhones
     PhoneNumber varchar(32) not null,
     IsPrimary bit not null
 );
+
 create unique index UX_PersonPhones_Primary on dbo.PersonPhones ( PersonId ) where IsPrimary = 1;
 go
+
 create trigger dbo.TMP_Person_To_PersonPhones on dbo.Person after insert, update
 as
     set nocount on;
@@ -264,10 +266,14 @@ as
     with s as ( select PersonId, PhoneNumber from inserted where PhoneNumber is not null ),
          t as ( select * from dbo.PersonPhones with ( forceseek ) where IsPrimary = 1 and PersonId in ( select PersonId from inserted ) )
     merge into t using s on s.PersonId = t.PersonId
-    when matched then update set PhoneNumber = s.PhoneNumber
-    when not matched then insert ( PersonId, PhoneNumber, IsPrimary ) values ( s.PersonId, s.PhoneNumber, 1 )
+    when matched then 
+        update set PhoneNumber = s.PhoneNumber
+    when not matched then 
+        insert ( PersonId, PhoneNumber, IsPrimary ) 
+        values ( s.PersonId, s.PhoneNumber, 1 )
     when not matched by source then delete; -- PhoneNumber is null now
 go
+
 create trigger dbo.TMP_PersonPhones_To_Person on dbo.PersonPhones after insert, update, delete
 as
     set nocount on;
@@ -277,7 +283,12 @@ as
     set PhoneNumber = pp.PhoneNumber -- null when no primary phone is left
     from dbo.Person p
         left join dbo.PersonPhones pp on pp.PersonId = p.PersonId and pp.IsPrimary = 1
-    where p.PersonId in ( select PersonId from inserted where IsPrimary = 1 union select PersonId from deleted where IsPrimary = 1 );
+    where p.PersonId in ( 
+        select PersonId from inserted where IsPrimary = 1 
+        union 
+        select PersonId from deleted where IsPrimary = 1 
+    );
+go
 ```
 
 - **Both directions.** With the first trigger alone the old application does not see what the new one writes, neither side by side nor after a rollback.

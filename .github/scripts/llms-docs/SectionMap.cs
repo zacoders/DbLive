@@ -8,7 +8,7 @@ sealed class SectionMap(LlmsFile main, List<LlmsFile> topics)
 	public int Count => _sections.Count;
 
 	/// <summary>The line for the top of every file of docs/llms/.</summary>
-	public string Line => $"{LlmsFile.MapLineStart}, {Url}/<file>: {string.Join("; ", topics.Select(topic => $"`{topic.Name}` {string.Join(", ", Listed(topic))}"))}.";
+	public string Line => $"{LlmsFile.MapLineStart}, `{Url}/<file>`: {string.Join("; ", topics.Select(topic => $"`{topic.Name}` {string.Join(", ", Listed(topic))}"))}.";
 
 	/// <summary>A section without a heading of its own exists when it has subsections: 8 is 8.1 to 8.6, in three files.</summary>
 	public bool Has(string section) => _sections.Contains(section) || _sections.Any(other => other.StartsWith($"{section}.", StringComparison.Ordinal));

@@ -9,7 +9,7 @@ The log of a deployment shows the warnings that the server sent while a script r
 Now they are lost: DbLive listens neither to `SqlConnection.InfoMessage` nor to `NpgsqlConnection.Notice` (a search in `src`, 2026-12-27).
 
 What the server says and nobody sees:
-- SQL Server: a procedure that calls a missing procedure is created with only a warning (`docs/llms/writing-tests.txt` §8.1). Such a procedure fails at its first call.
+- SQL Server: a procedure that calls a missing procedure is created with only a warning (`docs/llms/writing-tests.md` §8.1). Such a procedure fails at its first call.
 - SQL Server: the key of an index may be longer than the maximum, so an insert of a long value will fail.
 - PostgreSQL: `raise notice` or `raise warning` of a data migration that reports its progress.
 

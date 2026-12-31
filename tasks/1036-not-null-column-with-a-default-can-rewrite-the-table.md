@@ -18,7 +18,7 @@ The docs name "a non-null column with a default" as a change without downtime. I
 On a large table every query of the application waits meanwhile.
 
 ## Where
-- `docs/llms/migrations.txt:200`, §18.4
+- `docs/llms/migrations.md:200`, §18.4
 - `docs/deployment/migrations.md:9`, rule 3
 - `docs/deployment/zero-downtime.md:25`, step 1
 
@@ -27,7 +27,7 @@ Name the two cases in §18.4 and in step 1, and the way around them for a large 
 
 1. A nullable column with a default that holds for new rows only. SQL Server: `add Source int null constraint DF_Orders_Source default 0`, without `with values`. PostgreSQL: `add column` without a default, then `alter column ... set default`.
 2. A version of its own fills the old rows in batches (§18.7).
-3. Then `not null`, or a check constraint, which is faster on SQL Server (`docs/llms/rename-column.txt:182`).
+3. Then `not null`, or a check constraint, which is faster on SQL Server (`docs/llms/rename-column.md:182`).
 
 Rule 3 of `migrations.md` needs only a link.
 

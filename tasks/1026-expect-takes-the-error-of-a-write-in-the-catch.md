@@ -53,8 +53,8 @@ DbLive has a message for this case, `CaughtUncommittableErrorMessage`, without a
 - [ ] A procedure that begins a transaction itself and writes in the `catch` before its rollback should give 3930 to the application too (not run). A test can then not expect this error, as it cannot expect 3998 now. Is that right?
 
 ## Docs to update
-- `docs/llms/running-tests.txt` §8.2, "An error that dooms the transaction"
-- `docs/llms/test-failures.txt` §17.2, the row with Msg 3998
+- `docs/llms/running-tests.md` §8.2, "An error that dooms the transaction"
+- `docs/llms/test-failures.md` §17.2, the row with Msg 3998
 - `docs/unit-testing/index.md:163` ("`XACT_ABORT ON` and a failed conversion all work") and `:554`
 
 ## Done when

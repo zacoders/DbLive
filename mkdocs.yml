@@ -66,6 +66,10 @@ validation:
   links:
     anchors: warn
 
+# The reference for AI agents is published as Markdown, not as pages: docs.yml copies the folder to the site.
+exclude_docs: |
+  /llms/
+
 # Site navigation; without it pages are sorted alphabetically
 nav:
   - Home: index.md

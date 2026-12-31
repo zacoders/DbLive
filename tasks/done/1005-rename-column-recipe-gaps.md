@@ -12,7 +12,7 @@ closed: 2026-12-27
 - When the copy of the rows is a version of its own, drop the sync triggers and the old column in the breaking script of that version (`008.breaking.sql`), not in the one of the version that adds the triggers. Otherwise a breaking deployment between the two drops the column before its rows are copied.
 - SQL Server: a statement with `OUTPUT` and without `INTO` fails on a table with a trigger (Msg 334), so the migration that adds a sync trigger can break the running application. EF Core 7 and later writes such statements unless its model has `HasTrigger`. Change the application in a release before the trigger.
 
-The reference for AI agents has a whole example for a renamed column on SQL Server and on PostgreSQL, with the sync trigger, the copy in batches, the migration tests and the breaking script: https://zacoders.github.io/DbLive/llms/rename-column.txt
+The reference for AI agents has a whole example for a renamed column on SQL Server and on PostgreSQL, with the sync trigger, the copy in batches, the migration tests and the breaking script: https://zacoders.github.io/DbLive/llms/rename-column.md
 
 ## Problem
 Found while working on 1004.

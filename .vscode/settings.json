@@ -4,9 +4,14 @@
         "**/obj": true,
         "**/TestResults": true
     },
+    "files.associations": {
+        "**/docs/llms.txt": "markdown"
+    },
     "dotnet.unitTests.runSettingsPath": "src/.runsettings",
     "cSpell.words": [
         "Deployers",
+        "nestlevel",
+        "nocount",
         "Serilog"
     ]
 }

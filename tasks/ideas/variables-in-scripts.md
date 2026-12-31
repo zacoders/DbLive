@@ -12,7 +12,7 @@ select {{Env.SomeEnvVariable}}   -- an environment variable
 select {{Sys.BuildNumber}}       -- given by DbLive
 ```
 
-Today scripts have no variables. `settings.json` is one file for every environment (§14 in `docs/llms/project.txt`), so a value that differs between environments has no place in the project.
+Today scripts have no variables. `settings.json` is one file for every environment (§14 in `docs/llms/project.md`), so a value that differs between environments has no place in the project.
 
 ## What it touches
 - **Change detection.** A code file runs again when its content changes, and an applied migration must not change (§5.4, §6). With the hash of the file as written, a new value of a variable does not run a code file again. With the hash of the text after the replacement, a value that differs between builds runs the file on every deployment and fails the checksum of an applied migration.

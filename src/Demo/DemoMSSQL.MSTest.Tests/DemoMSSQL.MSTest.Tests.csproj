@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<!-- The recipe of the docs for the SQL tests on MSTest, as a user writes it: "MSTest" in docs/unit-testing/index.md, Section 18.12
-	     in docs/llms/test-frameworks.txt. There is no package DbLive.MSTest: this project is the test of the recipe. Change both together. -->
+	     in docs/llms/test-frameworks.md. There is no package DbLive.MSTest: this project is the test of the recipe. Change both together. -->
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>

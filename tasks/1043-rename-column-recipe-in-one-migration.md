@@ -8,12 +8,12 @@ created: 2026-12-31
 ## Problem
 Found while working on 1027.
 
-The recipe in `docs/llms/rename-column.txt` splits the change: migration 002 adds the column and the sync trigger, 003 copies the rows. Decision of the maintainer, 2026-12-31: the docs do not teach to split such a change into several migrations, one is better. `zero-downtime.md`, `table-split.md` and DemoMSSQL do it in one since 1027, so the reference for agents says something else than the pages.
+The recipe in `docs/llms/rename-column.md` splits the change: migration 002 adds the column and the sync trigger, 003 copies the rows. Decision of the maintainer, 2026-12-31: the docs do not teach to split such a change into several migrations, one is better. `zero-downtime.md`, `table-split.md` and DemoMSSQL do it in one since 1027, so the reference for agents says something else than the pages.
 
 The split has a cost of its own: the trigger is on in the setup of 003, so the test of the copy passes without any copy unless the setup switches the trigger off (the problem of 1027). In one migration the setup runs before the trigger exists.
 
 ## Where
-`docs/llms/rename-column.txt` §18.5:
+`docs/llms/rename-column.md` §18.5:
 - `:7` and `:9`, the steps: "Version v+1 copies the existing rows", the breaking script `<v+1>.breaking.sql`
 - `:14-180`, the example for SQL Server, and `:183-184`, the breaking script in the version of the copy and the trigger that is off in the setup
 - `:192-224`, the unique index, with its own 002 and 003
@@ -68,7 +68,7 @@ end $do$;
 - [x] Together with 1029? It changes the trigger of the same example, and both need the whole recipe to run on all four servers. Yes, 1029 first (maintainer, 2026-12-31). 1029 is done.
 
 ## Docs to update
-- `docs/llms/rename-column.txt` §18.5
+- `docs/llms/rename-column.md` §18.5
 - `docs/llms.txt`, if the description of the file changes
 
 ## Done when

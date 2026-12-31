@@ -30,7 +30,7 @@ Came up 2026-12-27, after 1003: the maintainer asked whether a small breaking ch
 - [ ] Who decides that "a usual project does not notice it"? It is a judgment, and an agent that closes a task needs a clear rule. When in doubt, `breaking: true`?
 
 ## What it would change
-- `docs/versioning.md`: the table and the definition of a breaking change; `docs/llms/project.txt` Section 2 ("Versions")
+- `docs/versioning.md`: the table and the definition of a breaking change; `docs/llms/project.md` Section 2 ("Versions")
 - `AGENTS.md`, `tasks/README.md`: when to set `breaking: true`
 - `Development.md`, "Releases"; `.github/scripts/release-notes/` (`ClosedTask.cs`, `VersionBump.cs`, `ReleaseNotes.cs`)
 

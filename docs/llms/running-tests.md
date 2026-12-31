@@ -1,7 +1,7 @@
 # DbLive: how SQL tests run
 
 > One file of the DbLive reference for AI agents. Read https://zacoders.github.io/DbLive/llms.txt first: it has the hard rules ("rule 14") and says when to open which file.
-> Sections by file, https://zacoders.github.io/DbLive/llms/<file>: `code.txt` 6, 7, 18.6; `csharp-api.txt` 11.1, 11.2, 11.3, 11.4, 11.5; `database.txt` 15, 16; `deployment.txt` 10, 12, 18.8; `docker-image.txt` 19; `exceptions.txt` 17.1; `files-and-settings.txt` 4, 9; `migrations.txt` 5, 8.6, 18.3, 18.4, 18.7, 18.9; `project.txt` 2, 3, 14, 18.1, 18.2, 18.10, 18.11; `rename-column.txt` 18.5; `running-tests.txt` 8.2; `test-failures.txt` 17.2; `test-frameworks.txt` 11.6, 13, 18.12; `writing-tests.txt` 8.1, 8.3, 8.4, 8.5.
+> Sections by file, `https://zacoders.github.io/DbLive/llms/<file>`: `code.md` 6, 7, 18.6; `csharp-api.md` 11.1, 11.2, 11.3, 11.4, 11.5; `database.md` 15, 16; `deployment.md` 10, 12, 18.8; `docker-image.md` 19; `exceptions.md` 17.1; `files-and-settings.md` 4, 9; `migrations.md` 5, 8.6, 18.3, 18.4, 18.7, 18.9; `project.md` 2, 3, 14, 18.1, 18.2, 18.10, 18.11; `rename-column.md` 18.5; `running-tests.md` 8.2; `test-failures.md` 17.2; `test-frameworks.md` 11.6, 13, 18.12; `writing-tests.md` 8.1, 8.3, 8.4, 8.5.
 
 ### 8.2 Execution
 
@@ -191,7 +191,7 @@ The example is verified, also on PostgreSQL (`for update skip locked`). Without 
 - the ProjectId, compare only (Section 14): with a `ProjectId` in `settings.json`, a database with another value or with none fails with `ProjectIdMismatchException`;
 - `TestsTransactionIsolationLevel` and `TransactionIsolationLevel` are supported by the provider, as at the start of a deployment.
 
-Each result goes to the log by the relative path of the test file: `PASSED: Tests/Orders/select-order.test.sql`, or `FAILED: <path>. Error Message: <why>` with the exception of the test; nothing is written to the `dblive` tables. If any test fails, `RunAllTestsAsync` throws `DbLive.Testing.UnitTestsFailedException` after all tests have run: "Unit test run failed. Failed test count X of Y: '<path>', '<path>'.", with the first ten failed tests by relative path, sorted, then "and N more". Its properties: `FailedCount`, `TotalCount`, and `FailedTests` (relative paths of the failed test files, sorted). Unhandled, it fails the calling test and gives a console app a non-zero exit code.
+Each result goes to the log by the relative path of the test file: `PASSED: Tests/Orders/select-order.test.sql`, or `FAILED: <path>. Error Message: <why>` with the exception of the test; nothing is written to the `dblive` tables. If any test fails, `RunAllTestsAsync` throws `DbLive.Testing.UnitTestsFailedException` after all tests have run: `Unit test run failed. Failed test count X of Y: '<path>', '<path>'.`, with the first ten failed tests by relative path, sorted, then "and N more". Its properties: `FailedCount`, `TotalCount`, and `FailedTests` (relative paths of the failed test files, sorted). Unhandled, it fails the calling test and gives a console app a non-zero exit code.
 
 **One at a time by default.** `RunAllTestsAsync` runs the tests one after another, the files of `Tests` and then the test files of `Code`, each by relative path. `[SqlFact]` runs them one after another too, in the order that xUnit decides (Section 13.2). No test runs next to another one. A small test takes milliseconds: 300 tests that insert a row and read it took less than 2 seconds (measured on SQL Server 2025).
 

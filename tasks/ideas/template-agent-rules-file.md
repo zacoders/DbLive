@@ -23,7 +23,7 @@ Came up 2026-11-27, from a review of DbLive by an agent that was asked what woul
 
 ## Docs to update
 - `docs/ai-agents.md`: a project created by the template has the file; the section to paste stays for other projects
-- `docs/gettingstarted.md`, `docs/llms/project.txt` §18.1, if they list what the template creates
+- `docs/gettingstarted.md`, `docs/llms/project.md` §18.1, if they list what the template creates
 
 ## See also
 - `tasks/done/1004-llms-full-core-and-reference.md`: the main part of the reference, of which this file could be the shortest form

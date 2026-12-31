@@ -1,5 +1,5 @@
 #!/usr/bin/env dotnet
-// Checks the reference for AI agents, docs/llms.txt and docs/llms/*.txt ("Documentation" in Development.md).
+// Checks the reference for AI agents, docs/llms.txt and docs/llms/*.md ("Documentation" in Development.md).
 //
 //   dotnet run .github/scripts/llms-docs.cs            checks, exit code 1 when something is wrong
 //   dotnet run .github/scripts/llms-docs.cs -- --fix   writes the line "Sections by file" into the files first
@@ -29,7 +29,7 @@ while (root is not null && !Directory.Exists(Path.Combine(root, ".github")))
 Environment.CurrentDirectory = root ?? throw new InvalidOperationException("Run the script inside the DbLive repository.");
 
 LlmsFile main = LlmsFile.Read("docs/llms.txt");
-List<LlmsFile> topics = [.. Directory.GetFiles("docs/llms", "*.txt").Order(StringComparer.Ordinal).Select(LlmsFile.Read)];
+List<LlmsFile> topics = [.. Directory.GetFiles("docs/llms", "*.md").Order(StringComparer.Ordinal).Select(LlmsFile.Read)];
 SectionMap map = new(main, topics);
 
 if (args.Contains("--fix"))

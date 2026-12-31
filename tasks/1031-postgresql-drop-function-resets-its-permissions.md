@@ -24,12 +24,12 @@ create function f(int) ...;
 
 So a `security definer` function that was closed to other roles is open to all of them after the next change of its body, and the deployment says nothing.
 
-The docs say when the drop is needed (another signature or return type), but the example file keeps it for good. `docs/existing-database.md` and `docs/llms/project.txt` say that production keeps its permissions because `create or replace` does. That is right, and does not hold for a file with a drop.
+The docs say when the drop is needed (another signature or return type), but the example file keeps it for good. `docs/existing-database.md` and `docs/llms/project.md` say that production keeps its permissions because `create or replace` does. That is right, and does not hold for a file with a drop.
 
 ## Where
-- `docs/llms/code.txt:41`, the example
-- `docs/deployment/code.md:16`, `docs/llms/database.txt:48`, the tables of re-runnable patterns
-- `docs/existing-database.md:45`, `docs/llms/project.txt:170`, the permissions
+- `docs/llms/code.md:41`, the example
+- `docs/deployment/code.md:16`, `docs/llms/database.md:48`, the tables of re-runnable patterns
+- `docs/existing-database.md:45`, `docs/llms/project.md:170`, the permissions
 - `src/Demo/Demo.PostgreSQL.Chinook/Scripts/Code/`: `get_album_summary.sql`, `get_customer_total_spent.sql`, `get_top_tracks_by_genre.sql`
 
 ## Fix
