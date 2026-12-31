@@ -521,21 +521,10 @@ What differs from SQL Server:
 - **A `before` trigger sets both columns of the row**, before `not null` and the unique indexes are checked, so the old column needs no temporary default and an index no filter. Statements with `returning` work on a table with a trigger.
 - **The trigger compares the values.** When equality of the column ignores case, a change of case only is lost: compare `new.job_title::text` for `citext`, `new.job_title collate "C"` for a nondeterministic collation, in both comparisons.
 - **An index on the new column of a large table** has a version of its own after this one, `create unique index concurrently if not exists ...` alone in its file (Section 18.7): it cannot run in a `do` block. The breaking script stays with the migration of the copy.
-- **A `not null` column**: `set not null` alone reads the whole table under an exclusive lock, but not when a valid check constraint says the same. Add to the end of the `do` block, after the loop:
+- **A `not null` column**: the migration is the same. The breaking script begins with a check constraint, as on SQL Server:
 
 ```sql
-    -- After the copy: before it, an update of a row that is not copied yet fails.
-    alter table employee drop constraint if exists ck_employee_job_title_not_null;
-    alter table employee add constraint ck_employee_job_title_not_null check (job_title is not null) not valid;
-    commit; -- releases the lock of "add constraint"
-
-    -- reads the table while the applications read and write it. Fails when the copy left a row out
-    alter table employee validate constraint ck_employee_job_title_not_null;
-```
-
-and to the beginning of the breaking script:
-
-```sql
-alter table employee alter column job_title set not null;
-alter table employee drop constraint ck_employee_job_title_not_null;
+-- "not valid": new rows are checked, the existing ones are not read. "validate constraint" and "set not null" read
+-- the whole table: only for a small one. That every title was copied is checked before the release, by the tests.
+alter table employee add constraint ck_employee_job_title_not_null check (job_title is not null) not valid;
 ```
