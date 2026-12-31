@@ -8,6 +8,7 @@ You do this once, so there is no command for it: export the schema, and sort the
 |--------|---------|------------|
 | Tables with their indexes and constraints, schemas, types, sequences | `Migrations/`, the first migration | created only when missing |
 | Functions that a table uses: in a check, a default, a computed column | `Migrations/`, before the tables | created only when missing |
+| Indexed views (SQL Server) with their indexes | `Migrations/`, after the tables | created only when missing |
 | All other procedures, functions, views, triggers | `Code/`, one file each | `create or alter`, `create or replace` |
 
 A function that a table uses is a part of the table. SQL Server does not let you alter it while the table uses it, so it is not code. To find these functions, search the scripts of the tables and indexes for the names of all functions.
@@ -47,7 +48,7 @@ Leave out:
 
 ## 3. Write the first migration
 
-One file, for example `Migrations/001.baseline.sql` (later versions can be timestamps, which are greater than `001`), in this order: schemas, types and sequences, functions that tables use, tables, foreign keys. Every object has a guard, so on production the migration finds everything and does nothing.
+One file, for example `Migrations/001.baseline.sql` (later versions can be timestamps, which are greater than `001`), in this order: schemas, types and sequences, functions that tables use, tables, indexed views, foreign keys. Every object has a guard, so on production the migration finds everything and does nothing.
 
 === "SQL Server"
 
@@ -162,6 +163,7 @@ One file, for example `Migrations/001.baseline.sql` (later versions can be times
 
 - **One guard for a table with everything it has**: defaults, checks, keys, indexes and comments. On PostgreSQL also the sequence of a `serial` or identity column; a sequence of its own goes before the tables. Do not write a guard for each constraint by its name. SQL Server names a constraint without a name itself, `DF__Users__Name__4E88ABD4`, and differently in every database: on the next copy of the database the guard does not find it, and the script fails with `Column already has a DEFAULT bound to it.`
 - **Foreign keys at the very end.** Take them out of the `create table` of the export. Then the order of the tables does not matter, and two tables can refer to each other. On SQL Server look for a foreign key by its column, as above: that also finds one without a name of its own.
+- **An indexed view of SQL Server is here, not in `Code/`**, with one guard for the view and its indexes: `if object_id('dbo.UserTotals') is null begin exec('create view dbo.UserTotals with schemabinding as ...'); create unique clustered index ...; end`. To find these views, search the files in `Views/` of the export for `CREATE UNIQUE CLUSTERED INDEX`. As a file in `Code/` the first deployment would drop the index in production or build it again, and nobody can write to the tables of the view during the build ([Indexed views](deployment/code.md#indexed-views)).
 
 ## 4. Fill the Code folder
 

@@ -311,7 +311,7 @@ Both presets are described in [Deployment](index.md#presets). A deployment does 
 
 ## Transactions
 
-DbLive does **not** wrap the whole deployment in a single transaction: each migration commits or rolls back on its own, and the system stays operational between migrations. A script that builds an index online or moves data in a busy table can run without a transaction (`"TransactionWrapLevel": "None"` in its item settings file); write it to be re-runnable, because after a failure the next deployment runs it again from the start. See [Choosing a transaction level](../project/configuration.md#choosing-a-transaction-level) and [Item settings](../project/configuration.md#item-settings).
+DbLive does **not** wrap the whole deployment in a single transaction: each migration commits or rolls back on its own, and the system stays operational between migrations. A script that builds an index online or moves data in a busy table can run without a transaction (`"TransactionWrapLevel": "None"` in its item settings file); write it to be re-runnable, because after a failure the next deployment runs it again from the start. The first index of a view is the exception on SQL Server: it cannot be built online and [needs downtime](code.md#indexed-views). See [Choosing a transaction level](../project/configuration.md#choosing-a-transaction-level) and [Item settings](../project/configuration.md#item-settings).
 
 ## Worked example
 

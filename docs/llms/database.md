@@ -75,3 +75,15 @@ select relative_path, item_type, status, applied_utc, verified_utc from dblive.c
 3. Or the grant on one object, after it in its code file. SQL Server: `go`, then `grant execute on dbo.GetUser_v2 to sales_app;`. PostgreSQL: `revoke execute on function get_user_v2(int) from public;`, then `grant execute on function get_user_v2(int) to sales_app;`.
 
 The deployment login needs `db_securityadmin` for this on SQL Server (`db_ddladmin` cannot create a role or grant), and `createrole` on PostgreSQL, where it can grant on what it created.
+
+**Indexed views (SQL Server; verified on 2025).** A view without an index is code. A view with an index stores rows, as a table does, so it belongs to a migration of its own:
+```sql
+create view dbo.UserTotals with schemabinding as
+    select UserId, sum(Total) as Total, count_big(*) as OrderCount from dbo.Orders group by UserId
+go
+create unique clustered index IX_UserTotals on dbo.UserTotals ( UserId )
+go
+```
+- Change: a new migration with `create or alter view` and all its indexes. `create or alter view` drops the indexes of the view, also with the same text.
+- **Downtime.** The first index of a view has no online build, on Enterprise edition either: `online = on` → Msg 1967 `Cannot create a new clustered index on a view online.` Until the migration commits, writes to the tables of the view and reads of the view wait; reads of the tables do not. Tell the user before you add or change such a view on large tables.
+- Not in `Code/`. A file without the index loses it without an error, and `with (noexpand)` then fails with Msg 8171. A file with the index builds it again, with the same locks and within `CodeItemTimeout`, each time it runs, also on the first deployment to a database that has the view. When a migration drops the view to change a column (Msg 5074), the unchanged file does not run again: the view is gone, but not in a new database, where the tests run.

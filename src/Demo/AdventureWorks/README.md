@@ -59,6 +59,7 @@ A procedure with a transaction of its own starts with `SET XACT_ABORT ON`: an er
 | `Purchasing.uPurchaseOrderDetail` | Also writes one row of history for a changed line. The original writes it once for every line of the order |
 | `Purchasing.dVendor`, `HumanResources.dEmployee` | `THROW` instead of `RAISERROR` with severity 10, which is a message and not an error |
 | `dbo.uspLogError`, `dbo.uspPrintError`, `dbo.ErrorLog` | Dropped by breaking scripts, because nothing uses them any more. `002.ErrorLog.sql` still creates the table: an applied migration is not edited |
+| `Person.vStateProvinceCountryRegion`, `Production.vProductAndDescription` | In a migration, not in `Code`: they are [indexed views](../../../docs/deployment/code.md#indexed-views), which store rows |
 | `dbo.uspSearchCandidateResumes` | Commented out: it needs full-text search |
 | All files in `Code` | `CREATE OR ALTER`, so that DbLive can run a file again |
 

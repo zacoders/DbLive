@@ -9,6 +9,7 @@ Code objects are the **interface** of the database: procedures, functions, views
 - A file is executed again when its content changes, when it is moved or renamed, and on every new database. A rename that changes only case (`GetUser.sql` to `getUser.sql`) is not a change. A file that DbLive 1.x deployed from a Windows checkout (CRLF line endings) runs once more after the upgrade to 2.0. **Code files must be re-runnable.**
 - Code runs after migrations, so it can use the tables they create.
 - A function that a table uses, in a check, a default or a computed column, is not code. It belongs to a migration, before the table, and changes together with the table: SQL Server does not alter it while the table uses it.
+- A view is code. A view with an index (an indexed view of SQL Server) also stores rows, as a table does, so it belongs to a migration. See [Indexed views](#indexed-views).
 
 | Engine | Re-runnable pattern |
 |--------|---------------------|
@@ -51,6 +52,34 @@ drop proc if exists dbo.GetUser_v1;
 ```
 
 When code is deployed, the row of a file deleted from the project is marked `removed` in `dblive.code`. The log lists these files with the paths stored in `dblive.code`, in lower case (`code/dbo/getuser.sql`): the files are gone, so their real names are not known. If a later release brings the file back (a `git revert` of its deletion), it is executed again even if its content did not change, because the breaking phase may have dropped its object in between. So the object it creates is restored.
+
+## Indexed views
+
+A view without an index is only a query, so it is code. For a view with an index SQL Server stores the rows, as it does for a table. Create such a view in a migration, together with its indexes:
+
+```sql
+-- Migrations/015.user-totals.sql (SQL Server)
+create view dbo.UserTotals
+with schemabinding
+as
+    select UserId, sum(Total) as Total, count_big(*) as OrderCount
+    from dbo.Orders
+    group by UserId
+go
+create unique clustered index IX_UserTotals on dbo.UserTotals ( UserId )
+go
+```
+
+To change the view, write a new migration with `create or alter view` and all its indexes: `create or alter view` drops the indexes of the view, also when its text is the same.
+
+!!! warning "The index needs downtime"
+    SQL Server cannot build the first index of a view online, on Enterprise edition either: `online = on` fails with `Cannot create a new clustered index on a view online.` (Msg 1967). Until the index is built and the migration commits, every write to the tables of the view waits, and so does every read of the view. Only reads of the tables go on. The build takes longer as the tables grow: on large tables plan a maintenance window, also for every later change of the view. Put nothing else into that migration.
+
+In `Code` such a view causes trouble:
+
+- **A file without the index** drops the index in production, without an error. Queries get slower, and one with `with (noexpand)` fails with Msg 8171.
+- **A file with the index** builds it again, with the same locks, each time the file runs: on the first deployment to a database that has the view already, and after every edit, also of a comment. The build has to fit into `CodeItemTimeout`, 30 seconds by default.
+- **The view can disappear.** To change a column that the view uses, a migration has to drop the view first (Msg 5074). The file of the view did not change, so DbLive does not run it again. A new database gets the view, so the tests pass.
 
 ## Versioned interface
 
