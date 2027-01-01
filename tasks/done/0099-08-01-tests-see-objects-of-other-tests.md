@@ -7,7 +7,7 @@ closed: 2026-12-23
 # SQL tests that run in parallel can see the database objects another test has replaced
 
 ## Release note
-A SQL test no longer sees the database objects that another test has replaced, also with `NumberOfThreadsForTestsRun` above 1: `RunAllTestsAsync` and the deployment test (`[SqlDeployFact]`) then run a test that changes objects (`create`, `alter`, `drop`, `truncate` in the test or in its `setup.test.sql`) alone, after the parallel tests. Before, on SQL Server, a test next to it could call the replaced procedure and fail, or pass, because of it. Nothing to change on your side; an application lock in `setup.test.sql` that kept such tests apart is no longer needed.
+A SQL test no longer sees the database objects that another test has replaced, also with `NumberOfThreadsForTestsRun` above 1: `RunAllTestsAsync` and the deployment test (`[SqlDeployFact]`) then run a test that changes objects (`create`, `alter`, `drop`, `truncate`, `sp_refreshsqlmodule` in the test or in its `setup.test.sql`) alone, after the parallel tests. Before, on SQL Server, a test next to it could call the replaced procedure and fail, or pass, because of it. Nothing to change on your side; an application lock in `setup.test.sql` that kept such tests apart is no longer needed.
 
 ## Problem
 DbLive runs each test in a `Serializable` transaction, so a user expects that no test sees the changes of another one. True for data, not for the definitions of objects. On SQL Server, while a test that replaced a procedure and called it is still open, the replacement also runs in other sessions. The test next to it gets a wrong result. Mostly it fails, and since 0099-08 it runs again alone; but it can also pass although it called the replacement, and nobody notices.

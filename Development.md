@@ -20,6 +20,8 @@ An agent reads `docs/llms.txt` always and opens a file of `docs/llms/` for its t
 
 The scripts in `docs/llms/rename-column.md` are copies of migration 008 of DemoMSSQL and of migration 20261231120000 of Demo.PostgreSQL.Chinook, where tests run them. Change the demo project, then run the script above with `-- --fix`: it copies them. Without it the check fails, in the workflow too.
 
+`docs/unit-testing/index.md` includes `Tests/code-compiles.test.sql` of DemoMSSQL (`--8<--`) when the site is built, so there is nothing to copy. A script that is not found fails the build.
+
 ## Scripts
 `.github/scripts/` holds the scripts of CI, .NET file-based apps run with `dotnet run <script>.cs` (.NET 10 SDK). A script file is the outline: it reads the arguments and calls the steps in order. The steps are in the folder of the same name, one file each, included with `#:include`: `release-notes.cs` and `release-notes/`, `package-tests.cs` and `package-tests/`, `image-tests.cs` and `image-tests/`, `public-api.cs` and `public-api/` (`release-notes.cs` includes `public-api/ApiFile.cs` too), `llms-docs.cs` and `llms-docs/`. The comment at the top of a script lists its arguments and its files.
 

@@ -30,10 +30,12 @@ internal static partial class SchemaChangeDetector
 		+ @"|(?<certain>(?<!\*)/\*(?:(?!/\*|\*/)[^'""\]$])*\*/)")]
 	private static partial Regex CommentRegex();
 
+	// sp_refreshsqlmodule compiles an object again and locks it until the end of the transaction, as alter does: the tests next to it wait
+	// for the lock or deadlock with it.
 	// not a temporary table, which only its session sees: #name on SQL Server (##name is global), create temp table on PostgreSQL.
 	[GeneratedRegex(
 		@"\b(?:create|alter|drop|truncate)\b(?!\s+table\s+(?:if\s+exists\s+)?(?:tempdb\.\w*\.)?\[?#(?!#))(?!\s+temp(?:orary)?\b)"
-		+ @"|\b(?:disable|enable)\s+trigger\b|\bsp_rename\b",
+		+ @"|\b(?:disable|enable)\s+trigger\b|\bsp_(?:rename|refreshsqlmodule)\b",
 		RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex SchemaChangeRegex();
 }

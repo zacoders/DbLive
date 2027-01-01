@@ -1,4 +1,4 @@
-Run tests before the in separate database.
+Run tests before the deployment, in a separate database.
 
 Organize folders in the way you like. 
 

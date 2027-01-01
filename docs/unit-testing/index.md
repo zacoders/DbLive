@@ -25,6 +25,8 @@ exec dbo.GetUser @UserId = 1;
 select 'no-error' as assert;
 ```
 
+On SQL Server, add one test that checks all objects at once: [All code still compiles](#all-code-still-compiles-sql-server).
+
 Write a [migration test](migration-tests.md) for every migration that moves or changes existing rows. In the test database it runs on empty tables, so a mistake in it shows nowhere else. The rest of this page is about the tests in `Tests` and `Code`.
 
 ### A test under a wrong name
@@ -201,6 +203,26 @@ select 'no-error' as assert;
 ```
 
 `no-error` checks nothing by itself. For an error that the act should raise, use [`expect`](#expected-errors).
+
+### All code still compiles (SQL Server)
+
+A breaking script can drop a column that a procedure still reads. SQL Server does not complain, and the next call of the procedure fails. One test can check every procedure, function, view and trigger of the database. It compiles each of them again with `sp_refreshsqlmodule` and runs none, so it needs no parameters, and it also checks the branches that no other test reaches. Copy [`code-compiles.test.sql`](https://github.com/zacoders/DbLive/blob/main/src/Demo/DemoMSSQL/Scripts/Tests/code-compiles.test.sql) from DemoMSSQL into your `Tests` folder:
+
+```sql
+--8<-- "src/Demo/DemoMSSQL/Scripts/Tests/code-compiles.test.sql"
+```
+
+The [deployment test](deployment-tests.md) runs it after the release and again after the breaking phase, where a dropped column shows. A failed test lists every broken object:
+
+```text
+[ERR] FAILED: Tests/code-compiles.test.sql. Error Message:
+VIEW [dbo].[UsersWithPhone]: Invalid column name 'Phone'.
+SQL_STORED_PROCEDURE [dbo].[GetUser]: Invalid column name 'Phone'.
+```
+
+- It does not replace the tests that call the objects. The comment at the top of the script says what it does not find, for example a missing table that a procedure reads.
+- An existing database can have objects that are broken and that nobody uses. Drop them, or leave them out in the `where` of the cursor: `and concat(s.name, '.', o.name) not in ('dbo.Legacy')`.
+- PostgreSQL needs the extension `plpgsql_check` for such a check, and the image `postgres:18` does not have it. There, only a test that calls the function finds the missing column.
 
 ### Rows in any order
 
@@ -481,7 +503,7 @@ With more than one thread, DbLive keeps the tests from disturbing each other in 
 
 `Serializable` protects data, not the definitions of objects. While a test that replaced a procedure is running, SQL Server can run the replacement in other sessions too, before any commit, also when they are `Serializable`. A test next to it would get a wrong result, or a deadlock.
 
-So the tests that change database objects run after the others, one at a time. DbLive recognizes them by their text and the text of their `setup.test.sql`: `create`, `alter`, `drop`, `truncate`, `disable trigger`, `enable trigger` or `sp_rename`, also in a string such as `exec('create or alter procedure ...')`. Comments and temporary tables (`#t`, `create temp table`) do not count. A comment with `'`, `"`, `]` or `$` in it does count, such as `-- the customer's order: create it`: by its text alone it could also be a part of a string. The test then runs alone, which costs only time.
+So the tests that change database objects run after the others, one at a time. DbLive recognizes them by their text and the text of their `setup.test.sql`: `create`, `alter`, `drop`, `truncate`, `disable trigger`, `enable trigger`, `sp_rename` or `sp_refreshsqlmodule`, also in a string such as `exec('create or alter procedure ...')`. Comments and temporary tables (`#t`, `create temp table`) do not count. A comment with `'`, `"`, `]` or `$` in it does count, such as `-- the customer's order: create it`: by its text alone it could also be a part of a string. The test then runs alone, which costs only time.
 
 A change made by a procedure that the test calls is not in its text, so DbLive does not recognize it. Keep one thread if you have such tests.
 

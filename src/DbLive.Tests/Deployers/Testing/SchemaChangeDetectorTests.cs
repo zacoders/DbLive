@@ -12,6 +12,7 @@ public class SchemaChangeDetectorTests
 	[InlineData("truncate table dbo.Orders;")]
 	[InlineData("disable trigger dbo.Trg on dbo.Orders;")]
 	[InlineData("exec sp_rename 'dbo.Orders', 'Orders2';")]
+	[InlineData("exec sys.sp_refreshsqlmodule @FullName;")]
 	// a test file is one batch on SQL Server, so a test without a setup replaces a procedure this way.
 	[InlineData("exec('create or alter procedure dbo.P as select 1');")]
 	// '--' in a string does not begin a comment, and a quote in a comment does not begin a string.

@@ -120,8 +120,10 @@ markdown_extensions:
       pygments_lang_class: true
   # Highlight inline code with language hints
   - pymdownx.inlinehilite
-  # Include external file snippets into Markdown
-  - pymdownx.snippets
+  # Include external file snippets into Markdown; the paths start at the root of the repository
+  - pymdownx.snippets:
+      # A missing file fails the build
+      check_paths: true
   # Nested fences and custom fence handlers (needed for Mermaid, etc.)
   - pymdownx.superfences:
       custom_fences:
