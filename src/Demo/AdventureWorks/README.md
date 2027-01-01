@@ -77,7 +77,7 @@ The rest of the code is as Microsoft wrote it. We keep it, because with a new de
 | **Scalar functions with a query inside**, for example `dbo.ufnGetStock` and `dbo.ufnGetProductListPrice` | In a query over many rows the function can run its own query for every row | A join, or an inline table-valued function |
 | **`tinyint` for a counter that grows.** A trigger adds 1 to `RevisionNumber` of an order on every change except a change of the status | The largest value is 255. The next change of the order fails with an overflow error | `int` |
 
-For new code look at [DemoMSSQL](../DemoMSSQL), for example [AddOrder.sql](../DemoMSSQL/Scripts/Code/sales/AddOrder.sql).
+For new code look at [DemoMSSQL](../DemoMSSQL), for example [SaveOrder.sql](../DemoMSSQL/Scripts/Code/sales/SaveOrder.sql).
 
 ## License
 

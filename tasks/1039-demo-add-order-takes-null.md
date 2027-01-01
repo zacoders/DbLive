@@ -17,27 +17,38 @@ Found by the code review of 2026-12-29 before the release of 3.0.0.
 
 Such an order never counts towards the limit of 10000.
 
-It is a demo, but it is the one that shows how to test a procedure that rejects bad input, and readers copy it.
+The procedure itself is the larger problem: it holds business rules (a limit, a total, a check of the quantity), which DbLive advises against ("Procedures are not business logic" in `docs/database-as-service.md`), and readers copy it.
 
 ## Where
-`src/Demo/DemoMSSQL/Scripts/Code/sales/AddOrder.sql:12`
+- `src/Demo/DemoMSSQL/Scripts/Code/sales/AddOrder.sql` and its two tests
+- `src/Demo/DemoMSSQL.Tests/OrderProceduresTests.cs`
 
 ## Fix
-```sql
-if @Quantity is null or @Quantity <= 0 throw 50010, 'Quantity must be positive.', 1;
-if @PricePerUnit is null or @PricePerUnit < 0 throw 50012, 'Price must not be negative.', 1;
-```
+Replace `sales.AddOrder` with `sales.SaveOrder`, which only stores what the application passes: the columns of the order, and its items as a table-valued parameter.
 
-A SQL test for each, next to `AddOrder.rejects_zero_quantity.test.sql`.
-
-- [ ] Is a price of 0 allowed (a gift)? The fix above allows it.
+- The table type `sales.SaveOrder_OrderItems` belongs to the procedure and is created in the same file. Its columns are `not null`, so an item without a quantity or a price does not reach the procedure.
+- `@OrderId` is `null` for a new order, and returns its id. Otherwise the order with this id is updated.
+- The items are saved with one `merge` by `ProductId`, the primary key of the type: an order has one item per product.
+- `SaveOrder.breaking.sql` drops `sales.AddOrder`.
 
 ## Docs to update
-None. Check that no page shows the procedure.
+- `docs/examples/index.md`, "Worth a look in DemoMSSQL"
+- `src/Demo/AdventureWorks/README.md`, the link to `AddOrder.sql`
 
 ## Done when
-- [ ] Both calls fail, each with a SQL test
-- [ ] The tests of the demo projects pass
+- [x] An item with a null quantity or price is an error
+- [x] SQL tests: a new order, an updated order, the id of an item stays, an unknown order
+- [x] The C# test passes the items as a table-valued parameter
+- [x] The tests of the demo projects pass
+- [x] Docs updated
+- [ ] The maintainer has looked at the procedure
 
 ## Notes
-- Not the subject of `rejected/0099-10-02-demo-add-order-exceeds-limit.md`, which is about parallel calls.
+- Not the subject of `rejected/0099-10-02-demo-add-order-exceeds-limit.md`, which is about parallel calls. The limit is gone with `AddOrder`.
+- 2027-01-01, decision of the maintainer: replace the procedure instead of adding checks to it. Business logic does not belong in procedures, and readers may repeat it. `SaveOrder` takes the items as a table-valued parameter, whose type is bound to the procedure and created in its file.
+- The type is created with `if type_id(...) is null`, not dropped and created again: a type cannot be dropped while a procedure uses it (verified, Msg 3732), and a drop of the procedure would lose its grants. So an edit of the columns does not reach a database that has the type: other columns are a new contract, with a new name for the procedure and the type.
+- Verified on SQL Server 2025 with `sqlcmd`, in a database with the old `sales.AddOrder`: `SaveOrder.sql` runs twice, `AddOrder` stays until `SaveOrder.breaking.sql`, which also runs twice. A null quantity and a null price in the type fail with Msg 515.
+- 2027-01-01, decision of the maintainer: `merge` for the items, not `delete` and `insert`. An item that stays in the order keeps its `OrderItemId`.
+- The target of the `merge` is a CTE with the items of the order. Verified on SQL Server 2025 with 100000 items of 20000 orders: a save reads 34 pages of `dbo.OrderItems` and leaves the items of the other orders alone.
+- No `holdlock`: the row of the order is locked before the `merge`. Verified with `READ_COMMITTED_SNAPSHOT ON`: 6 sessions, 1500 saves of the same order each, with random items: no error, no product twice.
+- The same product twice in the parameter fails with Msg 2627 (verified).
