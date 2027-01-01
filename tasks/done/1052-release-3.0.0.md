@@ -2,13 +2,17 @@
 type: chore
 priority: high
 created: 2027-01-01
+closed: 2027-01-01
 ---
 # Release 3.0.0
+
+## Release note
+None.
 
 ## Goal
 The branch `more-test-frameworks` is on `main` and released as 3.0.0: the packages on nuget.org, the Docker image on `ghcr.io`, the GitHub Release, the docs.
 
-How a release works: "Releases" in [Development.md](../Development.md). This file has the steps of 3.0.0 only.
+How a release works: "Releases" in [Development.md](../../Development.md). This file has the steps of 3.0.0 only.
 
 The task closes in the last commit before the merge: closed after it, it would be a release of its own (`rejected/0096-49-...`, `done/0096-102-...`). So the steps after the merge are a list to follow, without checkboxes.
 
@@ -17,8 +21,8 @@ The task closes in the last commit before the merge: closed after it, it would b
 - [x] 1051 is fixed
 - [x] The code changed since the last code review (1020, 2026-12-29) is reviewed: `src/DbLive.Console`, `MsSqlDA`, the image in `cicd.yml`
 - [x] The findings of the review below are answered, and what must be fixed before the release is fixed: 1053, 1054
-- [ ] The API key of nuget.org is valid for some weeks more and may push **new** packages: `DbLive.xunit.v3` is published for the first time. The secret `NUGET_ORG_AUTH_TOKEN` is of 2026-11-26. An expired key stopped the release of 2.0.0
-- [ ] The Highlights of 3.0 are written under "Highlights" below, as in the [notes of 2.0.0](https://github.com/zacoders/DbLive/releases/tag/2.0.0): what is new, and the usual steps of an upgrade. The notes built from the tasks have 14 breaking changes, too many to begin with
+- [x] The API key of nuget.org is valid and may push **new** packages: `DbLive.xunit.v3` is published for the first time. The key was regenerated on 2027-01-01 and is valid for 30 days, so merge before 2027-01-31 or regenerate it again. nuget.org gives no key for longer since August 2026. The key before it published three new packages with 2.0.0, and a regenerated key keeps its permissions
+- [x] The Highlights of 3.0 are written under "Highlights" below, as in the [notes of 2.0.0](https://github.com/zacoders/DbLive/releases/tag/2.0.0): what is new, and the usual steps of an upgrade. The notes built from the tasks have 14 breaking changes, too many to begin with
 - [x] The description of the GitHub repository no longer says "safe rollback", and the line about it is removed from "After a release" in Development.md. It is left from 2.0 and does not need the release
 
 ### Findings of the review of 2027-01-01
@@ -31,15 +35,15 @@ All but the last one are verified in the image. Nothing was found in the library
 - [x] Fix before the release? Maintainer, 2027-01-01: no, 1055 after it. Since then 1055 is done, before the release. **The image tags `3` and `3.0` can go back to an older release**: `cicd.yml` has no `concurrency`, so after two merges close to each other the run that ends last sets them. Read in the code, not verified. Proposal: no, a task after the release; it needs two merges within one run.
 
 ## The pull request
-- [ ] The branch is pushed, and a pull request to `main` is open. Its title starts with `BREAKING CHANGE:`, for example `BREAKING CHANGE: SQL tests in any test framework, Docker image, .NET 10`
-- [ ] "Build > Test > Publish" is green. It is the first run of CI for this branch: on Linux, with fewer cores, and with the steps of the image. The run starts at once: GitHub accepts the `concurrency` of `cicd.yml`, and runs of pull requests do not wait for each other (1055)
-- [ ] "Release notes" is green, and its summary says that the merge releases **3.0.0**. The notes are read once as a user reads them
-- [ ] This task is closed in the last commit, with the release note `None.`, and both checks are green again
+- [x] The branch is pushed, and a pull request to `main` is open: #101. Its title starts with `BREAKING CHANGE:`, for example `BREAKING CHANGE: SQL tests in any test framework, Docker image, .NET 10`
+- [x] "Build > Test > Publish" is green, on the second attempt, see Notes. It is the first run of CI for this branch: on Linux, with fewer cores, and with the steps of the image. The run starts at once: GitHub accepts the `concurrency` of `cicd.yml`, and runs of pull requests do not wait for each other (1055)
+- [x] "Release notes" is green, and its summary says that the merge releases **3.0.0**. The notes are read once as a user reads them
+- [x] This task is closed in the last commit, with the release note `None.`
 
 ## The merge and after it
-1. Merge with a merge commit, and watch the run of CICD on `main`. Merge nothing else before it is green.
+1. Wait until both checks are green on the last commit, the one that closes this task. Merge with a merge commit, and watch the run of CICD on `main`. Merge nothing else before it is green.
 2. If the run fails, see below.
-3. Make the package `dblive` on GitHub public: Packages → `dblive` → Package settings → Change visibility. Until then the page [Docker](../docs/docker.md) of the site tells users to pull an image they cannot get, so do it first.
+3. Make the package `dblive` on GitHub public: Packages → `dblive` → Package settings → Change visibility. Until then the page [Docker](../../docs/docker.md) of the site tells users to pull an image they cannot get, so do it first.
 4. Put the Highlights above the notes of the GitHub Release, and the full list in `<details>`, as in 2.0.0.
 5. Deprecate `DbLive.xunit` on nuget.org: all versions, reason Legacy, alternative `DbLive.xunit.v3`.
 6. Go through the rest of "After a release" in Development.md.
@@ -51,13 +55,13 @@ A problem found here is a task of its own and ships with the next release.
 ### If the run on `main` fails
 The release of 2.0.0 took eight attempts in two runs. What failed there, and what to do:
 
-- **Test.** Two tests of `MsSqlDADropDbTests` were flaky (fixed in 0096-194). Nothing is published yet: run the failed job again.
+- **Test.** Two tests of `MsSqlDADropDbTests` were flaky (fixed in 0096-194). Nothing is published yet: run the failed job again. The same when all tests of a project fail with `ContainerNotRunningException`: SQL Server crashed at its start, see Notes.
 - **Publish packages**, `403 The specified API key has expired`. Update the secret, run the failed job again. The image is published already and is pushed again; `--skip-duplicate` skips the packages that are on nuget.org.
 - **A fix needs another merge.** GitVersion then gives 3.0.1, also when 3.0.0 was never published: it counts the merges. Release 3.0.1 then, and do not create the tag 3.0.0 by hand. That was done for 2.0.0: the step "Create git tag" failed with `tag '2.0.0' already exists`, and the GitHub Release had to be created by hand.
 - **Create git tag or a later step.** The packages are published. Do not run the job again, it stops at the tag that exists: push the tag if it is missing, and create the release with `gh release create 3.0.0 --verify-tag --title 3.0.0 --notes-file <file>`. The notes are in the summary of the "Release notes" check.
 
 ## Highlights
-Draft of 2027-01-01, for the maintainer to review. It goes to the GitHub Release without this line; "How to publish it" is below it.
+Approved by the maintainer on 2027-01-01. It goes to the GitHub Release without this line; "How to publish it" is below it.
 
 DbLive 3.0 verifies more of what a change does to your database: the data that a migration moves, the errors that your code must raise, the files that would be deployed under a wrong name. And a project no longer needs .NET to use it. The full list of changes is below, collapsed.
 
@@ -108,7 +112,7 @@ The body of the GitHub Release, as in 2.0.0: the text above, then the notes buil
 ```
 
 ## Done when
-- [ ] Every step of "Before the pull request" and "The pull request" is ticked
+- [x] Every step of "Before the pull request" and "The pull request" is ticked
 
 ## Notes
 Checked locally on 2027-01-01, on the commit 6faef0b:
@@ -119,3 +123,14 @@ Checked locally on 2027-01-01, on the commit 6faef0b:
 - One database deployed in turn by the packages of 2.0.0 and of this branch, on both providers: migrations, code and the breaking phase work in both directions. So `MinCompatibleVersion` stays 2.0.0.
 - Steps 1 to 5 of "Upgrading from 2.0" in the Highlights, on a project that the template of 2.0.0 created for PostgreSQL, with old file names, `TestFilePatterns` and a test without an assert: after them all its tests pass on the packages of this branch. The test `user-name-is-required.sql` of that template has no assert either, so every project made from it needs step 5.
 - `release-notes.cs --check` with a title that starts with `BREAKING CHANGE:`: 3.0.0.
+
+The first run of CI for the pull request, 2027-01-01, on the commit b8ddc8b:
+
+- The first attempt failed in "Test": two containers of SQL Server 2025 crashed two seconds after their start, within 0.1 s of each other (`This program has encountered a fatal error`, the stack is in `samsrv.dll` and `lsass.exe`). All tests of `DbLive.MSSQL.Tests` and `DemoMSSQL.Tests` failed with it, the other 1653 passed.
+- The second attempt passed without a change: 2074 tests, those with Npgsql 11, the packages and the image.
+- The cause is not known. The runner image differed: `20261214.36.1` in the first attempt, `20261220.41.1` in the second.
+
+## Result
+- The branch is ready for the merge: the pull request #101, with both checks green on the commit b8ddc8b. It releases 3.0.0.
+- Fixed on the way: 1051, 1053, 1054, 1055. The key of nuget.org is new, and the description of the GitHub repository no longer says "safe rollback".
+- Not done when the task was closed: the merge and the steps of "The merge and after it".
