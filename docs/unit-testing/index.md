@@ -221,6 +221,7 @@ SQL_STORED_PROCEDURE [dbo].[GetUser]: Invalid column name 'Phone'.
 ```
 
 - It does not replace the tests that call the objects. The comment at the top of the script says what it does not find, for example a missing table that a procedure reads.
+- It leaves out the functions that a table uses in a check, a default or a computed column: SQL Server does not let `sp_refreshsqlmodule` alter them. Write a test that calls such a function.
 - An existing database can have objects that are broken and that nobody uses. Drop them, or leave them out in the `where` of the cursor: `and concat(s.name, '.', o.name) not in ('dbo.Legacy')`.
 - PostgreSQL needs the extension `plpgsql_check` for such a check, and the image `postgres:18` does not have it. There, only a test that calls the function finds the missing column.
 
