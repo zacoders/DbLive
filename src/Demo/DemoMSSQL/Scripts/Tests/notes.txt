@@ -1,4 +1,4 @@
-Unit tests can be run after the deployment.
+Run tests before the in separate database.
 
 Organize folders in the way you like. 
 
