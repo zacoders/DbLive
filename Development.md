@@ -156,5 +156,5 @@ A few results can be checked only on the published release. Check them by hand a
 - NuGet Package Explorer shows Source Link, deterministic build and compiler flags as valid for the published packages.
 - The links from `docs/llms.txt` to `raw.githubusercontent.com/zacoders/DbLive/main/` open: they point to `main`, so they work only after the merge.
 - After the release of 3.0 only: `https://zacoders.github.io/DbLive/llms.txt` and `llms/code.md`, the longest file, arrive whole with WebFetch of Claude Code, without a summary (1004).
-- After the release of 2.0 only: the description of the GitHub repository (Settings, outside the code) no longer says "safe rollback", which fits 1.5 with its undo scripts; for example "Versioned SQL migrations, code deployment, SQL unit tests and zero-downtime releases in one workflow" (0096-93).
+- When merges to `main` come close to each other: their runs of CICD go one after another, and a third one does not cancel the second one that waits (1055).
 - After the release of 3.0 only: `DbLive.xunit` is deprecated on nuget.org (reason Legacy, all versions), with `DbLive.xunit.v3` as the alternative (0099-15).

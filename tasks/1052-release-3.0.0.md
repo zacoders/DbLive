@@ -19,7 +19,7 @@ The task closes in the last commit before the merge: closed after it, it would b
 - [x] The findings of the review below are answered, and what must be fixed before the release is fixed: 1053, 1054
 - [ ] The API key of nuget.org is valid for some weeks more and may push **new** packages: `DbLive.xunit.v3` is published for the first time. The secret `NUGET_ORG_AUTH_TOKEN` is of 2026-11-26. An expired key stopped the release of 2.0.0
 - [ ] The Highlights of 3.0 are written under "Highlights" below, as in the [notes of 2.0.0](https://github.com/zacoders/DbLive/releases/tag/2.0.0): what is new, and the usual steps of an upgrade. The notes built from the tasks have 14 breaking changes, too many to begin with
-- [ ] The description of the GitHub repository no longer says "safe rollback", and the line about it is removed from "After a release" in Development.md. It is left from 2.0 and does not need the release
+- [x] The description of the GitHub repository no longer says "safe rollback", and the line about it is removed from "After a release" in Development.md. It is left from 2.0 and does not need the release
 
 ### Findings of the review of 2027-01-01
 All but the last one are verified in the image. Nothing was found in the library.
@@ -28,11 +28,11 @@ All but the last one are verified in the image. Nothing was found in the library
 - [x] Fix before the release? Maintainer, 2027-01-01: yes, 1054. **A stack trace and exit code 139 instead of 2** in two cases. Proposal: yes, both are a few lines, and the exit codes are a public interface from 3.0.0 on.
   - The user of the container may not read the scripts folder, for example a folder with the mode 0700 on Linux: `UnauthorizedAccessException` in `CommandLineTool.GetProject`.
   - A keyword that `SqlClient` knows and does not support, `Network Library`, `Connection Reset`, `Context Connection`: `NotSupportedException` or `InvalidOperationException` in `MsSqlProvider.ReadConnectionString`.
-- [x] Fix before the release? Maintainer, 2027-01-01: no, 1055 after it. **The image tags `3` and `3.0` can go back to an older release**: `cicd.yml` has no `concurrency`, so after two merges close to each other the run that ends last sets them. Read in the code, not verified. Proposal: no, a task after the release; it needs two merges within one run.
+- [x] Fix before the release? Maintainer, 2027-01-01: no, 1055 after it. Since then 1055 is done, before the release. **The image tags `3` and `3.0` can go back to an older release**: `cicd.yml` has no `concurrency`, so after two merges close to each other the run that ends last sets them. Read in the code, not verified. Proposal: no, a task after the release; it needs two merges within one run.
 
 ## The pull request
 - [ ] The branch is pushed, and a pull request to `main` is open. Its title starts with `BREAKING CHANGE:`, for example `BREAKING CHANGE: SQL tests in any test framework, Docker image, .NET 10`
-- [ ] "Build > Test > Publish" is green. It is the first run of CI for this branch: on Linux, with fewer cores, and with the steps of the image
+- [ ] "Build > Test > Publish" is green. It is the first run of CI for this branch: on Linux, with fewer cores, and with the steps of the image. The run starts at once: GitHub accepts the `concurrency` of `cicd.yml`, and runs of pull requests do not wait for each other (1055)
 - [ ] "Release notes" is green, and its summary says that the merge releases **3.0.0**. The notes are read once as a user reads them
 - [ ] This task is closed in the last commit, with the release note `None.`, and both checks are green again
 
