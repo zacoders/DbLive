@@ -17,6 +17,9 @@ on:
       - 'src/Demo/*/Scripts/Migrations/**'
       # docs/unit-testing/index.md includes this script
       - 'src/Demo/DemoMSSQL/Scripts/Tests/code-compiles.test.sql'
+      # docs/deployment/code.md includes these scripts
+      - 'src/Demo/Demo.PostgreSQL.Chinook/Scripts/BeforeDeploy/permissions.sql'
+      - 'src/Demo/Demo.PostgreSQL.Chinook/Scripts/Tests/app_can_change_quantity.sql'
 
 # Permissions for direct GitHub Pages access without branches
 permissions:

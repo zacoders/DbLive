@@ -112,7 +112,7 @@ When only the implementation changes and the contract stays the same, keep the n
 
 Keep the permissions of the application in the scripts of the project. They are then in git next to the code they are for, and every new database has them, those of the tests too. Only the login of the application and its password stay outside: an administrator creates the login and adds it to the role.
 
-**The role** is created in `BeforeDeploy`, which runs before the migrations and the code, so all of them can use it:
+The role is created in `BeforeDeploy`, which runs before the migrations and the code, so all of them can use it. The permissions differ: a procedure of SQL Server reads the tables of its owner without a check of the caller, a function of PostgreSQL runs with the permissions of its caller.
 
 === "SQL Server"
 
@@ -122,24 +122,7 @@ Keep the permissions of the application in the scripts of the project. They are 
         create role sales_app;
     ```
 
-=== "PostgreSQL"
-
-    ```sql
-    -- BeforeDeploy/roles.sql
-    do $$
-    begin
-        if not exists (select from pg_roles where rolname = 'sales_app') then
-            create role sales_app;
-        end if;
-    exception
-        -- A role belongs to the server: the deployment of another database has just created it.
-        when duplicate_object or unique_violation then null;
-    end $$;
-    ```
-
-**The permissions** are given once on the schema, in the migration that creates it, or in a new migration when the schema exists:
-
-=== "SQL Server"
+    The role needs no permissions on the tables. It may execute the code of a schema. This is granted once, in the migration that creates the schema, or in a new migration when the schema exists:
 
     ```sql
     -- Migrations/012.sales.sql
@@ -148,19 +131,32 @@ Keep the permissions of the application in the scripts of the project. They are 
     grant execute on schema::sales to sales_app;
     ```
 
+    It also applies to the procedures and functions that you add to the schema later.
+
 === "PostgreSQL"
 
+    The role needs permissions on the tables. One file has the role and its permissions:
+
     ```sql
-    -- Migrations/012.sales.sql
-    create schema sales;
-    grant usage on schema sales to sales_app;
+    -- BeforeDeploy/permissions.sql
+    --8<-- "src/Demo/Demo.PostgreSQL.Chinook/Scripts/BeforeDeploy/permissions.sql"
     ```
 
-    Every role may execute a new function, but only a role with `usage` on the schema can call it. On the schema `public` every role has `usage`, so put functions that not every role may call, such as `security definer` ones, into another schema.
+    - **Both statements are needed.** `grant ... on all tables` is for a database that has tables already. `alter default privileges` is for the tables that do not exist yet: PostgreSQL stores it, and every table that the same login creates in the schema later gets the permissions at once.
+    - **Not in `AfterDeploy`**, which runs after the migrations: a new table could be without permissions until then. When a trigger of the migration writes to it, the writes of the running application fail with `42501: permission denied for table ...`.
+    - `tables` means views too. Functions need no grant: every role may execute a new function.
+    - An `identity` column needs nothing more. A `serial` column needs its sequence: `grant usage on all sequences in schema public to chinook_app;` and `alter default privileges in schema public grant usage on sequences to chinook_app;`.
+    - A schema of your own, such as `sales`, does not exist when `BeforeDeploy` runs for the first time. Put `grant usage on schema sales to chinook_app;` and its `alter default privileges in schema sales ...` into the migration that creates it, right after `create schema`.
+    - When the application may reach the tables only through functions, as on SQL Server, leave out the permissions on the tables and make every function `security definer set search_path = public, pg_temp`: it then runs with the permissions of the login that deploys, so take `execute` from `public`, as below.
 
-    A view needs a grant of its own. `alter default privileges in schema sales grant select on tables to sales_app;` gives it on the tables and views that the same login creates in the schema later.
+    The tests run as a superuser, who may do everything. Only a test that calls the code as the application finds a missing permission:
 
-They also apply to the procedures and functions that you add to the schema later. What is granted on one object stays when `create or alter` or `create or replace` changes it, but a new version, such as `GetUsers_v2`, is a new object without the permissions of `GetUsers_v1`.
+    ```sql
+    -- Tests/app_can_change_quantity.sql
+    --8<-- "src/Demo/Demo.PostgreSQL.Chinook/Scripts/Tests/app_can_change_quantity.sql"
+    ```
+
+    When your tests run with a login that is not a superuser, it needs `grant chinook_app to current_user;` after `create role`.
 
 **On one object** the permissions are given in its file, after the object. On PostgreSQL first take them from `public`, which means every role:
 
@@ -188,10 +184,12 @@ They also apply to the procedures and functions that you add to the schema later
     $$;
 
     revoke execute on function get_total(int) from public;
-    grant execute on function get_total(int) to sales_app;
+    grant execute on function get_total(int) to chinook_app;
     ```
 
-The login that deploys must be allowed to create the role and to grant: on SQL Server add it to `db_securityadmin`; on PostgreSQL it needs the attribute `createrole`, and it can grant on the objects that it created.
+What is granted on one object stays when `create or alter` or `create or replace` changes it, but a new version, such as `GetUsers_v2`, is a new object without the permissions of `GetUsers_v1`.
+
+The login that deploys must be allowed to create the role and to grant: on SQL Server add it to `db_securityadmin`; on PostgreSQL it needs the attribute `createrole`, and it can grant on the objects that it created: `grant ... on all tables` fails with `42501` when one of the tables belongs to another role.
 
 ## Order, parallelism and retries
 

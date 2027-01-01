@@ -46,7 +46,7 @@ select relative_path, item_type, status, applied_utc, verified_utc from dblive.c
 | `Snapshot` isolation | Supported (`ALLOW_SNAPSHOT_ISOLATION ON` required). `ALTER TABLE` and index DDL fail in a snapshot transaction (Msg 3964): set it in the item settings of a data migration, not in `settings.json` | Not supported: deployment fails at start, in `settings.json` or in an item settings file |
 | Statements that cannot run in a transaction | `ALTER DATABASE`, full-text DDL: an item settings file (`<name of the script>.settings.json`, Section 9.3) with `TransactionWrapLevel: None`; not a code file, which runs in a transaction of its own. An index build runs in a transaction, also an online one (`with (online = on)`, verified); give it `None` all the same, so that its locks are released when it ends, not at the commit (Section 18.7). In-Memory OLTP DDL (`native_compilation`, `memory_optimized`) can be in a code file: DbLive runs that file without a transaction of its own (Section 6). An `ALTER DATABASE` option that needs the database to itself (`READ_COMMITTED_SNAPSHOT`, `ENABLE_BROKER`) waits until no other session uses the database, and a deployment always has sessions of its own there: the session of the deployment lock (Section 12.1) and the idle connections of DbLive's connection pool. So without `WITH ROLLBACK IMMEDIATE` it waits until the timeout of its script, `MigrationTimeout` (12 hours) by default (verified with `Timeout` `00:00:20`: `ExecutionTimeoutException`). `alter database current set read_committed_snapshot on with rollback immediate;` runs at once (verified): it ends every other session in the database, those of the application and those of DbLive, the deployment lock included; the rest of that deployment runs without the lock, and its end logs the warning "The deployment lock was not released" (Section 12.1). `ALLOW_SNAPSHOT_ISOLATION` and `RECOVERY` do not need the database to themselves: they run in a migration with `None` without it (DbLive's tests). With the project `TransactionWrapLevel: Deployment` none of these statements runs: every script of the project runs in the deployment transaction (Section 10) | `CREATE/DROP INDEX CONCURRENTLY`, `VACUUM`: item settings file with `TransactionWrapLevel: None`, not a code file, and keep the statement alone in its file (a multi-statement file runs as one implicit transaction: two `create index concurrently` in one file fail with `25001`, and the first index is left invalid). With the project `TransactionWrapLevel: Deployment` none of them runs: every script of the project runs in the deployment transaction (Section 10) |
 | Re-runnable code | `create or alter` | `create or replace`, not `drop function` and `create` (Section 6); another signature or return type is a new name (Section 18.6) |
-| Permissions of the application on code (below) | `grant execute on schema::sales to sales_app;` | `grant usage on schema sales to sales_app;`: `PUBLIC` may execute every new function, and `usage` on the schema decides who can call it. Every role has `usage` on `public`: put a function that not every role may call (`security definer`) into another schema. A view needs its own `grant select`, or `alter default privileges in schema sales grant select on tables to sales_app;`, which applies to what the same login creates later |
+| Permissions of the application on code (below) | `grant execute on schema::sales to sales_app;`. No permissions on the tables: a procedure reads the tables of its owner without a check of the caller | Permissions on the tables and views: a function runs with the permissions of its caller, so `execute` alone fails with `42501: permission denied for table ...` (verified). `PUBLIC` may execute every new function, and `usage` on the schema decides who can call it. Every role has `usage` on `public`: put a function that not every role may call (`security definer`) into another schema, or take `execute` from `public` |
 | Assert column | `select assert = 'rows'` or `select 'rows' as assert` | `select 'rows' as assert` |
 | Error details (Section 11.2) | Msg number, level, state, line in batch, procedure; the line of the file where the batch starts | `Severity`, `SqlState`, `Message` (with `POSITION` and, with `Include Error Detail=true` in the connection string, `DETAIL` of Npgsql), `Hint`, `InternalQuery`, `Where`, `Routine` |
 | Length of a file path (Section 4) | At most 450 characters of the relative path of a code file or a breaking script of the Code folder, 444 of a BeforeDeploy or AfterDeploy file: the path is a key of the `dblive` tables, of at most 900 bytes. A longer path fails at the load of the project with `ScriptPathTooLongException` | Not checked: the path is `text`, and a b-tree entry holds about 2700 bytes |
@@ -60,21 +60,36 @@ select relative_path, item_type, status, applied_utc, verified_utc from dblive.c
 
 **Permissions of the application** belong to the scripts of the project, so that a new database and the tests have them; only the login and its password stay outside, and an administrator adds the login to the role (verified on SQL Server 2025 and PostgreSQL 19):
 
-1. The role in `BeforeDeploy/roles.sql`, which also runs before the migrations of a migration test. SQL Server: `if database_principal_id('sales_app') is null create role sales_app;`. On PostgreSQL a role belongs to the server, and deployments of several databases can create it at the same time (tests do):
+1. SQL Server: the role in `BeforeDeploy/roles.sql`, which also runs before the migrations of a migration test: `if database_principal_id('sales_app') is null create role sales_app;`. The grant on the schema (table above) once, in the migration that creates the schema, or in a new one. It also applies to code created later, such as a new version `_v2`; a grant on `GetUser_v1` itself does not apply to `GetUser_v2`.
+2. PostgreSQL: the role and its permissions on the tables in one file, `BeforeDeploy/permissions.sql` (Demo.PostgreSQL.Chinook). A role belongs to the server, and deployments of several databases can create it at the same time (tests do):
    ```sql
+   -- The role of the application.
    do $$
    begin
-       if not exists (select from pg_roles where rolname = 'sales_app') then
-           create role sales_app;
+       if not exists (select from pg_roles where rolname = 'chinook_app') then
+           create role chinook_app;
        end if;
    exception
+       -- A role belongs to the server: the deployment of another database has just created it.
        when duplicate_object or unique_violation then null;
    end $$;
-   ```
-2. The grant on the schema (table above) once, in the migration that creates the schema, or in a new one. It also applies to code created later, such as a new version `_v2`; a grant on `GetUser_v1` itself does not apply to `GetUser_v2`.
-3. Or the grant on one object, after it in its code file. SQL Server: `go`, then `grant execute on dbo.GetUser_v2 to sales_app;`. PostgreSQL: `revoke execute on function get_user_v2(int) from public;`, then `grant execute on function get_user_v2(int) to sales_app;`.
 
-The deployment login needs `db_securityadmin` for this on SQL Server (`db_ddladmin` cannot create a role or grant), and `createrole` on PostgreSQL, where it can grant on what it created.
+   -- The tables that exist already. A new database has none yet.
+   grant select, insert, update, delete on all tables in schema public to chinook_app;
+
+   -- The tables that the migrations create, now and in later releases: each gets these permissions when it is created.
+   alter default privileges in schema public
+       grant select, insert, update, delete on tables to chinook_app;
+   ```
+   - Never leave out `alter default privileges`: in a new database it alone gives the permissions, because BeforeDeploy runs before the first table exists. It applies to the tables that the same login creates.
+   - Not in AfterDeploy: a table of a migration can be without permissions until it runs, and a sync trigger (Section 18.5) that writes to the table then fails the writes of the running application with `42501` (verified).
+   - `tables` includes views. An `identity` column needs nothing more, a `serial` one needs `grant usage on all sequences in schema public to chinook_app;` and `alter default privileges in schema public grant usage on sequences to chinook_app;` (verified).
+   - Another schema does not exist at the first BeforeDeploy: `grant usage on schema sales to chinook_app;` and `alter default privileges in schema sales ...` go into the migration that creates it, right after `create schema` (verified).
+   - Access only through functions, as on SQL Server: no permissions on the tables, and every function `security definer set search_path = public, pg_temp`, with `execute` as in step 3. A `create or replace` without `security definer` takes it away (verified).
+   - The tests run as a superuser, so test a call as the application: `set local role chinook_app;` before the act ([app_can_change_quantity.sql](https://raw.githubusercontent.com/zacoders/DbLive/main/src/Demo/Demo.PostgreSQL.Chinook/Scripts/Tests/app_can_change_quantity.sql)). A login that is not a superuser needs `grant chinook_app to current_user;` after `create role` (verified).
+3. Or the grant on one object, after it in its code file. SQL Server: `go`, then `grant execute on dbo.GetUser_v2 to sales_app;`. PostgreSQL: `revoke execute on function get_user_v2(int) from public;`, then `grant execute on function get_user_v2(int) to chinook_app;`.
+
+The deployment login needs `db_securityadmin` for this on SQL Server (`db_ddladmin` cannot create a role or grant), and `createrole` on PostgreSQL, where it can grant on what it created: `grant ... on all tables` fails with `42501` when one table belongs to another role (verified).
 
 **Indexed views (SQL Server; verified on 2025).** A view without an index is code. A view with an index stores rows, as a table does, so it belongs to a migration of its own:
 ```sql
