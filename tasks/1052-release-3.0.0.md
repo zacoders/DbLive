@@ -57,7 +57,55 @@ The release of 2.0.0 took eight attempts in two runs. What failed there, and wha
 - **Create git tag or a later step.** The packages are published. Do not run the job again, it stops at the tag that exists: push the tag if it is missing, and create the release with `gh release create 3.0.0 --verify-tag --title 3.0.0 --notes-file <file>`. The notes are in the summary of the "Release notes" check.
 
 ## Highlights
-To write.
+Draft of 2027-01-01, for the maintainer to review. It goes to the GitHub Release without this line; "How to publish it" is below it.
+
+DbLive 3.0 verifies more of what a change does to your database: the data that a migration moves, the errors that your code must raise, the files that would be deployed under a wrong name. And a project no longer needs .NET to use it. The full list of changes is below, collapsed.
+
+- **Tests for migrations that move data.** Prepare rows in the schema before the migration, and check them after it: `007.setup.test.sql` and `007.phones-moved.test.sql` next to `007.migration.sql`. Until now a wrong `insert ... select` passed every test, because the migrations of a test database run on empty tables. [Migration tests](https://zacoders.github.io/DbLive/unit-testing/migration-tests/)
+- **SQL tests that say more.**
+  - A test can expect an error: `select 'error' as expect, 'Id must be positive.' as message;`.
+  - The simplest test only runs the code: `exec dbo.GetUser @UserId = 1; select 'no-error' as assert;`.
+  - `rows-unordered` compares rows in any order.
+  - A failed test names every column that differs, with the expected and the actual value, and lists the missing and the extra rows.
+  - A test without an assert fails: it checked nothing before.
+- **No .NET needed: the Docker image `ghcr.io/zacoders/dblive`.** It deploys and tests a folder of SQL scripts, for an application in any language. [Docker](https://zacoders.github.io/DbLive/docker/)
+
+  ```sh
+  docker run --rm -v ./db:/scripts:ro -e DBLIVE_CONNECTION ghcr.io/zacoders/dblive:3 deploy --provider postgresql
+  ```
+- **Any test framework.** The new package `DbLive.xunit.v3` is for xUnit v3. For another framework the types of `DbLive.Testing` run the SQL tests, with a ready [recipe for MSTest](https://zacoders.github.io/DbLive/unit-testing/#mstest). C# tests can connect to the test database too, for example to check two sessions at the same time.
+- **One format of file names, and a wrong name is an error.** `[<version>.][<name>.]<type>.sql`. Before, `008.drop-phone.breaking.sql` was an ordinary migration and dropped the column with the release, and a test named `GetUser.tests.sql` was deployed as code. [File names](https://zacoders.github.io/DbLive/project/structure/#file-names)
+- **Your logging.** DbLive logs to `Microsoft.Extensions.Logging`, under the log level filters of your application.
+- **Documentation.**
+  - [Add DbLive to an existing database](https://zacoders.github.io/DbLive/existing-database/).
+  - [Zero-downtime deployment](https://zacoders.github.io/DbLive/deployment/zero-downtime/): the example of a table split is corrected, and the demo project tests it.
+  - The reference for AI agents is now [llms.txt](https://zacoders.github.io/DbLive/llms.txt) with a file for each topic.
+- **Requirements:** .NET 10 (2.0.0 is the last version for .NET 8 and 9), or Docker; SQL Server 2016 SP1 or later, Azure SQL; PostgreSQL 13 or later. Npgsql 10 and 11.
+
+**Upgrading from 2.0:** most projects need the steps below. "Breaking changes" in the full list has the details and the rarer cases.
+
+1. Set `<TargetFramework>net10.0</TargetFramework>` in the SQL project, its deployer and the test project, and update all DbLive packages together.
+2. Replace `DbLive.xunit` with `DbLive.xunit.v3`, and `xunit` with `xunit.v3.mtp-off`; add `<OutputType>Exe</OutputType>`; remove `(TestFixture = typeof(...))` from `[SqlFact]` and `using Xunit.Abstractions;`. [All steps](https://zacoders.github.io/DbLive/unit-testing/#coming-from-dblivexunit-xunit-v2)
+3. Does `settings.json` have `TestFilePatterns`? First rename the files that match it to `<name>.test.sql`, then delete the key.
+4. Run the tests. `InvalidScriptNamesException` lists all wrong file names at once, each with the right one. An applied migration that you rename does not run again.
+5. Run the tests again. The message of a failed test says what to do; usually it has no assert: add `select 'no-error' as assert;` at its end.
+6. PostgreSQL: the tests in Docker run on `postgres:19` now; pass the image of your production version to stay on it. A `set search_path` in one migration no longer reaches the next one.
+7. Did you copy the table split from the page "Zero-Downtime Deployment"? Its trigger could lose data while both versions of the application run: compare yours with the [new one](https://zacoders.github.io/DbLive/deployment/zero-downtime/#step-1-write-a-backward-compatible-migration).
+8. Deploy to a test database before production.
+
+### How to publish it
+The body of the GitHub Release, as in 2.0.0: the text above, then the notes built from the tasks, collapsed, then the link to the changelog.
+
+```markdown
+<details>
+<summary><b>All changes in 3.0.0</b> (breaking changes with upgrade steps, features, fixes)</summary>
+
+(the notes of the release as CI created them, without the last line)
+
+</details>
+
+**Full changelog:** https://github.com/zacoders/DbLive/compare/2.0.0...3.0.0
+```
 
 ## Done when
 - [ ] Every step of "Before the pull request" and "The pull request" is ticked
@@ -69,4 +117,5 @@ Checked locally on 2027-01-01, on the commit 6faef0b:
 - `package-tests.cs`, `image-tests.cs` (`linux/amd64`), `llms-docs.cs` and `mkdocs build --strict` pass. No package has a known vulnerability.
 - The oldest servers, which CI does not run: on PostgreSQL 13 and on SQL Server 2017 five tests each fail, because the tests themselves use what only newer servers have (`generate_series`, `json`, `begin atomic`, `idle_session_timeout`, the text of an error). No such SQL in the product.
 - One database deployed in turn by the packages of 2.0.0 and of this branch, on both providers: migrations, code and the breaking phase work in both directions. So `MinCompatibleVersion` stays 2.0.0.
+- Steps 1 to 5 of "Upgrading from 2.0" in the Highlights, on a project that the template of 2.0.0 created for PostgreSQL, with old file names, `TestFilePatterns` and a test without an assert: after them all its tests pass on the packages of this branch. The test `user-name-is-required.sql` of that template has no assert either, so every project made from it needs step 5.
 - `release-notes.cs --check` with a title that starts with `BREAKING CHANGE:`: 3.0.0.
