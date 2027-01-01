@@ -9,7 +9,13 @@ on:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
-    
+
+# Every run on main is a release, so they go one after another: the image tags 3 and 3.0 end on the newest version, and
+# the release notes start from the tag of the release before. "queue: max" keeps every waiting run; by default a new one
+# cancels the run that waits. A run of a pull request has a group of its own and waits for nothing.
+concurrency:
+  group: cicd-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
+  queue: max
 
 jobs:
   compile:

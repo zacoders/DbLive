@@ -82,6 +82,8 @@ For a new major version of Npgsql change the version in that step, and Section 2
 ## Releases
 Every merge to `main` is a release. CI (`.github/workflows/cicd.yml`) builds and tests the solution, publishes the seven packages (`DbLive`, `DbLive.MSSQL`, `DbLive.PostgreSQL`, `DbLive.xunit.v3`, `DbLive.Testcontainers.MSSQL`, `DbLive.Testcontainers.PostgreSQL`, and the `dotnet new` template `DbLive.Templates`) to nuget.org and the [Docker image](#the-docker-image) to `ghcr.io`, tags the merge commit with the version and creates a GitHub Release with the release notes. Work happens in branches and reaches `main` through a pull request, merged with a merge commit. Small fix releases are fine; the versioning policy for users is [docs/versioning.md](docs/versioning.md).
 
+The runs on `main` go one after another (`concurrency` in `cicd.yml`): a merge during a run is released after it. So the image tags `3` and `3.0` end on the newest version, and the release notes do not repeat those of the release before. The order does not cover a run that is started again: do not run a failed run again once a newer release is out. That release has its changes already, and the run would set the image tags back to the older version.
+
 ### Version
 [GitVersion](https://gitversion.net/) 5 in [Mainline](https://gitversion.net/docs/reference/modes/mainline) mode (`.github/GitVersion.yml`) takes the bump from the messages of the merge commit and of every commit of the merged branch. The largest bump wins:
 
