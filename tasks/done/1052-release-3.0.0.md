@@ -55,7 +55,7 @@ A problem found here is a task of its own and ships with the next release.
 ### If the run on `main` fails
 The release of 2.0.0 took eight attempts in two runs. What failed there, and what to do:
 
-- **Test.** Two tests of `MsSqlDADropDbTests` were flaky (fixed in 0096-194). Nothing is published yet: run the failed job again. The same when all tests of a project fail with `ContainerNotRunningException`: SQL Server crashed at its start, see Notes.
+- **Test.** Two tests of `MsSqlDADropDbTests` were flaky (fixed in 0096-194). Nothing is published yet: run the failed job again. The same when all tests of a project fail with `ContainerNotRunningException`: SQL Server crashed at its start (1056).
 - **Publish packages**, `403 The specified API key has expired`. Update the secret, run the failed job again. The image is published already and is pushed again; `--skip-duplicate` skips the packages that are on nuget.org.
 - **A fix needs another merge.** GitVersion then gives 3.0.1, also when 3.0.0 was never published: it counts the merges. Release 3.0.1 then, and do not create the tag 3.0.0 by hand. That was done for 2.0.0: the step "Create git tag" failed with `tag '2.0.0' already exists`, and the GitHub Release had to be created by hand.
 - **Create git tag or a later step.** The packages are published. Do not run the job again, it stops at the tag that exists: push the tag if it is missing, and create the release with `gh release create 3.0.0 --verify-tag --title 3.0.0 --notes-file <file>`. The notes are in the summary of the "Release notes" check.
@@ -124,13 +124,13 @@ Checked locally on 2027-01-01, on the commit 6faef0b:
 - Steps 1 to 5 of "Upgrading from 2.0" in the Highlights, on a project that the template of 2.0.0 created for PostgreSQL, with old file names, `TestFilePatterns` and a test without an assert: after them all its tests pass on the packages of this branch. The test `user-name-is-required.sql` of that template has no assert either, so every project made from it needs step 5.
 - `release-notes.cs --check` with a title that starts with `BREAKING CHANGE:`: 3.0.0.
 
-The first run of CI for the pull request, 2027-01-01, on the commit b8ddc8b:
+The runs of CI for the pull request, 2027-01-01, on the commits b8ddc8b and dcf4392:
 
-- The first attempt failed in "Test": two containers of SQL Server 2025 crashed two seconds after their start, within 0.1 s of each other (`This program has encountered a fatal error`, the stack is in `samsrv.dll` and `lsass.exe`). All tests of `DbLive.MSSQL.Tests` and `DemoMSSQL.Tests` failed with it, the other 1653 passed.
-- The second attempt passed without a change: 2074 tests, those with Npgsql 11, the packages and the image.
-- The cause is not known. The runner image differed: `20261214.36.1` in the first attempt, `20261220.41.1` in the second.
+- The first attempt of both failed in "Test": SQL Server 2025 crashed at its start, in two containers and in one (`This program has encountered a fatal error`). All tests of the projects that use them failed, the others passed.
+- The second attempt of both passed without a change: 2074 tests, those with Npgsql 11, the packages and the image.
+- The cause is a defect of the image `2025-latest`, not of DbLive. `cicd.yml` has a workaround until Microsoft fixes it: 1056.
 
 ## Result
-- The branch is ready for the merge: the pull request #101, with both checks green on the commit b8ddc8b. It releases 3.0.0.
+- The branch is ready for the merge: the pull request #101, with both checks green on the commit dcf4392. It releases 3.0.0.
 - Fixed on the way: 1051, 1053, 1054, 1055. The key of nuget.org is new, and the description of the GitHub repository no longer says "safe rollback".
 - Not done when the task was closed: the merge and the steps of "The merge and after it".

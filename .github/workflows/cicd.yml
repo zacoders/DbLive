@@ -74,6 +74,15 @@ jobs:
     - name: Build
       run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }}
 
+    # TEMPORARY, remove when 2025-latest is CU12 or later: tasks/1056-sql-server-2025-image-crashes-in-ci.md.
+    # SQL Server 2025 on Ubuntu 24.04, the image of 2025-latest, sometimes crashes at its start and fails all tests of a project
+    # (https://github.com/microsoft/mssql-docker/issues/974). The same version on Ubuntu 22.04 crashes less often. The tests below
+    # take the local image under this tag and do not pull another one.
+    - name: Work around the crash of SQL Server 2025
+      run: |
+        docker pull mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-22.04
+        docker tag mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-22.04 mcr.microsoft.com/mssql/server:2025-latest
+
     - name: Test
       run: dotnet test ${{ env.SOLUTION_PATH }} --filter "Category!=LocalOnly" --no-build --configuration Release --verbosity normal
 
