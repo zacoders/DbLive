@@ -23,6 +23,9 @@ internal static class ErrorText
 		// DbLive throws it for a setting of the connection string that it does not work with, and says which one.
 		NotSupportedException => ex.Message,
 
+		// a script that the tool may not read: the message has its path.
+		UnauthorizedAccessException or IOException => ex.Message,
+
 		_ => ex.ToString()
 	};
 

@@ -152,7 +152,7 @@ internal sealed class CommandLineTool(string scriptsPath, string? connectionStri
 
 		// Docker creates an empty folder for a mount from a path that does not exist: without the check a typo in the path is a deployment
 		// of nothing and a test run without tests, both successful. SetProject has the same check for an assembly.
-		if (!Directory.Exists(scriptsPath) || !Directory.EnumerateFiles(scriptsPath, "*", SearchOption.AllDirectories).Any())
+		if (!HasScripts())
 		{
 			throw new UsageException(
 				$"No scripts in {scriptsPath}. Mount the scripts folder of the project (docker run -v ./db:{scriptsPath}:ro ...) and check its path, "
@@ -161,5 +161,21 @@ internal sealed class CommandLineTool(string scriptsPath, string? connectionStri
 		}
 
 		return new ToolProject(provider, validConnection, scriptsPath);
+	}
+
+	/// <exception cref="UsageException">A folder that the tool may not read. All of them are read, not only up to the first file.</exception>
+	private bool HasScripts()
+	{
+		try
+		{
+			return Directory.Exists(scriptsPath) && Directory.GetFiles(scriptsPath, "*", SearchOption.AllDirectories).Length > 0;
+		}
+		catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+		{
+			throw new UsageException(
+				$"The scripts in {scriptsPath} cannot be read: {ex.Message} The user of the container has no root permissions. "
+				+ "Let other users read the folder (chmod -R o+rX ./db), or run the container as its owner (docker run --user \"$(id -u)\" ...)."
+			);
+		}
 	}
 }

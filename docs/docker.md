@@ -168,7 +168,7 @@ docker run --rm -e DBLIVE_CONNECTION registry.example.com/my-app-db:1.4.0 deploy
 - Create the production database yourself, before the first deployment, and leave out `--create-db`: with it a typo in the name of the database creates an empty one and deploys to it.
 - Run one deployment of a database at a time. A second one fails with `DeploymentInProgressException` ([One deployment at a time](deployment/index.md#one-deployment-at-a-time)). In a Kubernetes Job set `backoffLimit: 0` and `restartPolicy: Never`: a failed deployment needs a look, not a retry.
 - `-e DBLIVE_CONNECTION` without a value passes the variable of the shell on, so the password is not in the command.
-- The container runs as a user without root permissions, and works with a read-only file system.
+- The container runs as a user without root permissions, and works with a read-only file system. That user has to read the scripts: when only their owner may, run `chmod -R o+rX ./db`, or start the container as the owner, `docker run --user "$(id -u)" ...`.
 
 ## Commands
 
@@ -201,7 +201,7 @@ SQL tests: 1 passed, 1 failed. The deployment test: failed.
 |-----------|---------|
 | `0` | Success |
 | `1` | The deployment or a test failed |
-| `2` | Nothing was done: wrong arguments, no connection string or one that is not valid, no database name in it for `deploy`, no scripts in `/scripts` |
+| `2` | Nothing was done: wrong arguments, no connection string or one that is not valid, no database name in it for `deploy`, no scripts in `/scripts` or a folder there that the tool may not read |
 
 ## The connection string
 
@@ -217,7 +217,7 @@ Host=host;Port=5432;Database=app;Username=user;Password=password;SSL Mode=Requir
 ```
 
 - `postgres://` and the form of SQLAlchemy, `postgresql+psycopg://`, work too.
-- Percent-encode the characters `: / ? # [ ] @ %` in the user and the password: `p@ss` is `p%40ss`.
+- Percent-encode the characters `: / ? # [ ] @ %` in the user and the password: `p@ss` is `p%40ss`. An `@` in the rest of the URI too.
 - The URI takes these parameters: `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`, `channel_binding`, `application_name`, `connect_timeout`, `options`. Another one is an error. For any other setting use the [connection string of Npgsql](https://www.npgsql.org/doc/connection-string-parameters.html), for example `Include Error Detail=true`, which adds the detail of the server to the errors of a deployment ([Deployment](deployment/index.md#a-deployer)).
 - To check the certificate of the server, name the certificates in the URI, as for `psql`. `sslrootcert=system` takes the certificates of the image and means `sslmode=verify-full`; a weaker `sslmode` with it is an error. A file, `sslmode=verify-full&sslrootcert=/certs/ca.pem`, has to be mounted into the container; with `sslmode=require` it means `verify-ca`. Without `sslmode` a file is not used. In the connection string of Npgsql write the mode yourself, `SSL Mode=VerifyFull`: with `Require` Npgsql ignores `Root Certificate`.
 

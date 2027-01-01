@@ -13,10 +13,12 @@ internal sealed class MsSqlProvider : IProvider
 		{
 			return new SqlConnectionStringBuilder(value).ConnectionString;
 		}
-		catch (Exception ex) when (ex is ArgumentException or FormatException)
+		// any exception: besides ArgumentException and FormatException it throws NotSupportedException and InvalidOperationException for a key
+		// that it knows and does not support, and OverflowException for a large number (verified, 1054).
+		catch (Exception)
 		{
 			throw new UsageException(
-				$"{CommandLineTool.ConnectionVariable} is not a valid connection string of SQL Server: a key is not known, or a value is wrong. "
+				$"{CommandLineTool.ConnectionVariable} is not a valid connection string of SQL Server: a key is not known or not supported, or a value is wrong. "
 				+ "The form is Server=...;Database=...;User ID=...;Password=...;TrustServerCertificate=True. "
 				+ "A value with a semicolon or a quote stands in quotes: Password=\"...\". The string is not shown here, because it has the password."
 			);

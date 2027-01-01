@@ -62,6 +62,8 @@ Checks CheckUsage(Checks checks)
 	checks.Expect("--help", exitCode: 0, Docker.Run("run", "--rm", image, "--help"), "deploy", "test");
 	checks.Expect("no connection string", exitCode: 2, Docker.Run("run", "--rm", image, "deploy", "--provider", "postgresql"), "DBLIVE_CONNECTION is not set");
 	checks.Expect("no scripts", exitCode: 2, Docker.Run("run", "--rm", "-e", "DBLIVE_CONNECTION=Host=localhost", image, "deploy", "--provider", "postgresql"), "No scripts in /scripts.");
+	// as a folder that only its owner may read, on Linux: the folder is of root. A volume has no such permissions on Windows.
+	checks.Expect("scripts that the user of the container may not read", exitCode: 2, Docker.Run("run", "--rm", "--tmpfs", "/scripts:mode=0700", "-e", "DBLIVE_CONNECTION=Host=localhost", image, "deploy", "--provider", "postgresql"), "The scripts in /scripts cannot be read:");
 	return checks;
 }
 

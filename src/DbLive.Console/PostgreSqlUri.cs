@@ -54,13 +54,13 @@ internal static partial class PostgreSqlUri
 		if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
 			|| uri.Host.Length == 0
 			|| uri.Fragment.Length > 0
-			// an @ but no user: a / or ? of the password ended the part of the URI with the user and the host. The rest of the password
-			// would be taken for the database or a parameter, and an error below would show it.
-			|| (uri.UserInfo.Length == 0 && value.Contains('@')))
+			// an @ that does not end the user: a character of the password ended the user or the host too early. The rest of the password
+			// would be taken for the host, the database or a parameter, and an error would show it.
+			|| value.Count(character => character == '@') > (uri.UserInfo.Length > 0 ? 1 : 0))
 		{
 			throw new UsageException(
 				$"{Variable} is not a valid URI. The form is postgresql://user:password@host:5432/database?sslmode=require, with one host. "
-				+ "The characters : / ? # [ ] @ % in the user or the password are percent-encoded, @ as %40. "
+				+ "The characters : / ? # [ ] @ % in the user or the password are percent-encoded, @ as %40, and so is an @ in the rest of the URI. "
 				+ "The URI is not shown here, because it has the password."
 			);
 		}

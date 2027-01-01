@@ -99,6 +99,12 @@ public class PostgreSqlUriTests
 	[InlineData("postgresql://user:12?secret=1@host/db")]
 	[InlineData("postgresql://user:secret#secret@host/db")]
 	[InlineData("postgresql://user:12#secret@host/db")]
+	// 1053: the first @ ends the user, so the rest of the password is a parameter, the database or the host.
+	[InlineData("postgresql://user:p@ss?secret@host:5432/db")]
+	[InlineData("postgresql://user:p@ss?sslmode=secret@host:5432/db")]
+	[InlineData("postgresql://user:p@ss/secret@host:5432/db")]
+	[InlineData("postgresql://user:p@secret/ss@host:5432/db")]
+	[InlineData("postgresql://user:p@ss:secret@host:5432/db")]
 	[InlineData("postgresql://user:secret@host1:5432,host2:5432/db")]
 	[InlineData("postgresql://user:secret@/db")]
 	[InlineData("postgresql:///db")]

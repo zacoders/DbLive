@@ -28,13 +28,14 @@ docker run --rm -v ./db:/scripts:ro -e DBLIVE_CONNECTION ghcr.io/zacoders/dblive
 - `--provider postgresql` or `--provider mssql` is required. `--breaking` with `--create-db` or `--repair-checksums` is an error, exit code 2.
 - The scripts are in `/scripts`: `Migrations/`, `Code/`, `Tests/` and `settings.json` directly in it (rule 16: no `Dockerfile` or `README.md` there). Mounted, read-only is enough, or copied into an image of the project: `FROM ghcr.io/zacoders/dblive:3` and `COPY db/ /scripts`. For a release build such an image, and use the same one for `test`, `deploy` and `deploy --breaking`.
 - No scripts in `/scripts` is an error, exit code 2: Docker mounts an empty folder for a path that does not exist, so check the path of `-v`.
+- `The scripts in /scripts cannot be read: ...`, exit code 2: the user of the container has no root permissions and may not read a folder. `chmod -R o+rX ./db`, or `docker run --user "$(id -u)"`. A single file that it may not read fails the command with exit code 1: `Access to the path '...' is denied.`
 - There is no option for one test, no filter and no report file. Every run of `test` runs all tests.
 
 ### 19.2 Connection string
 
 The environment variable `DBLIVE_CONNECTION`, never an argument. The tool does not write it to the output, also not in an error.
 
-- PostgreSQL: a URI, `postgresql://user:password@host:5432/app?sslmode=require` (`postgres://` and `postgresql+psycopg://` too), or the connection string of Npgsql. Percent-encode `: / ? # [ ] @ %` in the user and the password (`p@ss` → `p%40ss`), otherwise `DBLIVE_CONNECTION is not a valid URI.` The URI takes `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`, `channel_binding`, `application_name`, `connect_timeout`, `options`; another parameter is an error that names it. `sslrootcert` works as in libpq: `system` means `sslmode=verify-full`, and a weaker `sslmode` with it is an error, exit code 2; a file with `sslmode=require` means `verify-ca`; a file without `sslmode` is not used. The connection string of Npgsql needs `SSL Mode=VerifyCA` or `VerifyFull`: with `Require` Npgsql ignores `Root Certificate`. Other settings, such as `Include Error Detail=true`, need the connection string of Npgsql. `test` sets `Include Error Detail=true` itself.
+- PostgreSQL: a URI, `postgresql://user:password@host:5432/app?sslmode=require` (`postgres://` and `postgresql+psycopg://` too), or the connection string of Npgsql. Percent-encode `: / ? # [ ] @ %` in the user and the password (`p@ss` → `p%40ss`), and an `@` in the rest of the URI, otherwise `DBLIVE_CONNECTION is not a valid URI.` The URI takes `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`, `channel_binding`, `application_name`, `connect_timeout`, `options`; another parameter is an error that names it. `sslrootcert` works as in libpq: `system` means `sslmode=verify-full`, and a weaker `sslmode` with it is an error, exit code 2; a file with `sslmode=require` means `verify-ca`; a file without `sslmode` is not used. The connection string of Npgsql needs `SSL Mode=VerifyCA` or `VerifyFull`: with `Require` Npgsql ignores `Root Certificate`. Other settings, such as `Include Error Detail=true`, need the connection string of Npgsql. `test` sets `Include Error Detail=true` itself.
 - SQL Server: `Server=host;Database=app;User ID=user;Password=password;TrustServerCertificate=True`. `Integrated Security` does not work: the image has no Kerberos library.
 - `deploy` needs the name of the database: `Database=app`, or the path of the URI, `/app`. Without it: `DBLIVE_CONNECTION does not name the database to deploy to.`, exit code 2, nothing is changed. `test` needs no name.
 - `localhost` is the container itself → `Failed to connect to 127.0.0.1:5432`. A server on the machine: `host.docker.internal`, on Linux with `--add-host=host.docker.internal:host-gateway`. In Docker Compose: the name of the service.
@@ -51,7 +52,7 @@ The output has a line for each test, `PASSED: <path>` or `FAILED: <path>`, with 
 |---|---|
 | 0 | Success |
 | 1 | The deployment or a test failed |
-| 2 | Nothing was done: wrong arguments, no connection string or one that is not valid, no database name in it for `deploy`, no scripts |
+| 2 | Nothing was done: wrong arguments, no connection string or one that is not valid, no database name in it for `deploy`, no scripts or a folder of them that the tool may not read |
 
 ### 19.5 Docker Compose and the pipeline
 

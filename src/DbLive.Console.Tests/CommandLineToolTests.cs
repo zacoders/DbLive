@@ -67,6 +67,11 @@ public sealed class CommandLineToolTests : IDisposable
 	[InlineData("mssql", "Server=h;Password=begin;secret=1")]
 	[InlineData("mssql", "Server=h;Password=secret;Connect Timeout=abc")]
 	[InlineData("mssql", "mssql+pyodbc://user:secret@host/db")]
+	// 1054: SqlClient knows these keys and does not support them, and the number is too large. Not an ArgumentException, as for the others.
+	[InlineData("mssql", "Server=h;Password=secret;Network Library=dbmssocn")]
+	[InlineData("mssql", "Server=h;Password=secret;Connection Reset=true")]
+	[InlineData("mssql", "Server=h;Password=secret;Context Connection=true")]
+	[InlineData("mssql", "Server=h;Password=secret;Connect Timeout=99999999999")]
 	public async Task Invalid_connection_string_exits_with_2_and_does_not_show_the_password(string provider, string connectionString)
 	{
 		ToolRun run = await ToolRun.RunAsync(_project.Path, connectionString, "deploy", "--provider", provider);
@@ -109,6 +114,24 @@ public sealed class CommandLineToolTests : IDisposable
 		Assert.Equal(1, run.ExitCode);
 		Assert.Contains(setting, run.Error);
 		Assert.DoesNotContain("   at ", run.Error);
+	}
+
+	/// <summary>
+	/// 1054: what a file without the permission to read it does in the container. A file open without sharing fails on Windows and on Linux.
+	/// </summary>
+	[Theory]
+	[InlineData("deploy")]
+	[InlineData("test")]
+	public async Task Script_that_cannot_be_read_exits_with_1_without_a_stack_trace(string command)
+	{
+		string script = Path.Combine(_project.Path, "Migrations", "001.migration.sql");
+		using FileStream locked = new(script, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+		ToolRun run = await ToolRun.RunAsync(_project.Path, ConnectionString, command, "--provider", "postgresql");
+
+		Assert.Equal(1, run.ExitCode);
+		Assert.Contains("001.migration.sql", run.All);
+		Assert.DoesNotContain("   at ", run.All);
 	}
 
 	[Theory]
