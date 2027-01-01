@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using DbLive.Deployers.Migrations;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.MSSQL.Tests;
 /// The contract of a procedure changes: its file creates GetUser_v2 instead of GetUser_v1, and a breaking script of the Code folder
 /// drops GetUser_v1 in the breaking phase. Each test deploys the builds of consecutive releases from one folder.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CodeBreakingTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

@@ -28,10 +28,10 @@ static class ReleaseNotes
 	}
 
 	/// <summary>
-	/// The notes of the tasks under the headings of <see cref="Groups"/>. Without any, the PR title: a small fix
-	/// without a task.
+	/// The notes of the tasks under the headings of <see cref="Groups"/>, each with a link to its task file. Without any,
+	/// the PR title: a small fix without a task.
 	/// </summary>
-	public static string Changes(List<ClosedTask> tasks, string? title)
+	public static string Changes(List<ClosedTask> tasks, string? title, string version)
 	{
 		var listed = tasks.Where(t => t.IsListed).ToList();
 		var text = new StringBuilder();
@@ -42,7 +42,7 @@ static class ReleaseNotes
 				continue;
 			text.AppendLine($"## {heading}").AppendLine();
 			foreach (var task in items)
-				text.Append(Item(task.Note!, task.Issue));
+				text.Append(Item(task.Note!, task.Link(version)));
 			text.AppendLine();
 		}
 		if (listed.Count == 0)
@@ -53,13 +53,13 @@ static class ReleaseNotes
 	public static string ChangelogLink(string previous, string version)
 		=> $"**Full changelog:** {Git.RepositoryUrl()}/compare/{previous}...{version}{Environment.NewLine}";
 
-	// A list item: the first paragraph ends with the issue link, the other lines are indented into the item.
-	static string Item(string note, string? issue)
+	// A list item: the first paragraph ends with the link to the task, the other lines are indented into the item.
+	static string Item(string note, string? link)
 	{
 		var lines = note.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
 		int blank = lines.FindIndex(l => l.Trim().Length == 0);
-		if (issue is not null)
-			lines[(blank < 0 ? lines.Count : blank) - 1] += $" ({issue})";
+		if (link is not null)
+			lines[(blank < 0 ? lines.Count : blank) - 1] += $" ({link})";
 		var item = new StringBuilder();
 		for (int i = 0; i < lines.Count; i++)
 			item.AppendLine(i == 0 ? $"- {lines[i]}" : lines[i].Length == 0 ? "" : $"  {lines[i]}");

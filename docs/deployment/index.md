@@ -1,6 +1,6 @@
 # Deployment
 
-A deployment is one call to `IDbLive.DeployAsync(DeployParameters)`. DbLive has no command-line tool; you start deployments from your own code: a small console app (the *deployer*), a test, or a step of your application's tooling.
+A deployment is one call to `IDbLive.DeployAsync(DeployParameters)`. You start it from your own code: a small console app (the *deployer*), a test, or a step of your application's tooling. A project without .NET runs the command `deploy` of the [Docker image](../docker.md) instead.
 
 - [Migrations](migrations.md): versions, checksums, rolling back a release
 - [Code Deployment](code.md): procedures, functions, views
@@ -35,15 +35,19 @@ It reads the scripts embedded in the SQL project assembly, so it deploys exactly
 
 `DeployParameters.Default` does not create the database: create it before the first deployment, or, for a local or test database, deploy with `DeployParameters.Default with { CreateDbIfNotExists = true }`. The settings of a production deployment are collected in [Production](#production).
 
-Keep connection pooling and enlistment on in the connection string, as they are by default. DbLive opens several connections in one transaction, and on SQL Server only the connection pool gives them the session of the transaction. So `Pooling=False` on SQL Server and `Enlist=False` on either database engine fail the deployment at its start with `NotSupportedException`, before it connects. PostgreSQL works with `Pooling=false`.
+Call `DeployAsync` outside any `TransactionScope`. DbLive opens and commits its transactions itself, as [`TransactionWrapLevel`](../project/configuration.md#choosing-a-transaction-level) says, so inside a transaction of your application the deployment fails at its start with `NotSupportedException`, before it connects. For a deployment that is applied as a whole or not at all, set `"TransactionWrapLevel": "Deployment"`.
+
+Keep connection pooling and enlistment on in the connection string, as they are by default. On SQL Server DbLive opens several connections in one transaction, and only the connection pool gives them the session of the transaction. On PostgreSQL it keeps one connection open for a transaction. So `Pooling=False` on SQL Server and `Enlist=False` on either database engine fail the deployment at its start with `NotSupportedException`, before it connects. PostgreSQL works with `Pooling=false`.
 
 On SQL Server, leave `MultipleActiveResultSets=True` (MARS) out of the connection string of DbLive: the ASP.NET Core and EF Core templates put it into the connection string of the application. Under MARS a transaction begun with `BEGIN TRANSACTION` ends with its batch, and DbLive runs the `GO` batches of a code file in one such transaction, so the deployment fails at its start with `NotSupportedException`, before it connects. DbLive does not use MARS; your application can keep it in its own connection string.
 
+On PostgreSQL add `Include Error Detail=true` to the connection string of DbLive. The errors of a deployment then have the detail of the server, for example the objects that depend on a table that a migration drops: `DETAIL: view v1 depends on table t1`. Without the option Npgsql redacts it: `DETAIL: Detail redacted as it may contain sensitive data. ...`. The detail of a constraint violation has values of rows, and it is in the log too: leave the option out when they must not be there.
+
 !!! warning "DbLive in the process of your application (SQL Server)"
-    Run the deployer as a process of its own. When your application deploys its database at startup, or the SQL tests run in the process of C# tests, and both use the same connection string, give DbLive another `Application Name` (`...;Application Name=MyApp.DbLive`). DbLive passes the connection string to SqlClient as it is, so with the same string its connections and the application's share one connection pool, and SQL Server does not reset the transaction isolation level of a connection taken from the pool. A connection that DbLive used last at `Serializable` (the SQL tests by default, a `TransactionIsolationLevel` other than `ReadCommitted`, a script that sets a level of its own) goes back to the pool at that level, and the application's statements and transactions without a level then run at `Serializable` on it: more blocking, more deadlocks. Another `Application Name` is another pool. PostgreSQL is not affected: Npgsql resets the session when a connection goes back to the pool, unless the connection string sets `No Reset On Close=true`. Leave that setting out of the connection string of DbLive: with it, a `SET` of a script (`search_path`, `role`) and a temporary table stay on the pooled connection.
+    Run the deployer as a process of its own. When your application deploys its database at startup, or the SQL tests run in the process of C# tests, and both use the same connection string, give DbLive another `Application Name` (`...;Application Name=MyApp.DbLive`). DbLive uses the connection string as it is, so with the same string its connections and the application's share one connection pool, and SQL Server does not reset the transaction isolation level of a connection taken from the pool. A connection that DbLive used last at `Serializable` (the SQL tests by default, a `TransactionIsolationLevel` other than `ReadCommitted`, a script that sets a level of its own) goes back to the pool at that level, and the application's statements outside a transaction and its T-SQL transactions (`begin transaction`) then run at `Serializable` on it: more blocking, more deadlocks. Another `Application Name` is another pool. PostgreSQL is not affected: Npgsql resets the session when a connection goes back to the pool, unless the connection string sets `No Reset On Close=true`. Leave that setting out of the connection string of DbLive: with it, a `SET` (`search_path`, `role`) and a temporary table of a script stay on the pooled connection.
 
 !!! note "Types created by a deployment (PostgreSQL)"
-    Npgsql loads the types of the database, such as enums and domains, once for a connection string: when the first connection of the process opens, before the migrations of a deployment. After a deployment that succeeded DbLive reloads them for its connection string, so the SQL tests that run after the deployment in the same process, and the connections of your application with the same connection string, read the types that the deployment created. An `NpgsqlDataSource` of your application keeps types of its own: open its first connection after the deployment, or call its `ReloadTypesAsync()` after the deployment. Otherwise reading such a value fails with `InvalidCastException: Reading as 'System.Object' is not supported for fields having DataTypeName '-.-'`. When the reload itself fails, for example on a broken connection, `DeployAsync` fails with the error of Npgsql although the deployment is committed, and the log says so. Run the deployment again: it deploys nothing and reloads the types.
+    Npgsql loads the types of the database, such as enums and domains, once for a connection string: when the first connection of the process opens, before the migrations of a deployment. After a deployment that succeeded DbLive reloads them for the connection string that you gave it, so the SQL tests that run after the deployment in the same process, and the connections of your application with the same connection string, read the types that the deployment created. An `NpgsqlDataSource` of your application keeps types of its own: open its first connection after the deployment, or call its `ReloadTypesAsync()` after the deployment. Otherwise reading such a value fails with `InvalidCastException: Reading as 'System.Object' is not supported for fields having DataTypeName '-.-'`. When the reload itself fails, for example on a broken connection, `DeployAsync` fails with the error of Npgsql although the deployment is committed, and the log says so. Run the deployment again: it deploys nothing and reloads the types.
 
 ## What a deployment does
 
@@ -71,7 +75,7 @@ Steps 1, 3 to 7 and 11 run whatever the flags say. A breaking-only deployment th
 
 | Property | Default | Meaning |
 |----------|---------|---------|
-| `CreateDbIfNotExists` | `false` | Create the database if missing. SQL Server connects to `master`, PostgreSQL to `postgres`; the login needs permission to create databases. Off by default, so that a typo in the database name fails the deployment instead of creating an empty database; turn it on for local and test databases. |
+| `CreateDbIfNotExists` | `false` | Create the database if missing. SQL Server connects to `master`, PostgreSQL to `postgres`; the login needs permission to create databases. A database that exists needs neither that connection nor the permission, so a login with access to its own database only (a contained user of Azure SQL, a PostgreSQL role without `CONNECT` on `postgres`) can deploy with it on. Off by default, so that a typo in the database name fails the deployment instead of creating an empty database; turn it on for local and test databases. |
 | `DeployMigrations` | `true` | Apply pending migrations. |
 | `DeployCode` | `true` | Deploy new and changed code files. |
 | `DeployBreaking` | `false` | Run the breaking phase: the breaking scripts of the Code folder and the pending breaking scripts of migrations. |
@@ -92,20 +96,57 @@ await deployer.DeployAsync(DeployParameters.Default with { CreateDbIfNotExists =
 
 ## SQL tests
 
-A deployment does not run the SQL tests, so a production deployer cannot run them by mistake. Run them in CI with `dotnet test`, against a disposable database: `[SqlFact]` runs each test, and the [deployment test](../unit-testing/deployment-tests.md) deploys the project as production does and runs all tests after the release and after the breaking phase. See [Unit Testing](../unit-testing/index.md), and [Running all tests without xUnit](../unit-testing/index.md#running-all-tests-without-xunit) for other test frameworks.
+A deployment does not run the SQL tests, so a production deployer cannot run them by mistake. Run them in CI with `dotnet test`, against a disposable database: `[SqlFact]` runs each test, and the [deployment test](../unit-testing/deployment-tests.md) deploys the project as production does and runs all tests after the release and after the breaking phase. See [Unit Testing](../unit-testing/index.md), and [SQL tests in another test framework](../unit-testing/index.md#sql-tests-in-another-test-framework) for frameworks other than xUnit.
 
 !!! tip "Tests and production"
-    SQL tests roll back everything they change, but by default they run with `Serializable` isolation and take locks on the tables they read. Do not run them against production.
+    Do not run SQL tests against production, or in any other database that stays. A test is rolled back, but [rows that the code commits](../unit-testing/index.md#code-that-rolls-back-the-transaction) stay for good. By default the tests also run with `Serializable` isolation and take locks on the tables they read.
 
 ## Logging
 
-DbLive logs through Serilog. Without configuration nothing is logged.
+Without configuration nothing is logged. When several of these methods are called, the last one wins.
 
 ```csharp
 builder.LogToConsole();                                   // console
-builder.LogToXUnitOutput(testOutputHelper);               // xUnit test output (DbLive.xunit)
-builder.LogTo(myLogger);                                  // any Serilog logger
+builder.LogTo(loggerFactory);                             // the logging of the application (Microsoft.Extensions.Logging)
+builder.LogTo(mySerilogLogger);                           // any Serilog logger
+builder.LogTo(TestContext.WriteLine);                     // a delegate, one line per event: the output of a test
+builder.LogToXUnitOutput(testOutputHelper);               // xUnit test output (DbLive.xunit.v3)
 ```
+
+The console and the delegate log Information and above. Another minimum level is a `LogLevel` of `Microsoft.Extensions.Logging`:
+
+```csharp
+builder.LogToConsole(LogLevel.Warning);
+builder.LogTo(TestContext.WriteLine, LogLevel.Debug);
+```
+
+`Debug` adds the error of every code file that fails and is retried in the next round (see [Order, parallelism and retries](code.md#order-parallelism-and-retries)). `None` logs nothing.
+
+### In an application with a host
+
+A deployer is best a process of its own, and there `LogToConsole()` is enough. When DbLive runs inside an application with a host, pass it the `ILoggerFactory` of the host, and the log goes where the application logs:
+
+```csharp
+using DbLiveBuilder builder = new DbLiveBuilder()
+    .LogTo(host.Services.GetRequiredService<ILoggerFactory>())
+    .SqlServer()
+    .SetDbConnection(connectionString)
+    .SetProject(typeof(MyDbMarker).Assembly);
+```
+
+The log level filters of the application decide what is logged. The category of an event is the full name of the class that logs it, for example `DbLive.Deployers.Code.CodeDeployer`, so `DbLive` sets the level of the whole log:
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "DbLive": "Warning"
+    }
+  }
+}
+```
+
+The builder does not dispose the factory, nor a Serilog logger passed to `LogTo`.
 
 ## A typical pipeline
 
@@ -117,6 +158,16 @@ builder.LogTo(myLogger);                                  // any Serilog logger
 6. **Deploy breaking changes**: run the deployer with `Breaking`, once the release is confirmed.
 
 Steps 3 to 6 are explained in [Zero-Downtime Deployment](zero-downtime.md). Until step 6 a release is rolled back by rolling back the application; the database stays (see [Roll back a release](migrations.md#roll-back-a-release)).
+
+### Values that differ between environments
+
+The address of an API or an email address is not the same in test and in production. Do not put such a value into a script: the same scripts go to every environment, and the tests check them as they are. A migration creates the table and its row, and the release pipeline writes the value in a step of its own, after step 3 and without DbLive:
+
+```sql
+update dbo.Settings set ApiUrl = @ApiUrl;
+```
+
+The pipeline keeps the value of each environment, as it keeps the connection string.
 
 ## One deployment at a time
 
@@ -190,7 +241,7 @@ The settings of a deployment to a production database, in one place. The default
 | `TransactionWrapLevel` | `Migration` (default); `None` in the [item settings](../project/configuration.md#item-settings) of a script that cannot run in a transaction | `Deployment` holds locks for the whole deployment and deploys code single-threaded: it is for small databases and test environments. See [Choosing a transaction level](../project/configuration.md#choosing-a-transaction-level). |
 | `MigrationTimeout`, `CodeItemTimeout` | What your release window allows; `Timeout` in the item settings of a longer migration script | A script that runs longer fails, and the deployment with it. Defaults: 12 hours per migration script, 30 seconds per code file. See [Timeouts](../project/configuration.md#timeouts). |
 | SQL tests | Not in the deployer | They run in CI against a disposable database. See [SQL tests](#sql-tests). |
-| The deployer's login (SQL Server) | `db_ddladmin`, `db_datareader` and `db_datawriter` in the database, and what your scripts need; `db_owner` is not needed | Enough for everything DbLive does itself, also when the `dblive` schema belongs to `dbo` because an administrator deployed the database first or created the empty schema. Your scripts need the permissions of their statements: a `grant` needs a permission that `db_ddladmin` does not give. |
+| The deployer's login (SQL Server) | `db_ddladmin`, `db_datareader` and `db_datawriter` in the database, and what your scripts need; `db_owner` is not needed | Enough for everything DbLive does itself, also when the `dblive` schema belongs to `dbo` because an administrator deployed the database first or created the empty schema. Your scripts need the permissions of their statements: a `grant` needs a permission that `db_ddladmin` does not give, and `db_securityadmin` does (see [Permissions](code.md#permissions)). |
 
 ## Bookkeeping tables
 

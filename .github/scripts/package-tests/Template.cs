@@ -61,7 +61,7 @@ static class Template
 			.SelectMany(path => Regex.Matches(File.ReadAllText(path), @"<PackageReference Include=""(DbLive[^""]*)"" Version=""([^""]*)""")
 				.Select(m => $"{m.Groups[1].Value} {m.Groups[2].Value}"))
 			.Order(StringComparer.Ordinal)];
-		string[] expected = [.. new[] { $"DbLive.{provider}", $"DbLive.Testcontainers.{provider}", "DbLive.xunit" }
+		string[] expected = [.. new[] { $"DbLive.{provider}", $"DbLive.Testcontainers.{provider}", "DbLive.xunit.v3" }
 			.Select(id => $"{id} {workspace.Version}")
 			.Order(StringComparer.Ordinal)];
 		if (!actual.SequenceEqual(expected))

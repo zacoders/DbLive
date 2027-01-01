@@ -10,11 +10,11 @@ public class MigrationsTests
 		MockSet mockSet = new();
 
 		mockSet.ScriptSource.AddFiles(
-			"Migrations/_Old/001.migration.test1.sql",
-			"Migrations/_Old/002.migration.test2.sql",
-			"Migrations/004.migration.test4.sql",
-			"Migrations/003.migration.test3.sql",
-			"Code/005.migration.not-a-migration.sql"
+			"Migrations/_Old/001.test1.sql",
+			"Migrations/_Old/002.test2.sql",
+			"Migrations/004.test4.sql",
+			"Migrations/003.test3.sql",
+			"Code/005.not-a-migration.sql"
 		);
 
 		DbLiveProject sqlProject = mockSet.CreateUsingMocks<DbLiveProject>();
@@ -35,7 +35,7 @@ public class MigrationsTests
 
 		// 001 and 1 are the same version, in any folder.
 		mockSet.ScriptSource.AddFiles(
-			"Migrations/Old/1.m.sql",
+			"Migrations/Old/1.phones.sql",
 			"Migrations/001.migration.sql"
 		);
 
@@ -43,10 +43,11 @@ public class MigrationsTests
 
 		DuplicateMigrationItemException ex = await Assert.ThrowsAsync<DuplicateMigrationItemException>(sqlProject.GetMigrationsAsync);
 
-		Assert.Equal(["Migrations/001.migration.sql", "Migrations/Old/1.m.sql"], ex.RelativePaths);
+		Assert.Equal(["Migrations/001.migration.sql", "Migrations/Old/1.phones.sql"], ex.RelativePaths);
 		Assert.Equal(
-			"Files 'Migrations/001.migration.sql' and 'Migrations/Old/1.m.sql' are both the Migration item of migration version 1: "
-			+ "a version has one file of each type. Rename or delete one of them.",
+			"Files 'Migrations/001.migration.sql' and 'Migrations/Old/1.phones.sql' are both the Migration item of migration version 1: "
+			+ "a version has one file of each type. Rename or delete one of them. "
+			+ "A test of the migration is named '001.<name>.test.sql', the data of its tests '001.setup.test.sql'.",
 			ex.Message
 		);
 	}
@@ -59,16 +60,16 @@ public class MigrationsTests
 		mockSet.ScriptSource.AddFiles(
 			"Migrations/004.migration.sql",
 			"Migrations/004.migration.settings.json",
-			"Migrations/004.m.s.json"
+			"Migrations/Old/004.migration.settings.json"
 		);
 
 		DbLiveProject sqlProject = mockSet.CreateUsingMocks<DbLiveProject>();
 
 		DuplicateMigrationItemException ex = await Assert.ThrowsAsync<DuplicateMigrationItemException>(sqlProject.GetMigrationsAsync);
 
-		Assert.Equal(["Migrations/004.m.s.json", "Migrations/004.migration.settings.json"], ex.RelativePaths);
+		Assert.Equal(["Migrations/004.migration.settings.json", "Migrations/Old/004.migration.settings.json"], ex.RelativePaths);
 		Assert.StartsWith(
-			"Files 'Migrations/004.m.s.json' and 'Migrations/004.migration.settings.json' are both the MigrationSettings item of migration version 4: ",
+			"Files 'Migrations/004.migration.settings.json' and 'Migrations/Old/004.migration.settings.json' are both the MigrationSettings item of migration version 4: ",
 			ex.Message
 		);
 	}
@@ -112,10 +113,10 @@ public class MigrationsTests
 		DbLiveProject sqlProject = mockSet.CreateUsingMocks<DbLiveProject>();
 
 		mockSet.ScriptSource.AddFiles(
-			"Migrations/_Old/001.m.test1.sql",
-			"Migrations/_Old/002.m.test2.sql",
-			"Migrations/003.m.test3.sql",
-			"Migrations/004.m.test4.sql"
+			"Migrations/_Old/001.test1.sql",
+			"Migrations/_Old/002.test2.sql",
+			"Migrations/003.test3.sql",
+			"Migrations/004.test4.sql"
 		);
 
 		Migration[] migrations = (await sqlProject.GetMigrationsAsync()).ToArray();
@@ -135,8 +136,8 @@ public class MigrationsTests
 		DbLiveProject sqlProject = mockSet.CreateUsingMocks<DbLiveProject>();
 
 		mockSet.ScriptSource.AddFiles(
-			"Migrations/003.migration.some-note.sql",
-			"Migrations/003.migration.settings.json",
+			"Migrations/003.some-note.sql",
+			"Migrations/003.some-note.settings.json",
 			"Migrations/003.breaking.sql"
 		);
 
@@ -154,9 +155,9 @@ public class MigrationsTests
 		DbLiveProject sqlProject = mockSet.CreateUsingMocks<DbLiveProject>();
 
 		mockSet.ScriptSource.AddFiles(
-			"Migrations/002.m.test.sql",
-			"Migrations/002.m.s.test.json",
-			"Migrations/002.b.test.sql"
+			"Migrations/002.users.migration.sql",
+			"Migrations/002.users.migration.settings.json",
+			"Migrations/002.users.breaking.sql"
 		);
 
 		IReadOnlyList<Migration> migrations = await sqlProject.GetMigrationsAsync();
@@ -173,13 +174,13 @@ public class MigrationsTests
 		DbLiveProject sqlProject = mockSet.CreateUsingMocks<DbLiveProject>();
 
 		mockSet.ScriptSource.AddFiles(
-			"Migrations/001.m.01.sql",
-			"Migrations/001.b.01.sql",
-			"Migrations/002.m.first.sql",
-			"Migrations/002.m.s.json",
-			"Migrations/002.b.test.sql",
-			"Migrations/003.m.sql",
-			"Migrations/003.b.sql"
+			"Migrations/001.01.sql",
+			"Migrations/001.01.breaking.sql",
+			"Migrations/002.first.sql",
+			"Migrations/002.first.settings.json",
+			"Migrations/002.second.breaking.sql",
+			"Migrations/003.migration.sql",
+			"Migrations/003.breaking.sql"
 		);
 
 		IReadOnlyList<Migration> migrations = await sqlProject.GetMigrationsAsync();
@@ -189,9 +190,9 @@ public class MigrationsTests
 		Dictionary<MigrationItemType, MigrationItem> migrationItems = migrations[1].Items;
 
 		Assert.Equal(3, migrationItems.Count);
-		Assert.Equal("Migrations/002.m.first.sql", migrationItems[MigrationItemType.Migration].FileData.RelativePath);
-		Assert.Equal("Migrations/002.m.s.json", migrationItems[MigrationItemType.MigrationSettings].FileData.RelativePath);
-		Assert.Equal("Migrations/002.b.test.sql", migrationItems[MigrationItemType.Breaking].FileData.RelativePath);
+		Assert.Equal("Migrations/002.first.sql", migrationItems[MigrationItemType.Migration].FileData.RelativePath);
+		Assert.Equal("Migrations/002.first.settings.json", migrationItems[MigrationItemType.MigrationSettings].FileData.RelativePath);
+		Assert.Equal("Migrations/002.second.breaking.sql", migrationItems[MigrationItemType.Breaking].FileData.RelativePath);
 	}
 
 	[Fact]
@@ -234,8 +235,8 @@ public class MigrationsTests
 
 		mockSet.ScriptSource
 			.AddFile("Migrations/001.migration.SQL", "-- migration")
-			.AddFile("Migrations/001.m.s.JSON", """{ "TransactionWrapLevel": "None" }""")
-			.AddFile("Migrations/001.B.Sql", "-- breaking")
+			.AddFile("Migrations/001.Migration.Settings.JSON", """{ "TransactionWrapLevel": "None" }""")
+			.AddFile("Migrations/001.Breaking.Sql", "-- breaking")
 			.AddFile("Migrations/002.create-users.Sql", "-- migration 2");
 
 		DbLiveProject sqlProject = mockSet.CreateUsingMocks<DbLiveProject>();
@@ -245,7 +246,7 @@ public class MigrationsTests
 		Assert.Equal(2, migrations.Count);
 		Assert.Equal(3, migrations[0].Items.Count);
 		Assert.Equal(TransactionWrapLevel.None, migrations[0].GetItemSettings(MigrationItemType.Migration).TransactionWrapLevel);
-		Assert.Equal("Migrations/001.B.Sql", migrations[0].Items[MigrationItemType.Breaking].FileData.RelativePath);
+		Assert.Equal("Migrations/001.Breaking.Sql", migrations[0].Items[MigrationItemType.Breaking].FileData.RelativePath);
 		Assert.Equal("create-users", migrations[1].Items[MigrationItemType.Migration].Name);
 	}
 
@@ -259,7 +260,7 @@ public class MigrationsTests
 
 		mockSet.ScriptSource.AddFiles(
 			"Migrations/005.breaking.sql",
-			"Migrations/Old/5.breaking.settings.json",
+			"Migrations/Old/005.breaking.settings.json",
 			"Migrations/006.migration.sql"
 		);
 
@@ -269,9 +270,9 @@ public class MigrationsTests
 		// assert
 		MigrationItemMustExistsException ex = await Assert.ThrowsAsync<MigrationItemMustExistsException>(act);
 
-		Assert.Equal(["Migrations/005.breaking.sql", "Migrations/Old/5.breaking.settings.json"], ex.RelativePaths);
+		Assert.Equal(["Migrations/005.breaking.sql", "Migrations/Old/005.breaking.settings.json"], ex.RelativePaths);
 		Assert.Equal(
-			"Migration version 5 has no migration script, only 'Migrations/005.breaking.sql', 'Migrations/Old/5.breaking.settings.json'. "
+			"Migration version 5 has no migration script, only 'Migrations/005.breaking.sql', 'Migrations/Old/005.breaking.settings.json'. "
 			+ "Add the migration script of this version, or fix the version in the names of these files. "
 			+ "To drop an old version of a code object, use a breaking script of the Code folder instead.",
 			ex.Message
@@ -284,7 +285,7 @@ public class MigrationsTests
 		// Arrange
 		MockSet mockSet = new();
 
-		mockSet.ScriptSource.AddFile("Code/001.migration.sql");
+		mockSet.ScriptSource.AddFile("Code/001.not-a-migration.sql");
 
 		DbLiveProject sqlProject = mockSet.CreateUsingMocks<DbLiveProject>();
 
@@ -305,7 +306,7 @@ public class MigrationsTests
 			.AddFile("Migrations/004.migration.sql", "-- migration")
 			.AddFile("Migrations/004.migration.settings.json", """{ "TransactionWrapLevel": "None" }""")
 			.AddFile("Migrations/004.breaking.sql", "-- breaking")
-			.AddFile("Migrations/004.b.s.json", """{ "Timeout": "00:05:00" }""");
+			.AddFile("Migrations/004.breaking.settings.json", """{ "Timeout": "00:05:00" }""");
 
 		DbLiveProject sqlProject = mockSet.CreateUsingMocks<DbLiveProject>();
 
@@ -345,7 +346,7 @@ public class MigrationsTests
 
 	[Theory]
 	[InlineData("Migrations/004.breaking.settings.json")]
-	[InlineData("Migrations/004.b.s.json")]
+	[InlineData("Migrations/004.drop-phone.breaking.settings.json")]
 	public async Task GetMigrations_throws_when_settings_file_has_no_script(string settingsFile)
 	{
 		// Arrange

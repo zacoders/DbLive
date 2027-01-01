@@ -14,6 +14,15 @@ public class PostgreSqlDAMessageTests
 	}
 
 	[Fact]
+	public void Error_of_the_server_has_its_hint_after_the_message()
+	{
+		PostgresException ex = new("cannot drop table t1", "ERROR", "ERROR", "2BP01", detail: "view v1 depends on table t1", hint: "Use CASCADE.");
+
+		Assert.Equal($"{ex.Message}{Environment.NewLine}HINT: Use CASCADE.", PostgreSqlDA.GetMessage(ex));
+		Assert.Contains("DETAIL: view v1 depends on table t1", ex.Message);
+	}
+
+	[Fact]
 	public void Sql_error_has_the_hint_and_the_position_once()
 	{
 		PostgresException ex = new(

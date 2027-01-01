@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using DbLive.SelfDeployer;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// A newer DbLive can change the dblive tables in a way an older one cannot read. The database keeps the oldest DbLive version
 /// that can deploy it (<c>dblive.version.min_dblive_lib_version</c>), and an older DbLive stops before it changes anything.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class NewerDbLiveDatabaseTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output, createDb: false)
 {

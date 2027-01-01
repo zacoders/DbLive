@@ -10,9 +10,9 @@ public class InternalDbLiveProjectTests
 		MockSet mockSet = new();
 
 		mockSet.InternalScriptSource.AddFiles(
-			"10.migration.tenth.sql",
-			"02.migration.second.sql",
-			"01.migration.first.sql"
+			"10.tenth.sql",
+			"02.second.sql",
+			"01.first.sql"
 		);
 
 		InternalDbLiveProject project = mockSet.CreateUsingMocks<InternalDbLiveProject>();
@@ -30,7 +30,7 @@ public class InternalDbLiveProjectTests
 		// Arrange
 		MockSet mockSet = new();
 
-		mockSet.InternalScriptSource.AddFile("01.migration.create_table.sql", "-- create table");
+		mockSet.InternalScriptSource.AddFile("01.create_table.sql", "-- create table");
 
 		InternalDbLiveProject project = mockSet.CreateUsingMocks<InternalDbLiveProject>();
 
@@ -41,7 +41,7 @@ public class InternalDbLiveProjectTests
 		InternalMigration migration = Assert.Single(result);
 		Assert.Equal(1, migration.Version);
 		Assert.Equal("create_table", migration.Name);
-		Assert.Equal("01.migration.create_table.sql", migration.FileData.RelativePath);
+		Assert.Equal("01.create_table.sql", migration.FileData.RelativePath);
 		Assert.Equal("-- create table", migration.FileData.Content);
 	}
 

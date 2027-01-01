@@ -1,13 +1,7 @@
 -- Arrange
--- Note: Test data was prepared in setup.test.sql file.
+-- three orders: setup.test.sql
 
-
--- Act
+-- Act / Assert
 select OrderId from dbo.Orders
 
-
--- Assert
 select assert = 'row-count=3'
-
-
-

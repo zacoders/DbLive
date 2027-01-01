@@ -16,6 +16,8 @@ namespace DbLive.PostgreSQL;
 
 internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 {
+	private readonly PostgreSqlConnections _connections = new(_cnn);
+
 	public DbProvider Provider => DbProvider.PostgreSql;
 
 	// an error aborts the transaction: every later statement fails with 25P02 until the rollback to a savepoint or of the transaction.
@@ -24,10 +26,12 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// before every script in it.
 	public async Task<bool> IsTransactionUsableAsync()
 	{
-		using NpgsqlConnection cnn = CreateConnection();
+		if (_connections.IsTransactionConnectionBroken()) return false;
+
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
 		try
 		{
-			return await cnn.ExecuteScalarAsync<bool>("select pg_current_xact_id_if_assigned() is not null").ConfigureAwait(false);
+			return await lease.Connection.ExecuteScalarAsync<bool>("select pg_current_xact_id_if_assigned() is not null").ConfigureAwait(false);
 		}
 		catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InFailedSqlTransaction)
 		{
@@ -93,30 +97,29 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	}
 
 	// separate commands, not text added to the script: a script that ends with a '--' comment would swallow an added statement.
-	// Every connection opened in the scope gets the session of the transaction.
 	private async Task ExecuteInTransactionAsync(string sql)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(sql).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(sql).ConfigureAwait(false);
 	}
 
-	// Pooling=false works: Npgsql keeps the connection of a transaction for the next connection opened in it (verified).
+	// Pooling=false works: the connection of a transaction stays open until the transaction has ended (PostgreSqlConnections).
 	public void CheckConnectionString()
 	{
-		if (!new NpgsqlConnectionStringBuilder(_cnn.ConnectionString).Enlist) throw ConnectionStringNotSupported.Enlist();
+		if (!new NpgsqlConnectionStringBuilder(_connections.ConnectionString).Enlist) throw ConnectionStringNotSupported.Enlist();
 	}
 
-	private NpgsqlConnection CreateConnection() => new(_cnn.ConnectionString);
+	public void OnTransactionEnded(System.Transactions.Transaction transaction) => _connections.OnTransactionEnded(transaction);
 
 	// Npgsql loads the types of the database when the first connection of the connection string opens, in a deployment before the
 	// migrations, and keeps them for the process, also with Pooling=false. A value of an enum or an array of them that the deployment
 	// created then failed to read with InvalidCastException (a domain comes as its base type). The reload on one connection reaches every
-	// later connection of the connection string, also a pooled one opened before it (all verified with Npgsql 10.0.1).
+	// later connection of the connection string, also a pooled one opened before it (all verified with Npgsql 10.0.1): those of the SQL
+	// tests, of the C# tests on the test database and of an application in the same process.
 	public async Task OnDeployedAsync()
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		await cnn.OpenAsync().ConfigureAwait(false);
-		await cnn.ReloadTypesAsync().ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		await lease.Connection.ReloadTypesAsync().ConfigureAwait(false);
 	}
 
 	public async Task<IReadOnlyCollection<MigrationItemDto>> GetMigrationsAsync()
@@ -134,8 +137,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			from dblive.migration
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		return (await cnn.QueryAsync<MigrationItemRow>(query).ConfigureAwait(false)).Select(r => r.ToDto()).ToList();
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return (await lease.Connection.QueryAsync<MigrationItemRow>(query).ConfigureAwait(false)).Select(r => r.ToDto()).ToList();
 	}
 
 	public async Task<bool> DbLiveInstalledAsync()
@@ -147,8 +150,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			  and table_name = 'version'
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		int? exists = await cnn.QueryFirstOrDefaultAsync<int?>(query).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		int? exists = await lease.Connection.QueryFirstOrDefaultAsync<int?>(query).ConfigureAwait(false);
 		return exists is not null;
 	}
 
@@ -161,15 +164,15 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			  and status = 'applied'
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		return (await cnn.QueryAsync<long>(query).ConfigureAwait(false)).ToList();
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return (await lease.Connection.QueryAsync<long>(query).ConfigureAwait(false)).ToList();
 	}
 
 	public async Task<long> GetSelfMigrationVersionAsync()
 	{
 		const string query = "select version from dblive.version;";
-		using NpgsqlConnection cnn = CreateConnection();
-		return await cnn.ExecuteScalarAsync<long?>(query).ConfigureAwait(false) ?? 0;
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return await lease.Connection.ExecuteScalarAsync<long?>(query).ConfigureAwait(false) ?? 0;
 	}
 
 	public async Task SetSelfMigrationVersionAsync(long version, DateTime migrationDateTime)
@@ -180,8 +183,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			    applied_utc = @applied_utc;
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(query, new
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(query, new
 		{
 			version,
 			applied_utc = migrationDateTime
@@ -193,8 +196,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	public async Task<Version?> GetMinDbLiveLibVersionAsync()
 	{
 		const string query = "select to_jsonb(v) ->> 'min_dblive_lib_version' from dblive.version as v;";
-		using NpgsqlConnection cnn = CreateConnection();
-		string? version = await cnn.ExecuteScalarAsync<string?>(query).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		string? version = await lease.Connection.ExecuteScalarAsync<string?>(query).ConfigureAwait(false);
 		return version is null ? null : Version.Parse(version);
 	}
 
@@ -205,8 +208,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			set min_dblive_lib_version = @min_dblive_lib_version;
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(query, new { min_dblive_lib_version = version.ToString() }).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(query, new { min_dblive_lib_version = version.ToString() }).ConfigureAwait(false);
 	}
 
 	// the column comes with self-migration 3, and the ProjectId is checked before the self-deployment: a database deployed
@@ -214,8 +217,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	public async Task<string?> GetProjectIdAsync()
 	{
 		const string query = "select to_jsonb(v) ->> 'project_id' from dblive.version as v;";
-		using NpgsqlConnection cnn = CreateConnection();
-		return await cnn.ExecuteScalarAsync<string?>(query).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return await lease.Connection.ExecuteScalarAsync<string?>(query).ConfigureAwait(false);
 	}
 
 	public async Task SetProjectIdAsync(string projectId)
@@ -225,8 +228,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			set project_id = @project_id;
 		""";
 
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(query, new { project_id = ProjectIdTools.Normalize(projectId) }).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(query, new { project_id = ProjectIdTools.Normalize(projectId) }).ConfigureAwait(false);
 	}
 
 	public Task ExecuteNonQueryAsync(
@@ -235,17 +238,24 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		TimeSpan timeout
 	) => ExecuteScriptAsync(sqlStatement, isolationLevel, timeout, ownTransaction: false);
 
+	public Task ExecuteTestSetupAsync(
+		string sqlStatement,
+		TranIsolationLevel isolationLevel,
+		TimeSpan timeout
+	) => ExecuteScriptAsync(sqlStatement, isolationLevel, timeout, ownTransaction: false, isTestSetup: true);
+
 	private async Task ExecuteScriptAsync(
 		string sqlStatement,
 		TranIsolationLevel isolationLevel,
 		TimeSpan timeout,
-		bool ownTransaction
+		bool ownTransaction,
+		bool isTestSetup = false
 	)
 	{
 		try
 		{
-			using NpgsqlConnection cnn = CreateConnection();
-			await cnn.OpenAsync().ConfigureAwait(false);
+			using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+			NpgsqlConnection cnn = lease.Connection;
 
 			if (System.Transactions.Transaction.Current is null)
 			{
@@ -258,11 +268,16 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			}
 			else if (System.Transactions.Transaction.Current is not null)
 			{
-				_ = await ExecuteGuardedAsync(cnn, sqlStatement, script => ExecuteCommandAsync(cnn, script, timeout)).ConfigureAwait(false);
+				_ = await ExecuteGuardedAsync(
+					cnn,
+					sqlStatement,
+					script => ExecuteCommandAsync(cnn, script, timeout, isTestSetup),
+					isTest: isTestSetup
+				).ConfigureAwait(false);
 			}
 			else
 			{
-				await ExecuteWithoutTransactionAsync(cnn, sqlStatement, timeout).ConfigureAwait(false);
+				await ExecuteWithoutTransactionAsync(cnn, sqlStatement, timeout, isTestSetup).ConfigureAwait(false);
 			}
 		}
 		catch (Exception e) when (e is not DbLiveSqlException)
@@ -291,11 +306,11 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// does (verified with Npgsql 10.0.1): the rollback here does not rely on it.
 	/// </summary>
 	/// <exception cref="DbLiveTransactionLeftOpenException">The script left a transaction block open.</exception>
-	private static async Task ExecuteWithoutTransactionAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout)
+	private static async Task ExecuteWithoutTransactionAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout, bool isTestSetup)
 	{
 		try
 		{
-			_ = await ExecuteCommandAsync(cnn, sqlStatement, timeout).ConfigureAwait(false);
+			_ = await ExecuteCommandAsync(cnn, sqlStatement, timeout, isTestSetup).ConfigureAwait(false);
 		}
 		catch
 		{
@@ -310,19 +325,48 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		}
 	}
 
-	private static async Task<int> ExecuteCommandAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout)
+	// Fails also when the script returned the result set of a SQL test: it is a test under a wrong name. The result sets of setup.test.sql
+	// are ignored, also an assert: it is not deployed.
+	private static async Task<int> ExecuteCommandAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout, bool isTestSetup = false)
 	{
 		ScriptTimeout scriptTimeout = ScriptTimeout.Start(timeout);
 		using CancellationTokenSource cancellation = scriptTimeout.CreateCancellation();
 		using NpgsqlCommand cmd = CreateScriptCommand(cnn, sqlStatement);
+		string? testColumn = null;
 
 		try
 		{
-			return await cmd.ExecuteNonQueryAsync(cancellation.Token).ConfigureAwait(false);
+			// by the text first, as on SQL Server, where a reader is not the same: one rule for both.
+			if (isTestSetup || !SqlTestColumn.CanBeIn(sqlStatement))
+			{
+				return await cmd.ExecuteNonQueryAsync(cancellation.Token).ConfigureAwait(false);
+			}
+
+			using NpgsqlDataReader reader = await cmd.ExecuteReaderAsync(cancellation.Token).ConfigureAwait(false);
+
+			do
+			{
+				if (reader.FieldCount > 0 && SqlTestColumn.IsName(reader.GetName(0)))
+				{
+					testColumn ??= reader.GetName(0);
+				}
+			}
+			while (await reader.NextResultAsync(cancellation.Token).ConfigureAwait(false));
+
+			return testColumn is null ? reader.RecordsAffected : throw new DbLiveTestDeployedException(testColumn);
 		}
 		catch (OperationCanceledException e) when (cancellation.IsCancellationRequested && !IsTransactionAborted())
 		{
 			throw scriptTimeout.Expired(e);
+		}
+		catch (PostgresException e) when (testColumn is not null && e.SqlState != TransactionEndedSqlState)
+		{
+			throw new DbLiveTestDeployedException(testColumn, e);
+		}
+		// not the error of the check at the end of the script, which is for ExecuteGuardedAsync.
+		catch (PostgresException e) when (e.SqlState != TransactionEndedSqlState)
+		{
+			throw ScriptError(e, sqlStatement);
 		}
 	}
 
@@ -375,10 +419,23 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// up to it, and the error of the check rolls them back. What the script committed with its <c>COMMIT</c> stays, nothing else.
 	/// Reading the ID assigns one to the transaction, which <see cref="IsTransactionUsableAsync"/> relies on.
 	/// </summary>
+	/// <param name="cnn">The connection in the transaction.</param>
+	/// <param name="sqlStatement">The script.</param>
+	/// <param name="execute">Runs the script, with the check at its end, on the connection.</param>
+	/// <param name="isTest">For a SQL test, which can expect an error, and its setup file: fail it also when it ended the transaction
+	/// and then raised an error, after which the check at the end does not run (<see cref="TryFindTransactionEndAsync"/>). Without it the
+	/// error of the script is thrown whatever happened to the transaction.</param>
 	/// <exception cref="DbLiveTransactionEndedException">The script ended the transaction.</exception>
-	private static async Task<T> ExecuteGuardedAsync<T>(NpgsqlConnection cnn, string sqlStatement, Func<string, Task<T>> execute)
+	private static async Task<T> ExecuteGuardedAsync<T>(
+		NpgsqlConnection cnn,
+		string sqlStatement,
+		Func<string, Task<T>> execute,
+		bool isTest = false
+	)
 	{
-		string transactionId = (await cnn.ExecuteScalarAsync<string>("select pg_current_xact_id()::text").ConfigureAwait(false))!;
+		string transactionId = (await cnn.ExecuteScalarAsync<string>(
+			isTest ? $"select pg_current_xact_id()::text; savepoint {TestSavepoint};" : "select pg_current_xact_id()::text"
+		).ConfigureAwait(false))!;
 
 		try
 		{
@@ -389,6 +446,48 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			// a script that began a transaction of its own after the end (rollback; begin; ...) leaves it aborted by the check.
 			await TryRollbackAsync(cnn).ConfigureAwait(false);
 			throw new DbLiveTransactionEndedException(TransactionEndedExample);
+		}
+		catch (DbLiveSqlException e) when (isTest)
+		{
+			if (await TryFindTransactionEndAsync(cnn).ConfigureAwait(false))
+			{
+				throw new DbLiveTransactionEndedException(TransactionEndedExample, e);
+			}
+
+			throw;
+		}
+	}
+
+	// not a name a user script would take, as CodeItemSavepoint: a script that releases it would read as one that ended the transaction.
+	// setup.test.sql and its test set one each, and the rollback goes to the last one.
+	private const string TestSavepoint = "dblive_test";
+
+	/// <summary>
+	/// Whether a test ended the transaction of DbLive before its error, with <c>COMMIT</c> or <c>ROLLBACK</c>. The savepoint set before
+	/// the test is gone then, also when the test began another transaction after that. An error alone only aborts the transaction, and a
+	/// procedure cannot end the one of its caller (2D000), so nothing else removes it (verified on PostgreSQL 13 and 19, 1009).
+	/// The connection may be broken by the error of the test, which is the error to throw: false then.
+	/// </summary>
+	private static async Task<bool> TryFindTransactionEndAsync(NpgsqlConnection cnn)
+	{
+		try
+		{
+			// not ExecuteAsync of Dapper: it opens a broken connection again, and the new session has no transaction (25P01).
+			using NpgsqlCommand cmd = new($"rollback to savepoint {TestSavepoint};", cnn);
+			_ = await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+			return false;
+		}
+		// no transaction, or another one, which is left aborted.
+		catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.NoActiveSqlTransaction or PostgresErrorCodes.InvalidSavepointSpecification)
+		{
+			await TryRollbackAsync(cnn).ConfigureAwait(false);
+
+			// Npgsql rolls the transaction back when its timeout runs out: not the test ended it.
+			return !IsTransactionAborted();
+		}
+		catch (Exception)
+		{
+			return false;
 		}
 	}
 
@@ -414,7 +513,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// The session default applies to the implicit transaction of each next command on this connection,
 	// also to a command that cannot run in a transaction block ('create index concurrently', 'vacuum').
 	// Npgsql resets the session ('discard all') when the connection goes back to the pool, unless the connection string sets
-	// No Reset On Close (docs/llms-full.txt, Section 11.1).
+	// No Reset On Close (docs/llms/csharp-api.md, Section 11.1).
 	private static async Task SetTransactionIsolationLevelAsync(NpgsqlConnection cnn, TranIsolationLevel isolationLevel)
 	{
 		string isolationLevelSql = TranIsolationLevelMapper.ToSql(isolationLevel, DbProvider.PostgreSql);
@@ -429,10 +528,12 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		TimeSpan timeout
 	)
 	{
+		// filled while the script runs, so that the error of the script has the result sets before it.
+		List<SqlResult> results = [];
 		try
 		{
-			using NpgsqlConnection cnn = CreateConnection();
-			await cnn.OpenAsync().ConfigureAwait(false);
+			using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+			NpgsqlConnection cnn = lease.Connection;
 
 			if (System.Transactions.Transaction.Current is null)
 			{
@@ -441,8 +542,13 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 			// a SQL test runs in a transaction of DbLive, which it must not end. The check adds a statement without a result set.
 			return System.Transactions.Transaction.Current is null
-				? await QueryMultipleAsync(cnn, sqlStatement, timeout).ConfigureAwait(false)
-				: await ExecuteGuardedAsync(cnn, sqlStatement, script => QueryMultipleAsync(cnn, script, timeout)).ConfigureAwait(false);
+				? await QueryMultipleAsync(cnn, sqlStatement, timeout, results).ConfigureAwait(false)
+				: await ExecuteGuardedAsync(
+					cnn,
+					sqlStatement,
+					script => QueryMultipleAsync(cnn, script, timeout, results),
+					isTest: true
+				).ConfigureAwait(false);
 		}
 		catch (Exception e) when (e is not DbLiveSqlException)
 		{
@@ -450,9 +556,53 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		}
 	}
 
-	// the reader is closed when it returns: the connection takes no other command while a reader is open.
+	/// <summary>
+	/// The error of a test that it can expect, or null when the server ended the session with it (<c>FATAL</c>, <c>PANIC</c>).
+	/// </summary>
+	private static SqlTestError? GetTestError(PostgresException e, string database, IReadOnlyList<SqlResult> resultsBeforeError)
+	{
+		if (e.InvariantSeverity is not "ERROR") return null;
+
+		// 'raise ... using constraint = ...' gives a name that its text may not have.
+		bool textNamesConstraint = !string.IsNullOrEmpty(e.ConstraintName) && e.MessageText.Contains(e.ConstraintName, StringComparison.Ordinal);
+
+		return new SqlTestError
+		{
+			// Message of the exception starts with the SQLSTATE.
+			Message = e.MessageText,
+			Code = e.SqlState,
+			// permission denied for database dblive--1f0c
+			TextToExpect = textNamesConstraint ? e.ConstraintName! : SqlTestError.WithoutDatabaseName(e.MessageText, database),
+			IsErrorOfCall = IsErrorOfCall(e.SqlState, e.Where),
+			ResultsBeforeError = resultsBeforeError
+		};
+	}
+
+	/// <summary>
+	/// Whether the error comes from the call in the test, before the code under test ran. <c>Where</c> is the call stack, the innermost first:
+	/// empty for an error of a statement of the test, and with only <c>inline_code_block</c> for one in a <c>do</c> block of the test. Then the
+	/// SQLSTATE tells: class 42, a wrong name, number or type of the arguments (42883), a wrong table or column, a syntax error, but not a
+	/// missing permission (42501); a wrong schema (3F000); a literal that is not a value of the type of the parameter (22P02, 22003, 22007, 22008).
+	/// An insert in the test can raise the last ones on purpose, and is taken for a call (all verified on PostgreSQL 18).
+	/// </summary>
+	internal static bool IsErrorOfCall(string sqlState, string? where)
+	{
+		bool inTest = string.IsNullOrEmpty(where) || where.Split('\n')[0].Contains("inline_code_block", StringComparison.Ordinal);
+
+		return inTest && (
+			(sqlState.StartsWith("42", StringComparison.Ordinal) && sqlState != PostgresErrorCodes.InsufficientPrivilege)
+			|| sqlState is PostgresErrorCodes.InvalidSchemaName
+				or PostgresErrorCodes.InvalidTextRepresentation
+				or PostgresErrorCodes.NumericValueOutOfRange
+				or PostgresErrorCodes.InvalidDatetimeFormat
+				or PostgresErrorCodes.DatetimeFieldOverflow
+		);
+	}
+
+	// adds each result set to results when it is read, and returns results. The reader is closed when it returns: the connection takes no
+	// other command while a reader is open.
 	// Every call of the reader takes the token: the server runs the statements after the first result set while the reader moves on.
-	private static async Task<List<SqlResult>> QueryMultipleAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout)
+	private static async Task<List<SqlResult>> QueryMultipleAsync(NpgsqlConnection cnn, string sqlStatement, TimeSpan timeout, List<SqlResult> results)
 	{
 		ScriptTimeout scriptTimeout = ScriptTimeout.Start(timeout);
 		using CancellationTokenSource cancellation = scriptTimeout.CreateCancellation();
@@ -465,8 +615,6 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 			// (timestamp(0)), and a table that the test created or changed had its committed type or none (all verified with Npgsql 10.0.1).
 			// The row description of the server names a domain by its base type and the modifier of the domain, for every column.
 			using NpgsqlDataReader reader = await cmd.ExecuteReaderAsync(cancellation.Token).ConfigureAwait(false);
-
-			List<SqlResult> results = [];
 
 			do
 			{
@@ -483,6 +631,11 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		catch (OperationCanceledException e) when (cancellation.IsCancellationRequested && !IsTransactionAborted())
 		{
 			throw scriptTimeout.Expired(e);
+		}
+		// not the error of the check at the end of the script, which is for ExecuteGuardedAsync.
+		catch (PostgresException e) when (e.SqlState != TransactionEndedSqlState)
+		{
+			throw ScriptError(e, sqlStatement, GetTestError(e, cnn.Database, results));
 		}
 	}
 
@@ -676,8 +829,13 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task CreateDBAsync(bool skipIfExists = true)
 	{
-		var builder = new NpgsqlConnectionStringBuilder(_cnn.ConnectionString);
+		var builder = new NpgsqlConnectionStringBuilder(_connections.ConnectionString);
 		string? dbName = builder.Database;
+
+		// the database before postgres: a role may have access to its database alone (no CONNECT on postgres, or pg_hba.conf), and a
+		// server may have no database postgres. Without a name this would open the database named as the user.
+		if (skipIfExists && !string.IsNullOrEmpty(dbName) && await CanOpenDatabaseAsync(builder).ConfigureAwait(false)) return;
+
 		builder.Database = "postgres"; // Connect to maintenance DB
 
 		using var cnn = new NpgsqlConnection(builder.ConnectionString);
@@ -703,6 +861,27 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		}
 	}
 
+	/// <summary>
+	/// Connects to the database of the connection string. False when it does not exist; any other error is thrown: it does not mean a
+	/// missing database, and the deployment would fail with it at its next connection.
+	/// </summary>
+	private static async Task<bool> CanOpenDatabaseAsync(NpgsqlConnectionStringBuilder builder)
+	{
+		// not pooled: the pool gives out a session that the drop of the database ended as an open one, without asking the server.
+		NpgsqlConnectionStringBuilder checkBuilder = new(builder.ConnectionString) { Pooling = false };
+
+		try
+		{
+			using NpgsqlConnection cnn = new(checkBuilder.ConnectionString);
+			await cnn.OpenAsync().ConfigureAwait(false);
+			return true;
+		}
+		catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InvalidCatalogName)
+		{
+			return false;
+		}
+	}
+
 	private static Task<bool> DbExistsAsync(NpgsqlConnection cnn, string dbName) =>
 		cnn.ExecuteScalarAsync<bool>("select exists(select 1 from pg_database where datname = @name);", new { name = dbName });
 
@@ -722,13 +901,12 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	{
 		try
 		{
-			using NpgsqlConnection cnn = CreateConnection();
-			await cnn.OpenAsync().ConfigureAwait(false);
+			using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
 		}
 		// a login without access to the database gets 42501 (insufficient_privilege) instead.
 		catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InvalidCatalogName)
 		{
-			NpgsqlConnectionStringBuilder builder = new(_cnn.ConnectionString);
+			NpgsqlConnectionStringBuilder builder = new(_connections.ConnectionString);
 			throw new DatabaseNotFoundException(builder.Database ?? "", builder.Host ?? "", e);
 		}
 	}
@@ -748,7 +926,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task<IAsyncDisposable> AcquireDeploymentLockAsync()
 	{
-		NpgsqlConnectionStringBuilder builder = new(_cnn.ConnectionString) { Pooling = false, Enlist = false };
+		NpgsqlConnectionStringBuilder builder = new(_connections.ConnectionString) { Pooling = false, Enlist = false };
 
 		// the connection sends nothing between the lock and its release, for the whole deployment. A device on the way that drops an idle
 		// connection would leave the lock held on the server after the deployment, and idle_session_timeout would end the session in the
@@ -799,7 +977,7 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task DropDbAsync(bool skipIfNotExists = true)
 	{
-		NpgsqlConnectionStringBuilder builder = new(_cnn.ConnectionString);
+		NpgsqlConnectionStringBuilder builder = new(_connections.ConnectionString);
 		string? dbName = builder.Database;
 		builder.Database = "postgres";
 
@@ -839,8 +1017,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// relative_path is stored in lower case (ToStoredPath), so a file is identified ignoring case, the same way it is found in the project.
 	public async Task SaveCodeItemAsync(CodeItemDto item)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync("""
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync("""
 				insert into dblive.code (
 					relative_path, item_type, status, content_hash, applied_utc,
 					execution_time_ms, created_utc
@@ -872,8 +1050,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// the paths are sent as one text[] parameter.
 	public async Task MarkCodeAsVerifiedAsync(IReadOnlyCollection<string> relativePaths, DateTime verifiedUtc)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(
 			"""
 			update dblive.code
 			set verified_utc = @verified_utc
@@ -886,8 +1064,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// the paths are sent as one text[] parameter.
 	public async Task MarkCodeAsApplyingAsync(IReadOnlyCollection<string> relativePaths)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync(
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync(
 			"""
 			update dblive.code
 			set status = 'applying'
@@ -900,8 +1078,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task<IReadOnlyCollection<CodeItemDto>> GetCodeItemsAsync()
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		return (await cnn.QueryAsync<CodeItemDto>(
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return (await lease.Connection.QueryAsync<CodeItemDto>(
 			"""
 			select relative_path as RelativePath
 				 , item_type as ItemType
@@ -919,8 +1097,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	// the project paths are sent as one text[] parameter.
 	public async Task<IReadOnlyCollection<string>> MarkMissingCodeAsRemovedAsync(IReadOnlyCollection<string> projectRelativePaths, DateTime verifiedUtc)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		return (await cnn.QueryAsync<string>(
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		return (await lease.Connection.QueryAsync<string>(
 			"""
 			update dblive.code
 			set status = 'removed'
@@ -935,8 +1113,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task SaveMigrationItemAsync(MigrationItemSaveDto item)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync("""
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync("""
 			insert into dblive.migration (
 				version, name, item_type, relative_path,
 				status, content_hash, created_utc
@@ -964,8 +1142,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task RepairMigrationChecksumAsync(MigrationChecksumRepairDto item)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		int rowsAffected = await cnn.ExecuteAsync("""
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		int rowsAffected = await lease.Connection.ExecuteAsync("""
 			update dblive.migration
 			set content_hash = @content_hash,
 				relative_path = @relative_path
@@ -990,9 +1168,9 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task UpdateMigrationStateAsync(MigrationItemStateDto item)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
 
-		long? ver = await cnn.QueryFirstOrDefaultAsync<long?>("""
+		long? ver = await lease.Connection.QueryFirstOrDefaultAsync<long?>("""
 			update dblive.migration
 			set status = @status,
 				applied_utc = @applied_utc,
@@ -1020,8 +1198,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 
 	public async Task<SchemaSnapshot> GetSchemaSnapshotAsync()
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		IEnumerable<SchemaObjectRow> rows = await cnn.QueryAsync<SchemaObjectRow>(PostgreSqlSchemaSnapshot.Query).ConfigureAwait(false);
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		IEnumerable<SchemaObjectRow> rows = await lease.Connection.QueryAsync<SchemaObjectRow>(PostgreSqlSchemaSnapshot.Query).ConfigureAwait(false);
 		return new SchemaSnapshot(rows.Select(r => PostgreSqlSchemaSnapshot.Normalize(r.ToSchemaObject())));
 	}
 
@@ -1034,8 +1212,8 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 		long contentHash
 	)
 	{
-		using NpgsqlConnection cnn = CreateConnection();
-		_ = await cnn.ExecuteAsync("""
+		using ConnectionLease lease = await _connections.OpenAsync().ConfigureAwait(false);
+		_ = await lease.Connection.ExecuteAsync("""
 			insert into dblive.folder_items (
 				folder_type, relative_path, created_utc,
 				started_utc, completed_utc, execution_time_ms, content_hash
@@ -1062,16 +1240,17 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	}
 
 	/// <summary>
-	/// The message of an error of the server, or the distinct messages of the exception chain, one per line.
+	/// The message of an error of the server with its hint, which Npgsql leaves out of the message: a failed SQL test shows this text. For
+	/// another error the distinct messages of the exception chain, one per line.
 	/// Npgsql reports a lost connection as <see cref="NpgsqlException"/> "Exception while reading from stream", and the cause is in its
 	/// inner exception. The cancel of a command when its transaction timed out stays this error; the cancel at the timeout of the script
 	/// becomes <see cref="ExecutionTimeoutException"/>.
 	/// </summary>
 	internal static string GetMessage(Exception ex)
 	{
-		if (ex is PostgresException)
+		if (ex is PostgresException pgex)
 		{
-			return ex.Message;
+			return string.IsNullOrEmpty(pgex.Hint) ? pgex.Message : $"{pgex.Message}{Environment.NewLine}HINT: {pgex.Hint}";
 		}
 
 		List<string> messages = [];
@@ -1090,13 +1269,13 @@ internal partial class PostgreSqlDA(IDbLiveDbConnection _cnn) : IDbLiveDA
 	/// The error of a script, with <see cref="BeginAtomicHint"/> in the message and in <see cref="DbLiveSqlException.SqlError"/>: a failed
 	/// SQL test shows the message, the error of a deployment the SQL error.
 	/// </summary>
-	private static DbLiveSqlException ScriptError(Exception ex, string sqlStatement)
+	private static DbLiveSqlException ScriptError(Exception ex, string sqlStatement, SqlTestError? testError = null)
 	{
 		string hint = ex is PostgresException { SqlState: PostgresErrorCodes.SyntaxError } && BeginAtomicRegex().IsMatch(sqlStatement)
 			? Environment.NewLine + BeginAtomicHint
 			: "";
 
-		return new DbLiveSqlException(GetMessage(ex) + hint, GetSqlError(ex) + hint, ex);
+		return new DbLiveSqlException(GetMessage(ex) + hint, GetSqlError(ex) + hint, ex) { TestError = testError };
 	}
 
 	internal const string BeginAtomicHint =

@@ -156,19 +156,13 @@ public class CodeItemsTests
 	}
 
 	[Fact]
-	public async Task GetCodeItems_Excludes_TestSetupFile()
+	public async Task GetCodeItems_Excludes_Tests_And_TestSetupFile()
 	{
 		MockSet mockSet = new();
 
-		// custom patterns do not match the setup file, it must be excluded anyway.
-		mockSet.SettingsAccessor.GetProjectSettingsAsync().Returns(new DbLiveSettings
-		{
-			TestFilePatterns = ["*.spec.sql"]
-		});
-
 		mockSet.ScriptSource.AddFiles(
 			"Code/item1.sql",
-			"Code/item1.spec.sql",
+			"Code/item1.test.sql",
 			"Code/Setup.Test.sql",
 			"Code/notes.txt",
 			"Code/item2.sqlx"

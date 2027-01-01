@@ -8,10 +8,13 @@ internal static class AssertTypeExtensions
 	{
 		{AssertType.Rows, "rows" },
 		{AssertType.RowsWithSchema, "rows-with-schema" },
+		{AssertType.RowsUnordered, "rows-unordered" },
+		{AssertType.RowsWithSchemaUnordered, "rows-with-schema-unordered" },
 		{AssertType.HasRows, "has-rows" },
 		{AssertType.RowCount, "row-count" },
 		{AssertType.Empty, "empty" },
-		{AssertType.SingleRow, "single-row" }
+		{AssertType.SingleRow, "single-row" },
+		{AssertType.NoError, "no-error" }
 	};
 
 	static Dictionary<string, AssertType> reverseAssertTypesMap =
@@ -27,6 +30,11 @@ internal static class AssertTypeExtensions
 		if (assertDefinition.Contains("row-count", StringComparison.OrdinalIgnoreCase))
 		{
 			throw new InvalidAssertException("Please use row-count=[Number] to assert row count. Example: row-count=10.");
+		}
+
+		if (assertDefinition.Trim().Equals(ExpectedError.Value, StringComparison.OrdinalIgnoreCase))
+		{
+			throw new InvalidAssertException($"'{assertDefinition}' is not an assert. A test states the error it expects before the act: {ExpectedError.Example}.");
 		}
 
 		throw new InvalidAssertException($"Unknown assert type {assertDefinition}. Supported values: {SupportedAssertTypes()}");

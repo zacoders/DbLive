@@ -6,7 +6,6 @@ using DbLive.PostgreSQL;
 using DbLive.Testing;
 using DbLive.xunit;
 using System.Reflection;
-using Xunit.Abstractions;
 
 namespace MyDbNamespace.Tests;
 
@@ -32,7 +31,7 @@ public class SqlTestFixture()
 /// </summary>
 public class SqlTests(ITestOutputHelper output, SqlTestFixture fixture) : IClassFixture<SqlTestFixture>
 {
-    [SqlFact(TestFixture = typeof(SqlTestFixture))]
+    [SqlFact]
     public async Task Sql(string testFileRelativePath)
     {
         TestRunResult result = await fixture.Tester.RunTestAsync(output.WriteLine, testFileRelativePath);

@@ -1,7 +1,6 @@
 using DbLive;
 using DbLive.PostgreSQL;
 using DbLive.xunit;
-using Xunit.Abstractions;
 
 namespace Demo.PostgreSQL.Chinook.Tests;
 
@@ -31,7 +30,5 @@ public class LocalDeployTests(ITestOutputHelper _output)
 				DeployMigrations = true
 			}
 		);
-
-		await builder.CreateTester().RunAllTestsAsync();
 	}
 }

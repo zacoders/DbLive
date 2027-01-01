@@ -1,19 +1,39 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- The command-line tool of the Docker image ghcr.io/zacoders/dblive (Dockerfile, "The Docker image" in Development.md).
+       Not a package: the image is the only way to get it. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-	<TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <Version>0.0.0-placeholder</Version>
+    <IsPackable>false</IsPackable>
+    <!-- not DbLive.Console: in a namespace with that name Console is the namespace, not System.Console. -->
+    <RootNamespace>DbLive.Tool</RootNamespace>
+    <!-- The platforms of the image. The restore covers both, so `dotnet publish -r <one of them>` needs no other one. -->
+    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+    <!-- The image starts the dll with dotnet. -->
+    <UseAppHost>false</UseAppHost>
+    <!-- Without the translated messages of SqlClient, SMO and System.CommandLine: the tool speaks English only. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- The .xml files of the DbLive packages are for IntelliSense. -->
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\DbLive\DbLive.csproj" />
-	<PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers">
-	  <PrivateAssets>all</PrivateAssets>
-	  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-	</PackageReference>
-    <PackageReference Include="PowerArgs" />
+    <ProjectReference Include="..\DbLive.MSSQL\DbLive.MSSQL.csproj" />
+    <ProjectReference Include="..\DbLive.PostgreSQL\DbLive.PostgreSQL.csproj" />
+    <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DbLive.Console.Tests" />
   </ItemGroup>
 
 </Project>

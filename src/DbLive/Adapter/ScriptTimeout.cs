@@ -3,7 +3,8 @@ namespace DbLive.Adapter;
 /// <summary>
 /// The timeout of a script counts from the start of its first command, not per command: on SQL Server a script is several <c>GO</c>
 /// batches, each a command of its own, and each gets the time left of the script as its command timeout. On PostgreSQL the script is
-/// one command, and DbLive cancels it when the time runs out (<see cref="CreateCancellation"/>).
+/// one command, and DbLive cancels it when the time runs out (<see cref="CreateCancellation"/>), as on SQL Server a script whose result
+/// sets it reads: a SQL test.
 /// </summary>
 internal sealed class ScriptTimeout
 {
@@ -37,7 +38,7 @@ internal sealed class ScriptTimeout
 
 	/// <summary>
 	/// A token that is cancelled when the time of the script runs out, for a provider whose command timeout does not limit the whole
-	/// script: Npgsql starts its command timeout again on every notice of the server.
+	/// script: Npgsql starts its command timeout again on every notice of the server, SqlClient in every call of a reader.
 	/// </summary>
 	public CancellationTokenSource CreateCancellation()
 	{

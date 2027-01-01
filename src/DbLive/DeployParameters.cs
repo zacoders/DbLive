@@ -40,6 +40,12 @@ public sealed record DeployParameters
 	internal bool RecreateDatabase { get; init; } = false;
 
 	/// <summary>
+	/// Deploys the project as if it ended with this version (<see cref="ProjectSnapshot.UpToMigration"/>); null is the whole project.
+	/// For the tests of migrations, never in production, so not a part of the API.
+	/// </summary>
+	internal long? UpToMigrationVersion { get; init; } = null;
+
+	/// <summary>
 	/// Deploys the code files not yet deployed with their current content: new, changed or moved ones; unchanged files are skipped.
 	/// On by default.
 	/// </summary>

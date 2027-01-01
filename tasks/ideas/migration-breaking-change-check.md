@@ -31,7 +31,7 @@ Came up 2026-11-06 in the discussion of 0096-46 (remove undo scripts).
 - 2026-11-06, maintainer: each migration version is compared with the version before it, not with the previous release. A migration must not break the application on its own; a chain of such migrations does not break it either. This holds because every rule above allows only additions and widenings, and those compose. A column added in version 5 and dropped in version 6 of one release is reported: its drop goes to a breaking script.
 
 ## Open questions
-- [ ] Code has no versions: it is deployed by state after all migrations, and on the empty database of the deployment test there is no earlier code to compare its signatures with. Where does "before" come from for code? (a) The scripts of the previous release: an optional path given to the fixture (CI checks out the last tag), deployed first, then the release; without the path the code check is skipped with a message. It also lifts the known limit of `[SqlDeployFact]` that dropping an `_v1` that really exists is not tested (`docs/llms-full.txt` §13.3). (b) A contract file in the repository with the signatures of procedures and functions (like `PublicAPI.Shipped.txt` of the .NET API analyzers), compared with the deployed code; it works without CI, but a changed line in it, a breaking change, is caught only in review.
+- [ ] Code has no versions: it is deployed by state after all migrations, and on the empty database of the deployment test there is no earlier code to compare its signatures with. Where does "before" come from for code? (a) The scripts of the previous release: an optional path given to the fixture (CI checks out the last tag), deployed first, then the release; without the path the code check is skipped with a message. It also lifts the known limit of `[SqlDeployFact]` that dropping an `_v1` that really exists is not tested (`docs/llms/test-frameworks.md` §13.3). (b) A contract file in the repository with the signatures of procedures and functions (like `PublicAPI.Shipped.txt` of the .NET API analyzers), compared with the deployed code; it works without CI, but a changed line in it, a breaking change, is caught only in review.
 - [ ] Error or warning? An error needs a way to accept a known change: a comment in the script, a list in the settings, a setting of the version?
 - [ ] New check, unique and foreign key constraints may reject rows the old application writes. Report them, as a warning?
 - [ ] The snapshot compares the definition text of procedures and functions, not their parameters or results. Parameters come from the catalog (`sys.parameters`, `pg_proc`); results from `sys.dm_exec_describe_first_result_set_for_object` on SQL Server and the return type on PostgreSQL (not verified).
@@ -48,15 +48,15 @@ Steps:
 4. `DeployParameters.Breaking` of N+1, then the tests of N+1, and the breaking phase again with the schema check, as now. The tests of N do not run after the breaking phase: it drops what N uses.
 
 What it catches that the deployment test on an empty database does not:
-- the contract of an object changed in place, without the next version name (rule 14 of `docs/llms-full.txt`): the test of N calls the object with the old parameters or expects the old result columns;
+- the contract of an object changed in place, without the next version name (rule 14 of `docs/llms.txt`): the test of N calls the object with the old parameters or expects the old result columns;
 - a migration that breaks the code of N: `GetUser_v1` stays in the database and runs on the new schema;
-- a breaking script that drops an `_v1` that really exists (the known limit of `[SqlDeployFact]`, `docs/llms-full.txt` §13.3);
+- a breaking script that drops an `_v1` that really exists (the known limit of `[SqlDeployFact]`, `docs/llms/test-frameworks.md` §13.3);
 - what an incremental deployment does: the code of N+1 over the code of N, the migrations of N+1 over those of N, as production does.
 
 Limits:
 - A test of N fails on a change that does not break the application: a test that reads a table with `select *` and `rows` fails on an added column, and so does an `insert` without a column list in its arrange. Tests through procedures and functions (the "database as a service" model) do not depend on the columns of tables; tests of tables do.
 - A bug fix in N+1 changes behavior on purpose, and the test of N that checked the old behavior fails. It needs a way to accept it, the same question as "Error or warning?" above.
-- Data: the tests of N run in rolled-back transactions, so the tables are empty when N+1 is deployed. Data migrations stay for `migration-step-tests.md`.
+- Data: the tests of N run in rolled-back transactions, so the tables are empty when N+1 is deployed. Data migrations stay for `tasks/done/0099-16-migration-tests.md`.
 - CI gives the scripts of N: a checkout of the last tag, deployed with `SetScriptsFolder`. The SQL project assembly of N next to the one of N+1 in one process needs an `AssemblyLoadContext` of its own (not verified), so a folder is simpler. Without the scripts of N the step is skipped with a message.
 
 Open questions:
@@ -65,9 +65,12 @@ Open questions:
 - [ ] Which tests of N run: all of them, or only the tests in `Code/` next to the interface objects, so that tests of tables give no false failures?
 - [ ] Together with the schema diff of this idea, or the tests of N alone first (no new comparison code)?
 
+## Notes
+- 2026-12-24, proposal of an agent that went through the testing features as a user (chat with the maintainer), not decided: the SQL tests of the previous release first, as a recipe in the docs, when the public API is enough for it (the open question above, still not verified). Not the schema diff: it needs many rules and a way to accept exceptions, and the tests of the previous release check behavior too.
+
 ## Depends on
 - `tasks/done/0096-32-undo-test-schema-compare.md` (the schema snapshot and its diff: missing, extra, changed)
 - `tasks/0096-46-remove-undo.md` (why: a rollback relies on expand/contract)
 
 ## See also
-- `tasks/ideas/migration-step-tests.md`: tests of each step of a version on prepared data; it deploys the versions one by one too
+- `tasks/done/0099-16-migration-tests.md`: tests of a migration on prepared data; it has a deployment up to a version, internal (`ProjectSnapshot.UpToMigration`)

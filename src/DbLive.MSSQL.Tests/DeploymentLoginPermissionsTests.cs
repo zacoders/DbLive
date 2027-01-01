@@ -1,5 +1,4 @@
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.MSSQL.Tests;
 /// itself, also when the schema dblive belongs to dbo (an administrator deployed the database first, or DbLive 1.5 did, or an
 /// administrator created the empty schema).
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class DeploymentLoginPermissionsTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {

@@ -58,6 +58,11 @@ public class UnitTestResultCheckerRowCountTests
 		Assert.Equal(
 		"""
 		Expected 2 row(s), but 3 received.
+		Columns: Test: nvarchar(128)
+		Actual rows:
+		[Row 1]> "row1"
+		[Row 2]> "row2"
+		[Row 3]> "row3"
 		""", validationResult.Output);
 	}
 
@@ -89,6 +94,10 @@ public class UnitTestResultCheckerRowCountTests
 		Assert.Equal(
 		"""
 		Expected 1 row(s), but 2 received.
+		Columns: Test: nvarchar(128)
+		Actual rows:
+		[Row 1]> "row1"
+		[Row 2]> "row2"
 		""", validationResult.Output);
 	}
 

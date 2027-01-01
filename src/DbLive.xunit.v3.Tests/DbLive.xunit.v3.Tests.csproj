@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- The tests of the package DbLive.xunit.v3, on substitutes, without Docker. The SQL tests and the deployment tests on a
+	     database server are in the demos: src/Demo/DemoMSSQL.Tests and the others. xunit v3 test projects are executables. -->
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<OutputType>Exe</OutputType>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<IsPackable>false</IsPackable>
+		<NoWarn>IDE0058</NoWarn>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.NET.Test.Sdk" />
+		<!-- xunit.v3 without Microsoft.Testing.Platform: see the comment in src/Directory.Packages.props. -->
+		<PackageReference Include="xunit.v3.mtp-off" />
+		<PackageReference Include="xunit.runner.visualstudio">
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+			<PrivateAssets>all</PrivateAssets>
+		</PackageReference>
+		<PackageReference Include="NSubstitute" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\DbLive.xunit.v3\DbLive.xunit.v3.csproj" />
+		<!-- The data of SqlFactDiscovererTests, nothing is deployed: DemoMSSQL has many SQL tests, DemoMSSQLEmpty has one.
+		     Both have the ProjectDir metadata. -->
+		<ProjectReference Include="..\Demo\DemoMSSQL\DemoMSSQL.csproj" />
+		<ProjectReference Include="..\Demo\DemoMSSQLEmpty\DemoMSSQLEmpty.csproj" />
+	</ItemGroup>
+
+	<!-- The data of SqlFactDiscovererTests too: Scripts makes this assembly a SQL project without the ProjectDir metadata,
+	     which no demo is. -->
+	<ItemGroup>
+		<EmbeddedResource Include="Scripts\**\*" LogicalName="DbLive/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<AssemblyAttribute Include="System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="Xunit" />
+		<Using Include="NSubstitute" />
+	</ItemGroup>
+
+</Project>

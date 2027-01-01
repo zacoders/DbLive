@@ -1,14 +1,12 @@
 using DbLive.Adapter;
 using Npgsql;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
 /// <summary>
 /// Without the check, Enlist=false failed every script in a transaction with DbLiveTransactionEndedException (verified). Pooling=false
-/// works on PostgreSQL: Npgsql keeps the connection of a transaction for the next connection opened in it.
+/// works on PostgreSQL: DbLive keeps one connection open for a transaction.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class ConnectionStringSettingsTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

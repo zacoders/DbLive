@@ -19,6 +19,9 @@ public class MigrationsSaverTests
 		// Assert
 		mockSet.Logger.Received(1)
 			.Information("Saving migration items.");
+
+		// its class is the category of its events, as in the other phases.
+		mockSet.Logger.Received(1).ForContext(typeof(MigrationsSaver));
 	}
 
 	[Fact]

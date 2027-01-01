@@ -1,4 +1,3 @@
-using DbLive.xunit.SqlTest;
 using Microsoft.Extensions.DependencyInjection;
 using System.Reflection;
 using System.Text.Json;
@@ -19,7 +18,7 @@ public class EmbeddedScriptsParityTests
 	public async Task Project_from_dll_equals_project_from_source_folder(string assemblyName)
 	{
 		Assembly assembly = Assembly.Load(assemblyName);
-		string sourceFolder = SqlFactDiscoverer.GetSourceScriptsPath(assembly)!;
+		string sourceFolder = DbLiveSqlTests.GetSourceScriptsPath(assembly)!;
 
 		using DbLiveBuilder fromDll = new DbLiveBuilder().SetProject(assembly);
 		using DbLiveBuilder fromFolder = new DbLiveBuilder().SetScriptsFolder(sourceFolder);

@@ -51,6 +51,7 @@ internal class SettingsAccessor(IScriptSource scriptSource) : ISettingsAccessor
 
 		try
 		{
+			CheckNoTestFilePatterns(settingsJson);
 			// an empty file gives the defaults, as an empty item settings file does.
 			DbLiveSettings settings = SettingsTools.GetSettings<DbLiveSettings>(settingsJson);
 			CheckProjectIdLength(settings.ProjectId);
@@ -59,6 +60,26 @@ internal class SettingsAccessor(IScriptSource scriptSource) : ISettingsAccessor
 		catch (JsonException e)
 		{
 			throw new InvalidProjectSettingsException(settingsPath, e.Message, e);
+		}
+	}
+
+	/// <summary>
+	/// The setting of DbLive 2 with the names of the tests of the Code folder. The error of an unknown key would make the user delete the
+	/// key alone, and then the tests with other names are deployed as code: with <c>["*_test.sql"]</c> the name <c>get_user_test.sql</c>
+	/// has no word that shows a test.
+	/// </summary>
+	/// <exception cref="JsonException"/>
+	private static void CheckNoTestFilePatterns(string settingsJson)
+	{
+		const string key = "TestFilePatterns";
+
+		if (SettingsTools.HasKey(settingsJson, key))
+		{
+			const string path = $"$.{key}";
+			throw new JsonException(
+				$"The key '{key}' is removed, the names of the tests are fixed. First rename every file of the Code folder that matches its patterns "
+				+ $"to '<name>.test.sql', then delete the key: a test under another name would be deployed as code. Path: {path}.",
+				path, null, null);
 		}
 	}
 

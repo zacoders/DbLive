@@ -1,5 +1,4 @@
 using DbLive.Adapter;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -7,7 +6,6 @@ namespace DbLive.MSSQL.Tests;
 /// Code files are deployed in parallel, and a file that fails is retried in the next round, after every file of its round finished.
 /// A file is then not retried while the file it needs still runs on another worker.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CodeRetryRoundsTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

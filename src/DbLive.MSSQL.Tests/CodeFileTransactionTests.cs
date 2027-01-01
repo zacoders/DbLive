@@ -1,5 +1,4 @@
 using DbLive.Adapter;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -7,7 +6,6 @@ namespace DbLive.MSSQL.Tests;
 /// Outside the deployment transaction a code file runs in a transaction of its own: a file whose later <c>GO</c> batch fails leaves
 /// none of its batches applied. A file with In-Memory OLTP DDL runs without one: SQL Server does not allow that DDL in a transaction.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CodeFileTransactionTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

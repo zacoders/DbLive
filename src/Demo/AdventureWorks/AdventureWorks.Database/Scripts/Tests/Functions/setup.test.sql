@@ -1,5 +1,5 @@
-
-
+-- Three products with their price history, for the tests of the price functions. A product has several prices, one after another,
+-- and the last one is its price of today. The other rows are here because a product refers to them.
 
 insert into Production.UnitMeasure ( UnitMeasureCode, Name, ModifiedDate)
 values ( 'CM', 'CM', sysutcdatetime() )

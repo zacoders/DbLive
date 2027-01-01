@@ -3,7 +3,6 @@ using DbLive.MSSQL;
 using DbLive.xunit;
 using System.Reflection;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace AdventureWorks.Tests;
 
@@ -32,7 +31,5 @@ public class LocalDeployTests(ITestOutputHelper _output)
 				DeployMigrations = true
 			}
 		);
-
-		await builder.CreateTester().RunAllTestsAsync();
 	}
 }

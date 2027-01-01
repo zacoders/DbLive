@@ -1,0 +1,55 @@
+/*
+	The new application writes the new table, while the previous version of the application, still running or back after a rollback,
+	reads the old column: the sync trigger of dbo.PersonPhones copies the changes of the primary phone back.
+	Here the phones of existing persons change. New persons: 007.new-app-inserts-are-synced.test.sql
+*/
+
+---------------------------------------------------------
+-- Arrange
+---------------------------------------------------------
+
+-- persons 10001-10004: 007.setup.test.sql, their phones are moved by 007.migration.sql
+
+
+---------------------------------------------------------
+-- Act
+---------------------------------------------------------
+
+-- changed
+update dbo.PersonPhones set PhoneNumber = '+1-202-555-0121' where PersonId = 10001 and IsPrimary = 1;
+
+-- added
+insert into dbo.PersonPhones ( PersonId, PhoneNumber, IsPrimary, CreatedUtc, ModifiedUtc )
+values ( 10002, '+1-202-555-0122', 1, '2026-01-03', '2026-01-03' );
+
+-- removed
+delete from dbo.PersonPhones where PersonId = 10003 and IsPrimary = 1;
+
+-- a second phone, which becomes the primary one
+insert into dbo.PersonPhones ( PersonId, PhoneNumber, IsPrimary, CreatedUtc, ModifiedUtc )
+values ( 10004, '+1-202-555-0124', 0, '2026-01-03', '2026-01-03' );
+
+update dbo.PersonPhones set IsPrimary = 1 - IsPrimary where PersonId = 10004;
+
+
+---------------------------------------------------------
+-- Assert
+---------------------------------------------------------
+
+-- Actual
+select p.PersonId, p.PhoneNumber as OldColumn, pp.PhoneNumber, pp.IsPrimary
+from dbo.Person p
+	left join dbo.PersonPhones pp on pp.PersonId = p.PersonId
+where p.PersonId > 10000;
+
+select 'rows-unordered' as assert;
+
+-- Expected
+select PersonId, OldColumn, PhoneNumber, cast(IsPrimary as bit) as IsPrimary
+from ( values
+	  ( 10001, '+1-202-555-0121', '+1-202-555-0121', 1 ) -- changed
+	, ( 10002, '+1-202-555-0122', '+1-202-555-0122', 1 ) -- added
+	, ( 10003, null, null, null )                        -- removed
+	, ( 10004, '+1-202-555-0124', '+1-202-555-0104', 0 ) -- the first phone, not the primary one any more
+	, ( 10004, '+1-202-555-0124', '+1-202-555-0124', 1 ) -- the second phone, which became the primary one
+) v ( PersonId, OldColumn, PhoneNumber, IsPrimary );

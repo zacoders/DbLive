@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using Npgsql;
-using Xunit.Extensions.AssemblyFixture;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -12,7 +11,7 @@ namespace DbLive.PostgreSQL.Tests;
 /// </summary>
 /// <param name="dbName">A fixed name instead of a random one.</param>
 public abstract class PostgreSqlDbTests(PostgreSqlFixture fixture, ITestOutputHelper output, bool createDb = true, string? dbName = null)
-	: IAssemblyFixture<PostgreSqlFixture>, IAsyncLifetime
+	: IAsyncLifetime
 {
 	protected PostgreSqlFixture Fixture { get; } = fixture;
 
@@ -24,7 +23,7 @@ public abstract class PostgreSqlDbTests(PostgreSqlFixture fixture, ITestOutputHe
 
 	protected string DbName => new NpgsqlConnectionStringBuilder(DbCnnString).Database!;
 
-	public virtual async Task InitializeAsync()
+	public virtual async ValueTask InitializeAsync()
 	{
 		if (!createDb) return;
 
@@ -33,7 +32,7 @@ public abstract class PostgreSqlDbTests(PostgreSqlFixture fixture, ITestOutputHe
 		await builder.GetRequiredService<IDbLiveDA>().CreateDBAsync();
 	}
 
-	public virtual async Task DisposeAsync()
+	public virtual async ValueTask DisposeAsync()
 	{
 		await using DbLiveBuilder builder = CreateBuilder();
 		await builder.GetRequiredService<IDbLiveDA>().DropDbAsync();

@@ -5,7 +5,7 @@ namespace DbLive.Tests.Common;
 
 /// <summary>
 /// The time spans of settings.json and of the item settings files. DbLive reads them with its own converter, not with the
-/// one of the runtime, so these tests on net8.0 hold on net9.0 and net10.0 too.
+/// one of System.Text.Json.
 /// </summary>
 public class TimeSpanSettingConverterTests
 {
@@ -35,7 +35,7 @@ public class TimeSpanSettingConverterTests
 	}
 
 	[Theory]
-	// the short forms of the .NET format c: .NET 9 and later read "60" as 60 days and "02:00" as 2 hours, .NET 8 rejects them.
+	// the short forms of the .NET format c: System.Text.Json reads "60" as 60 days and "02:00" as 2 hours.
 	[InlineData("\"60\"")]
 	[InlineData("\"02:00\"")]
 	[InlineData("\"1.02:03\"")]

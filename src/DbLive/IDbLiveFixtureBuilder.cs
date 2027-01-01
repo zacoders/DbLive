@@ -10,8 +10,9 @@ namespace DbLive;
 public interface IDbLiveFixtureBuilder
 {
 	/// <summary>
-	/// A new builder with the provider, the connection string of a new database and the project. Called once per fixture;
-	/// the fixture disposes the builder at the end, so never return the same builder twice.
+	/// A new builder with the provider, the connection string of a new database and the project. Called once per fixture, and once more
+	/// for each test of a migration, which needs a database of its own. The caller creates the database and disposes the builder, so
+	/// return a new builder with another database name on every call.
 	/// </summary>
 	Task<DbLiveBuilder> GetBuilderAsync();
 

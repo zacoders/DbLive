@@ -20,7 +20,7 @@ internal interface IDbLiveProject
 	Task<IReadOnlyList<CodeGroup>> GetCodeGroupsAsync();
 
 	/// <summary>
-	/// Breaking scripts of the Code folder and its subfolders (<c>breaking.sql</c>, <c>b.sql</c>, <c>*.breaking.sql</c>, <c>*.b.sql</c>),
+	/// Breaking scripts of the Code folder and its subfolders (<c>breaking.sql</c>, <c>*.breaking.sql</c>),
 	/// sorted by relative path, ordinal, ignoring case. They are not code items and not tests.
 	/// </summary>
 	Task<IReadOnlyList<GenericItem>> GetCodeBreakingItemsAsync();
@@ -29,6 +29,12 @@ internal interface IDbLiveProject
 	/// Tests of the Tests folder, then tests of the Code folder, each sorted by relative path, ordinal, ignoring case.
 	/// </summary>
 	Task<IReadOnlyCollection<TestItem>> GetTestsAsync();
+
+	/// <summary>
+	/// The tests of the migrations, <c>&lt;version&gt;.&lt;name&gt;.test.sql</c> of the Migrations folder, each with the data of its
+	/// version, sorted by relative path, ordinal, ignoring case. Not among <see cref="GetTestsAsync"/>: each runs in a database of its own.
+	/// </summary>
+	Task<IReadOnlyList<MigrationTestItem>> GetMigrationTestsAsync();
 
 	/// <summary>
 	/// Gets list of items from the folder and its subfolders.

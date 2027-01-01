@@ -6,8 +6,6 @@ internal class DbLiveSettings
 
 	public TranIsolationLevel TransactionIsolationLevel { get; init; } = TranIsolationLevel.ReadCommitted;
 
-	public List<string> TestFilePatterns { get; init; } = ["test.*.sql", "t.*.sql", "*.test.sql", "*.t.sql"];
-
 	public TranIsolationLevel TestsTransactionIsolationLevel { get; init; } = TranIsolationLevel.Serializable;
 
 	public string BeforeDeployFolder { get; init; } = "BeforeDeploy";
@@ -39,7 +37,11 @@ internal class DbLiveSettings
 	internal bool LogSelfDeploy { get; set; } = false;
 
 	public int NumberOfThreadsForCodeDeploy { get; set; } = 10;
-	public int NumberOfThreadsForTestsRun { get; set; } = 10;
+
+	/// <summary>
+	/// 1: a small SQL test takes milliseconds, and tests that share tables deadlock when they run in parallel, which costs seconds.
+	/// </summary>
+	public int NumberOfThreadsForTestsRun { get; set; } = 1;
 
 	/// <summary>
 	/// Optional project identity. When set, binds the target database on first deploy

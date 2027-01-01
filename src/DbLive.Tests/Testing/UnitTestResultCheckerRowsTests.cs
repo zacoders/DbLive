@@ -108,6 +108,8 @@ public class UnitTestResultCheckerRowsTests
 			Columns does not match:
 			Expected columns: Test: nvarchar(30)
 			Actual columns:   Test: nvarchar(128)
+			Actual rows:
+			[Row 1]> "some string value"
 			"""
 			, validationResult.Output
 		);
@@ -142,11 +144,8 @@ public class UnitTestResultCheckerRowsTests
 		Assert.False(validationResult.IsValid);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: Test: nvarchar(30)
-			[Row 1]>
-			Expected values: "some different value"
-			Actual values:   "some string value"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] Test: expected "some different value", actual "some string value"
 			"""
 			, validationResult.Output
 		);
@@ -238,6 +237,10 @@ public class UnitTestResultCheckerRowsTests
 		Assert.Equal(
 			"""
 			Expected 1 row(s), but 3 received.
+			Columns: Id: int
+			Actual rows not expected: 2
+			[Row 2]> 2
+			[Row 3]> 3
 			"""
 			, validationResult.Output
 		);
@@ -267,6 +270,9 @@ public class UnitTestResultCheckerRowsTests
 		Assert.Equal(
 			"""
 			Expected 2 row(s), but 1 received.
+			Columns: Id: int
+			Expected rows not found: 1
+			[Row 2]> 2
 			"""
 			, validationResult.Output
 		);
@@ -302,6 +308,9 @@ public class UnitTestResultCheckerRowsTests
 		Assert.Equal(
 			"""
 			Expected 1 result set(s), but 2 received.
+			Actual result sets:
+			[Result set 1] 1 row(s), columns: Id: int
+			[Result set 2] 1 row(s), columns: Name: nvarchar(10)
 			"""
 			, validationResult.Output
 		);
@@ -337,6 +346,8 @@ public class UnitTestResultCheckerRowsTests
 		Assert.Equal(
 			"""
 			Expected 2 result set(s), but 1 received.
+			Actual result sets:
+			[Result set 1] 1 row(s), columns: Id: int
 			"""
 			, validationResult.Output
 		);
@@ -401,6 +412,9 @@ public class UnitTestResultCheckerRowsTests
 			"""
 			Result set 2:
 			Expected 1 row(s), but 2 received.
+			Columns: Name: nvarchar(10)
+			Actual rows not expected: 1
+			[Row 2]> "b"
 			"""
 			, validationResult.Output
 		);
@@ -570,7 +584,7 @@ public class UnitTestResultCheckerRowsTests
 
 		SqlResult mainResult = new(
 			sqlColumns: columns,
-			resultRows: [new SqlRow(1, 150.0m, new[] { 1, 3 }, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified), "O'Brien Ж", PhysicalAddress.Parse("00-11-22-33-44-55"))]
+			resultRows: [new SqlRow(1, 150.0m, new[] { 1, 3 }, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified), "O'Brien Я", PhysicalAddress.Parse("00-11-22-33-44-66"))]
 		);
 
 		SqlResult expectedResult = new(
@@ -594,11 +608,8 @@ public class UnitTestResultCheckerRowsTests
 		Assert.False(validationResult.IsValid);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: N: int,D: numeric,A: integer[],T: timestamptz,S: text,M: macaddr
-			[Row 1]>
-			Expected values: null, 150.00, [1,2], "2026-01-01T00:00:00Z", "O'Brien Ж", "001122334455"
-			Actual values:   1, 150.0, [1,3], "2026-01-01T00:00:00", "O'Brien Ж", "001122334455"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] N: expected null, actual 1; D: expected 150.00, actual 150.0; A: expected [1,2], actual [1,3]; T: expected "2026-01-01T00:00:00Z", actual "2026-01-01T00:00:00"; S: expected "O'Brien Ж", actual "O'Brien Я"; M: expected "001122334455", actual "001122334466"
 			"""
 			, validationResult.Output
 		);

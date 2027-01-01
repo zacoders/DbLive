@@ -3,7 +3,6 @@ using DbLive.Deployers.Folder;
 using DbLive.Deployers.Migrations;
 using DbLive.Testing;
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -12,8 +11,8 @@ namespace DbLive.MSSQL.Tests;
 /// The timeout of a script is the timeout of the whole file, not of each <c>GO</c> batch: each batch gets the time left of the file as
 /// its command timeout. A script that runs out of it fails with <see cref="ExecutionTimeoutException"/>; the timeout error of SqlClient
 /// (SqlException -2 "Execution Timeout Expired") is its inner exception, and there is none when the time ran out between two batches.
+/// DbLive cancels a SQL test when its time runs out: the inner exception is the cancel then.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CommandTimeoutTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {
@@ -55,6 +54,48 @@ public class CommandTimeoutTests(SqlServerIntegrationFixture fixture, ITestOutpu
 		Assert.False(result.IsSuccess);
 		Assert.Contains($"{TimeoutMessage} 00:00:01.", result.ErrorMessage);
 		Assert.Contains($"{TimeoutMessage} 00:00:01.", result.Output);
+		_ = Assert.IsType<ExecutionTimeoutException>(result.Exception);
+	}
+
+	// 0.8 seconds each. raiserror with nowait sends the result set: SQL Server keeps a small one until the end of the batch.
+	private const string TwoResultSets = """
+		select 1 as x; raiserror( '', 0, 1 ) with nowait; waitfor delay '00:00:00.8';
+		select 2 as x; raiserror( '', 0, 1 ) with nowait; waitfor delay '00:00:00.8';
+		""";
+
+	// a row takes about 0.1 seconds of CPU time, all 60 several seconds. SQL Server sends a row when it is ready: two do not fit into a
+	// network packet.
+	// A row must take less than the timeout, also on a busy machine: the command timeout alone would stop a longer one.
+	private const string SlowRows = """
+		select n.value, replicate( 'x', 8000 ) as filler, c.cnt
+		from generate_series( 1, 60 ) n
+		cross apply (
+			select count_big(*) as cnt
+			from ( select top ( 600 ) object_id from sys.all_columns ) a
+			cross join ( select top ( 600 ) object_id from sys.all_columns ) b
+			where checksum( a.object_id, b.object_id, n.value ) <> 0
+		) c
+		option ( maxdop 1, loop join, force order );
+		""";
+
+	// 1003: SqlClient starts the command timeout again in every call of the reader. The first test passed after 1.6 seconds, the second one
+	// ran to its end and failed then with the timeout of its transaction, 2 seconds, which does not stop a script.
+	[Theory]
+	[InlineData(TwoResultSets)]
+	[InlineData(SlowRows)]
+	public async Task Timeout_of_a_sql_test_is_of_the_whole_file_whatever_it_returns(string script)
+	{
+		using TempProject project = new TempProject()
+			.AddFile("settings.json", """{ "UnitTestItemTimeout": "00:00:01" }""")
+			.AddFile("Tests/slow.sql", $"{script}\nselect 'no-error' as assert;");
+
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+
+		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/slow.sql");
+
+		Assert.False(result.IsSuccess);
+		Assert.Equal($"{TimeoutMessage} 00:00:01.", result.ErrorMessage);
 		_ = Assert.IsType<ExecutionTimeoutException>(result.Exception);
 	}
 

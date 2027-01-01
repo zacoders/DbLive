@@ -2,7 +2,6 @@ using Dapper;
 using DbLive.Adapter;
 using DbLive.PostgreSQL;
 using DbLive.Project;
-using System.Diagnostics.CodeAnalysis;
 using Testcontainers.PostgreSql;
 
 namespace DbLive.MSSQL.Tests;
@@ -12,7 +11,6 @@ namespace DbLive.MSSQL.Tests;
 /// with a database on each. The settings of Dapper are global for the process, and the providers change none of them: a
 /// <see cref="DateTime"/> sent to PostgreSQL as <c>datetime2</c> is a <c>timestamp without time zone</c>, and Npgsql rejects a UTC value for it.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlServerAndPostgreSqlInOneProcessTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {
@@ -24,7 +22,7 @@ public class SqlServerAndPostgreSqlInOneProcessTests(SqlServerIntegrationFixture
 		using TempProject msSqlProject = new TempProject()
 			.AddFile("Migrations/001.migration.sql", "create table dbo.t1 ( id int not null );")
 			.AddFile("Code/dbo/v1.sql", "create or alter view dbo.v1 as select 1 as x;")
-			.AddFile("Tests/t1.sql", "select 1 as x;")
+			.AddFile("Tests/t1.sql", "select 1 as x; select 'no-error' as assert;")
 			.AddFile("AfterDeploy/a.sql", "select 1 as x;");
 
 		DbLiveBuilder msSql = CreateBuilder(msSqlProject);
@@ -32,13 +30,13 @@ public class SqlServerAndPostgreSqlInOneProcessTests(SqlServerIntegrationFixture
 		await msSql.CreateDeployer().DeployAsync(CreateAndDeploy);
 		await msSql.CreateTester().RunAllTestsAsync();
 
-		await using PostgreSqlContainer container = new PostgreSqlBuilder("postgres:18").Build();
+		await using PostgreSqlContainer container = new PostgreSqlBuilder("postgres:19").Build();
 		await container.StartAsync();
 
 		using TempProject pgProject = new TempProject()
 			.AddFile("Migrations/001.migration.sql", "create table t1 ( id int not null );")
 			.AddFile("Code/v1.sql", "create or replace view v1 as select 1 as x;")
-			.AddFile("Tests/t1.sql", "select 1 as x;")
+			.AddFile("Tests/t1.sql", "select 1 as x; select 'no-error' as assert;")
 			.AddFile("AfterDeploy/a.sql", "select 1 as x;");
 
 		DbLiveBuilder pg = new DbLiveBuilder()

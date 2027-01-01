@@ -2,6 +2,45 @@ namespace DbLive.Tests.Testing;
 
 public class DbLiveTesterTests
 {
+	// without the check a test passed, and its rollback aborted the transaction of the caller (verified on PostgreSQL).
+	[Fact]
+	public async Task Transaction_of_the_caller_stops_the_run_of_all_tests_before_anything_else()
+	{
+		MockSet mockSet = new();
+		DbLiveTester tester = mockSet.CreateUsingMocks<DbLiveTester>();
+
+		Task run;
+		using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+		{
+			run = tester.RunAllTestsAsync();
+		}
+
+		NotSupportedException ex = await Assert.ThrowsAsync<NotSupportedException>(() => run);
+
+		Assert.StartsWith("RunAllTestsAsync was called inside a transaction of the calling code", ex.Message);
+		Assert.Empty(mockSet.DbLiveDA.ReceivedCalls());
+		Assert.Empty(mockSet.UnitTestsRunner.ReceivedCalls());
+	}
+
+	[Fact]
+	public async Task Transaction_of_the_caller_stops_one_test_before_anything_else()
+	{
+		MockSet mockSet = new();
+		DbLiveTester tester = mockSet.CreateUsingMocks<DbLiveTester>();
+
+		Task run;
+		using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+		{
+			run = tester.RunTestAsync(_ => { }, "Tests/a.test.sql");
+		}
+
+		NotSupportedException ex = await Assert.ThrowsAsync<NotSupportedException>(() => run);
+
+		Assert.StartsWith("RunTestAsync was called inside a transaction of the calling code", ex.Message);
+		Assert.Empty(mockSet.DbLiveProject.ReceivedCalls());
+		Assert.Empty(mockSet.UnitTestItemRunner.ReceivedCalls());
+	}
+
 	[Fact]
 	public async Task RunTest()
 	{
@@ -219,6 +258,33 @@ public class DbLiveTesterTests
 		_ = await Assert.ThrowsAsync<InvalidOperationException>(tester.RunAllTestsAsync);
 
 		await mockSet.UnitTestsRunner.DidNotReceive().RunAllTestsAsync();
+	}
+
+	/// <summary>This tester has one database, which may be any: it creates no other one on that server.</summary>
+	[Fact]
+	public async Task RunTest_refuses_a_test_of_a_migration()
+	{
+		MockSet mockSet = new();
+		mockSet.DbLiveProject.GetTestsAsync().Returns([]);
+		mockSet.DbLiveProject.GetMigrationTestsAsync().Returns([
+			new MigrationTestItem
+			{
+				Version = 7,
+				Name = "007.phones.test.sql",
+				FileData = GetFileData("Migrations/007.phones.test.sql"),
+				SetupFileData = GetFileData("Migrations/007.setup.test.sql")
+			}
+		]);
+		DbLiveTester tester = mockSet.CreateUsingMocks<DbLiveTester>();
+
+		NotSupportedException ex = await Assert.ThrowsAsync<NotSupportedException>(() => tester.RunTestAsync(_ => { }, @"migrations\007.phones.test.sql"));
+
+		Assert.StartsWith(@"'migrations\007.phones.test.sql' is a test of a migration. It needs a new database", ex.Message);
+		Assert.Empty(mockSet.DbLiveDA.ReceivedCalls());
+		Assert.Empty(mockSet.UnitTestItemRunner.ReceivedCalls());
+
+		// the data of the tests is not a test.
+		_ = await Assert.ThrowsAsync<KeyNotFoundException>(() => tester.RunTestAsync(_ => { }, "Migrations/007.setup.test.sql"));
 	}
 
 	[Fact]

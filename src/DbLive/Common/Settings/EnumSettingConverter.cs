@@ -2,11 +2,10 @@ namespace DbLive.Common.Settings;
 
 /// <summary>
 /// An enum key of <c>settings.json</c> and of the item settings files: a JSON string that is the name of a value, in any
-/// case (<c>"None"</c>, <c>"none"</c>). Everything else is an error, the same on every target framework.
-/// <see cref="JsonStringEnumConverter"/> takes more and keeps a value that the enum does not define (verified on net8.0,
-/// net9.0 and net10.0): a number (<c>3</c>), a number in a string (<c>"3"</c>, on .NET 8 also with
-/// <c>allowIntegerValues: false</c>) and names joined by a comma (<c>"Migration, None"</c> is 3, also for an enum without
-/// <c>[Flags]</c>). <c>"TransactionWrapLevel": 3</c> ran every migration without a transaction. A defined number is an error
+/// case (<c>"None"</c>, <c>"none"</c>). Everything else is an error.
+/// <see cref="JsonStringEnumConverter"/> takes more and keeps a value that the enum does not define (verified on net10.0):
+/// a number (<c>3</c>), a number in a string (<c>"3"</c>) and names joined by a comma (<c>"Migration, None"</c> is 3, also
+/// for an enum without <c>[Flags]</c>). <c>"TransactionWrapLevel": 3</c> ran every migration without a transaction. A defined number is an error
 /// too: the enums are internal, so their numbers are not documented, and <c>2</c> meant as the second value is <c>None</c>.
 /// </summary>
 internal sealed class EnumSettingConverter : JsonConverterFactory

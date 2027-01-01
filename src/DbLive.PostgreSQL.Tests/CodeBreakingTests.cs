@@ -1,7 +1,6 @@
 using DbLive.Adapter;
 using DbLive.Deployers.Migrations;
 using Microsoft.Extensions.DependencyInjection;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -10,7 +9,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// The contract of a function changes: its file creates get_user_v2 instead of get_user_v1, and a breaking script of the Code folder
 /// drops get_user_v1 in the breaking phase. Each test deploys the builds of consecutive releases from one folder.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CodeBreakingTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

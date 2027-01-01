@@ -13,8 +13,7 @@ public class SqlTestingTests
 			new DbLiveSettings
 			{
 				TestsFolder = "Tests",
-				CodeFolder = "Code",
-				TestFilePatterns = ["*.test.sql"]
+				CodeFolder = "Code"
 			}
 		);
 

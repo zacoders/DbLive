@@ -10,13 +10,27 @@ internal class UnitTestItemRunner(
 	internal const string TransactionEndedMessage =
 		"The transaction of the test ended before the test did: the test, its setup.test.sql or the code they call ran ROLLBACK or COMMIT, "
 		+ "for example a CATCH block with 'if @@trancount > 0 rollback' on SQL Server, or COMMIT in the test on PostgreSQL. "
-		+ "DbLive rolled back what ran after it; what a COMMIT committed stays in the database. "
+		+ "What a COMMIT committed stays in the database, and on SQL Server also what the test or the code it calls wrote after the end of the transaction. "
 		+ "Code called inside a transaction must not end it: on an error it rolls back to a savepoint of its own (save transaction).";
+
+	internal const string TransactionCommittedMessage =
+		"The transaction of the test ended before the test did: the test, its setup.test.sql or the code they call ran COMMIT, "
+		+ "on PostgreSQL COMMIT or ROLLBACK, and then came the error below. "
+		+ "For example a procedure with 'if @@trancount > 0 commit' on SQL Server, or COMMIT in the test. "
+		+ "What was committed stays in the database, where other tests see it, "
+		+ "and on SQL Server also what the test or the code it calls wrote after the end of the transaction. "
+		+ "Code called inside a transaction commits only a transaction that it began itself.";
 
 	internal const string TransactionLeftOpenMessage =
 		"The test left a transaction open: the test, its setup.test.sql or the code they call ran BEGIN TRANSACTION without COMMIT, "
-		+ "for example a procedure that returns between them; called by an application, SQL Server fails such a procedure with Msg 266. "
+		+ "for example a procedure that returns between them, which SQL Server fails with Msg 266, also when an application calls it. "
 		+ "DbLive rolled back the transaction of the test. Code that begins a transaction commits it on every path before it returns.";
+
+	internal const string CaughtUncommittableErrorMessage =
+		"The test, its setup.test.sql or the code they call caught an error after which SQL Server allows only a rollback of the whole transaction: "
+		+ "any run-time error with XACT_ABORT ON, or a failed conversion. "
+		+ "Do not catch it, let it reach the caller: an error log belongs in the application. "
+		+ $"A test states the error before the act: {ExpectedError.Example};";
 
 	public async Task<TestRunResult> RunTestAsync(TestItem test)
 	{
@@ -37,17 +51,20 @@ internal class UnitTestItemRunner(
 			"The transaction of the test",
 			$"twice {nameof(DbLiveSettings.UnitTestItemTimeout)}"
 		);
+		// a scope opened in a transaction joins it, and that transaction goes on after the scope.
+		bool joinsTransaction = Transaction.Current is not null;
+		Transaction? transaction = null;
 		try
 		{
 			long transactionStarted = Stopwatch.GetTimestamp();
 			using TransactionScope _transactionScope = TransactionScopeManager.Create(testsIsolationLevel, transactionTimeout.Value);
-			using Transaction transaction = Transaction.Current!.Clone();
+			transaction = Transaction.Current!.Clone();
 
 			try
 			{
 				if (test.SetupFileData is not null)
 				{
-					await _da.ExecuteNonQueryAsync(
+					await _da.ExecuteTestSetupAsync(
 						test.SetupFileData.Content,
 						testsIsolationLevel,
 						projectSettings.UnitTestItemTimeout
@@ -55,34 +72,15 @@ internal class UnitTestItemRunner(
 					setupFileDeployed = true;
 				}
 
-				List<SqlResult> resutls = await _da.ExecuteQueryMultipleAsync(
+				List<SqlResult> results = await _da.ExecuteQueryMultipleAsync(
 					test.FileData.Content,
 					testsIsolationLevel,
 					projectSettings.UnitTestItemTimeout
 				).ConfigureAwait(false);
 
-				// the data access fails setup.test.sql and the test when they end the transaction or leave one open (the exceptions below).
-				// This check covers a transaction that ended otherwise without failing them. An exception here (a broken connection,
-				// a transaction that timed out) fails the test as well.
-				if (!await _da.IsTransactionUsableAsync().ConfigureAwait(false))
-				{
-					result.Output = TransactionEndedMessage;
-					result.ErrorMessage = TransactionEndedMessage;
-					return result;
-				}
-
-				ValidationResult compareResult = _unitTestResultChecker.ValidateTestResult(resutls);
-				if (!compareResult.IsValid)
-				{
-					result.Output = compareResult.Output;
-					result.ErrorMessage = compareResult.Output;
-					result.IsSuccess = false;
-				}
-				else
-				{
-					result.IsSuccess = true;
-					result.Output = "Success";
-				}
+				// no check of the transaction here: the data access fails setup.test.sql and the test when they end it or leave one open (the
+				// exceptions below), and when it timed out or its connection broke.
+				SetResult(result, _unitTestResultChecker.ValidateTestResult(results));
 
 				_transactionScope.Dispose(); //canceling transaction
 			}
@@ -90,39 +88,75 @@ internal class UnitTestItemRunner(
 			{
 				throw transactionTimeout.Expired(ex);
 			}
+			// the error of the test file, not of setup.test.sql, which has no TestError. The transaction is not checked after an expected
+			// error: the error may have rolled it back (SQL Server) or aborted it (PostgreSQL), and the scope rolls back the rest. A test
+			// that committed it before the error, on PostgreSQL also one that rolled it back, does not come here: the data access throws
+			// DbLiveTransactionEndedException.
+			catch (DbLiveSqlException ex) when (ex.TestError is not null)
+			{
+				ValidationResult? errorResult = _unitTestResultChecker.ValidateTestError(ex, _da.Provider);
+				if (errorResult is null) throw;
+
+				SetResult(result, errorResult);
+				result.Exception = errorResult.IsValid ? null : ex;
+			}
 		}
-		catch (DbLiveTransactionEndedException)
+		catch (DbLiveTransactionEndedException ex)
 		{
-			// the message of the data access speaks of a script; this one of the test, its setup.test.sql and the code they call,
-			// as the check above.
-			result.Output = TransactionEndedMessage;
-			result.ErrorMessage = TransactionEndedMessage;
+			// the message of the data access speaks of a script; this one of the test, its setup.test.sql and the code they call.
+			string errorMessage = ex.ScriptError is null
+				? TransactionEndedMessage
+				: WithSetupFile(ex.ScriptError.WithSqlErrorOrMessage(TransactionCommittedMessage));
+			result.Output = errorMessage;
+			result.ErrorMessage = errorMessage;
+			result.Exception = ex.ScriptError;
 		}
-		catch (DbLiveTransactionLeftOpenException)
+		catch (DbLiveTransactionLeftOpenException ex)
 		{
-			result.Output = TransactionLeftOpenMessage;
-			result.ErrorMessage = TransactionLeftOpenMessage;
+			string errorMessage = ex.ScriptError?.WithSqlErrorOrMessage(TransactionLeftOpenMessage) ?? TransactionLeftOpenMessage;
+			result.Output = errorMessage;
+			result.ErrorMessage = errorMessage;
+			result.Exception = ex.ScriptError;
 		}
 		catch (Exception ex)
 		{
-			// ErrorMessage is what [SqlFact] fails with and RunAllTestsAsync logs: it names setup.test.sql when that failed,
-			// also when it ran out of time, otherwise the error reads as one of the test file.
-			string errorMessage = test.SetupFileData is not null && !setupFileDeployed
-				? $"Setup file error ({test.SetupFileData.RelativePath}): {ex.Message}"
-				: ex.Message;
+			string errorMessage = WithSetupFile(ex is DbLiveSqlException { CaughtUncommittableError: true }
+				? ex.WithSqlErrorOrMessage(CaughtUncommittableErrorMessage)
+				: ex.Message);
 
+			result.IsSuccess = false;
 			result.ErrorMessage = errorMessage;
 			result.Output = "ERROR: " + errorMessage + Environment.NewLine + result.Output;
 			result.Exception = ex;
 		}
 		finally
 		{
+			// here the scope is disposed.
+			if (transaction is not null)
+			{
+				if (!joinsTransaction) _da.OnTransactionEnded(transaction);
+				transaction.Dispose();
+			}
+
 			stopWatch.Stop();
 			result.ExecutionTimeMs = stopWatch.ElapsedMilliseconds;
 			result.CompletedUtc = _timeProvider.UtcNow();
 		}
 
 		return result;
+
+		// ErrorMessage is what [SqlFact] fails with and RunAllTestsAsync logs: it names setup.test.sql when that failed,
+		// also when it ran out of time, otherwise the error reads as one of the test file.
+		string WithSetupFile(string errorMessage) => test.SetupFileData is not null && !setupFileDeployed
+			? $"Setup file error ({test.SetupFileData.RelativePath}): {errorMessage}"
+			: errorMessage;
+	}
+
+	private static void SetResult(TestRunResult result, ValidationResult validationResult)
+	{
+		result.IsSuccess = validationResult.IsValid;
+		result.ErrorMessage = validationResult.IsValid ? null : validationResult.Output;
+		result.Output = validationResult.IsValid ? "Success" : validationResult.Output;
 	}
 
 	// settings.json takes a time span up to TimeSpan.MaxValue ("10675199.00:00:00" meant as no limit), and twice more than half of it

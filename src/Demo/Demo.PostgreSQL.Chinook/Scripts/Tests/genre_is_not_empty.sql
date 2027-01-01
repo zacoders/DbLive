@@ -1,9 +1,7 @@
+-- Arrange
+-- the genres: 20260206161536.sample-data.sql
 
--- Assert
-
--- Act
+-- Act / Assert
 select * from genre;
 
--- Assert
-select 'has-rows' as assert; 
-
+select 'has-rows' as assert;

@@ -1,6 +1,6 @@
 using DbLive.Adapter;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
+using System.Transactions;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -16,7 +16,6 @@ public class TransactionTimeoutTestsCollection;
 /// timeout of the transaction, with the error of the step inside.
 /// </summary>
 [Collection(nameof(TransactionTimeoutTests))]
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class TransactionTimeoutTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {
@@ -85,7 +84,7 @@ public class TransactionTimeoutTests(SqlServerIntegrationFixture fixture, ITestO
 		using TempProject project = new TempProject()
 			.AddFile("settings.json", """{ "UnitTestItemTimeout": "00:00:03" }""")
 			.AddFile("Tests/Slow/setup.test.sql", "waitfor delay '00:00:02';")
-			.AddFile("Tests/Slow/slow.sql", "waitfor delay '00:00:02';");
+			.AddFile("Tests/Slow/slow.sql", "waitfor delay '00:00:02'; select assert = 'no-error';");
 
 		DbLiveBuilder builder = CreateBuilder(project);
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
@@ -93,5 +92,23 @@ public class TransactionTimeoutTests(SqlServerIntegrationFixture fixture, ITestO
 		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/Slow/slow.sql");
 
 		Assert.True(result.IsSuccess, result.ErrorMessage);
+	}
+
+	/// <summary>
+	/// The runner does not check the transaction after a test (1009): the data access fails a test whose transaction timed out while it
+	/// ran, although its script raises no error.
+	/// </summary>
+	[Fact]
+	public async Task Test_whose_transaction_timed_out_fails_in_the_data_access()
+	{
+		IDbLiveDA da = CreateBuilder().GetRequiredService<IDbLiveDA>();
+
+		using TransactionScope scope = TransactionScopeManager.Create(TranIsolationLevel.Serializable, TimeSpan.FromSeconds(1));
+
+		DbLiveSqlException ex = await Assert.ThrowsAsync<DbLiveSqlException>(() =>
+			da.ExecuteQueryMultipleAsync("waitfor delay '00:00:05'; select 'no-error' as assert;", TranIsolationLevel.Serializable, TimeSpan.FromMinutes(1)));
+
+		Assert.Equal(TransactionStatus.Aborted, Transaction.Current!.TransactionInformation.Status);
+		Output.WriteLine(ex.Message);
 	}
 }

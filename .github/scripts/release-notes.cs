@@ -64,7 +64,7 @@ if (options.Check)
 var notes = new StringBuilder();
 if (options.Check)
 	notes.Append(ReleaseNotes.CheckSummary(previous, version, given, errors));
-notes.Append(ReleaseNotes.Changes(tasks, options.Title));
+notes.Append(ReleaseNotes.Changes(tasks, options.Title, version));
 notes.Append(ReleaseNotes.ChangelogLink(previous, version));
 
 if (options.Output is null)

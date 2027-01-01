@@ -1,7 +1,6 @@
 using DbLive.Adapter;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -10,7 +9,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// The project is read and checked before anything touches the server: an error of the project creates no database and runs
 /// no self-migration, so an older DbLive can still deploy the database.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class InvalidProjectTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output, createDb: false)
 {

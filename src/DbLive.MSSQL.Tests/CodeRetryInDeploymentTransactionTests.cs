@@ -1,5 +1,4 @@
 using DbLive.Adapter;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -8,7 +7,6 @@ namespace DbLive.MSSQL.Tests;
 /// transaction back on SQL Server, and the next commands then run in autocommit mode: a retry and the files after it would be committed
 /// while the migrations before them are rolled back. Such a file is not retried.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CodeRetryInDeploymentTransactionTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {
@@ -33,6 +31,8 @@ public class CodeRetryInDeploymentTransactionTests(SqlServerIntegrationFixture f
 	[InlineData("set xact_abort on; select 1/0;", "Divide by zero error encountered.")]
 	// a failed conversion aborts the batch and rolls back the transaction without xact_abort too.
 	[InlineData("select convert(int, 'abc');", "Conversion failed when converting the varchar value 'abc' to data type int.")]
+	// the error leaves the transaction, but REVERT cannot go back from the user, so DbLive ends the session (1017).
+	[InlineData("execute as user = 'dbo' with no revert; select x from dbo.C;", "Invalid object name 'dbo.C'.")]
 	public async Task Code_file_whose_error_rolled_back_the_transaction_fails_the_deployment_at_once(string fileA, string error)
 	{
 		using TempProject project = CreateProject(fileA);
@@ -115,7 +115,7 @@ public class CodeRetryInDeploymentTransactionTests(SqlServerIntegrationFixture f
 			.AddFile("settings.json", settings)
 			.AddFile("Migrations/001.migration.sql", "create table dbo.M ( x int );")
 			.AddFile("Code/a.sql", fileA)
-			// not b.sql: that is the name of a breaking script.
+			// not b.sql: DbLive does not recognize it, it was the short form of breaking.sql.
 			.AddFile("Code/c.sql", "create view dbo.C as select 1 as x;");
 	}
 }

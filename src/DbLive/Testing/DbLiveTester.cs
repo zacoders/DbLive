@@ -4,8 +4,8 @@ using DbLive.SelfDeployer;
 namespace DbLive.Testing;
 
 /// <summary>
-/// Runs the SQL tests of the project against a deployed database: all of them (a CI step after the deployment),
-/// or one by one from xUnit (<c>[SqlFact]</c>).
+/// Runs the SQL tests of the project in the deployed test database: all of them (the deployment test),
+/// or one by one from a test framework (<c>[SqlFact]</c>).
 /// </summary>
 internal class DbLiveTester(
 		IDbLiveProject _project,
@@ -21,6 +21,8 @@ internal class DbLiveTester(
 
 	public async Task RunAllTestsAsync()
 	{
+		OuterTransaction.ThrowIfPresent();
+
 		// Pooling=False (SQL Server) or Enlist=False: every test would fail, under an error of the provider that does not name it.
 		// MultipleActiveResultSets=True (SQL Server) as in a deployment: the tests run on the database that it deployed.
 		_da.CheckConnectionString();
@@ -73,11 +75,22 @@ internal class DbLiveTester(
 
 	public async Task<TestRunResult> RunTestAsync(Action<string> writeLine, string testFileRelativePath)
 	{
+		OuterTransaction.ThrowIfPresent();
+
 		ReadOnlyDictionary<string, TestItem> testsList = await GetTestsAsync().ConfigureAwait(false);
 
 		// the project has relative paths with '/' on every OS; a caller on Windows may pass '\'.
 		if (!testsList.TryGetValue(testFileRelativePath.Replace('\\', '/'), out TestItem? testItem))
 		{
+			// this tester has one database, which may be any: it never creates another one on that server.
+			if (await _project.FindMigrationTestAsync(testFileRelativePath).ConfigureAwait(false) is not null)
+			{
+				throw new NotSupportedException(
+					$"'{testFileRelativePath}' is a test of a migration. It needs a new database, and this tester only has the database of its connection string. "
+					+ $"Run it with the Tester of {nameof(DbLiveTestDatabase)}, as [SqlFact] and {nameof(DbLiveSqlTests)} do."
+				);
+			}
+
 			throw new KeyNotFoundException(
 				$"Test '{testFileRelativePath}' not found in the project. Pass the path of the test file relative to the scripts folder, for example 'Tests/Orders/select-order.test.sql'."
 			);

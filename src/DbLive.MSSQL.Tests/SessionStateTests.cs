@@ -1,7 +1,6 @@
 using DbLive.Adapter;
 using DbLive.Testing;
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -11,7 +10,6 @@ namespace DbLive.MSSQL.Tests;
 /// transaction isolation level, which <c>sp_reset_connection</c> keeps: DbLive sets it before each script, the level of the transaction
 /// in a transaction, so that a script never runs at the level the script before it left.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SessionStateTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

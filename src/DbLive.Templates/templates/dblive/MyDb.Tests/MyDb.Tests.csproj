@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- An xUnit v3 test project is an executable. -->
+    <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -8,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DbLive.xunit" Version="DBLIVE_VERSION" />
+    <PackageReference Include="DbLive.xunit.v3" Version="DBLIVE_VERSION" />
     <!--#if (mssql) -->
     <!-- The test database: SQL Server in Docker. Brings DbLive.MSSQL and Testcontainers. -->
     <PackageReference Include="DbLive.Testcontainers.MSSQL" Version="DBLIVE_VERSION" />
@@ -17,7 +19,9 @@
     <PackageReference Include="DbLive.Testcontainers.PostgreSQL" Version="DBLIVE_VERSION" />
     <!--#endif -->
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
-    <PackageReference Include="xunit" Version="2.9.3" />
+    <!-- xUnit v3 for "dotnet test" in its default mode, VSTest. The package xunit.v3 runs on Microsoft.Testing.Platform instead:
+         since the .NET 10 SDK, "dotnet test" then needs { "test": { "runner": "Microsoft.Testing.Platform" } } in global.json. -->
+    <PackageReference Include="xunit.v3.mtp-off" Version="4.0.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

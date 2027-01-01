@@ -1,22 +1,15 @@
-
 -- Arrange
+-- a name that no other user has, so this insert does not fail
 declare @DupUserName nvarchar(255) = newid()
 
-insert into dbo.Users ( Name )
+insert into dbo.Users ( FullName )
 values ( @DupUserName )
 
+-- Expect
+-- the name of the violated constraint or unique index is a part of the text of the error
+select 'error' as expect, 'UX_Users_FullName' as message
 
 -- Act
-declare @ErrorMessage nvarchar(max)
-
-begin try	
-	insert into dbo.Users ( Name )
-	values ( @DupUserName )
-end try
-begin catch
-	set @ErrorMessage = error_message()
-end catch
-
--- Assert
-if @ErrorMessage not like '%IDX_Users_Name%'
-	throw 50001, 'Unique index violation is expected.', 0;
+-- the same name again
+insert into dbo.Users ( FullName )
+values ( @DupUserName )

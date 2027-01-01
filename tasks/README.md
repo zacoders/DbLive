@@ -1,6 +1,6 @@
 # Tasks
 
-Work items (features, bugs, stories, chores) live here as Markdown files, one file per task. Agents and people read and edit tasks like any other file, and a task changes in the same commit as the code it describes.
+Work items (features, bugs, stories, chores) live here as Markdown files, one file per task. This is the only place for them: GitHub Issues are for reports of users (see [GitHub Issues](#github-issues)). Agents and people read and edit tasks like any other file, and a task changes in the same commit as the code it describes.
 
 - `tasks/` holds open tasks.
 - `tasks/done/` holds finished tasks. The folder is the status; there is no status field.
@@ -9,11 +9,21 @@ Work items (features, bugs, stories, chores) live here as Markdown files, one fi
 
 ## File name and number
 
-A top-level task takes the number of its GitHub issue, padded to four digits so files sort: `0096-documentation.md` for #96.
+A task takes the next free number, from `1000` on: `1000-tasks-without-github-issues.md`. The next free number is the largest top-level number in `tasks/`, `tasks/done/` and `tasks/rejected/` plus one:
 
-A task found while working on another one, or split out of it, takes the parent's number plus its own number, two digits up to 99: `0096-04-rows-check-incomplete.md` is the fourth task found during #96. The next one takes the largest such number in `tasks/`, `tasks/done/` and `tasks/rejected/` plus one; after 99 comes `0096-100-...`. `ls` lists `0096-100` between `0096-10` and `0096-11`, the release notes sort by number. Nesting goes deeper the same way: `0096-04-01-...`. Numbers never collide with GitHub issues, because only GitHub hands out top-level numbers.
+```sh
+ls tasks tasks/done tasks/rejected | grep -oE '^[1-9][0-9]{3}' | sort -n | tail -1   # the largest number taken
+```
 
-The branch for a task is its file name without `.md`: `0096-04-rows-check-incomplete`.
+A task found while working on another one is a task like any other: it takes the next free number, and its `## Problem` starts with `Found while working on 1003.`
+
+Only a part of a task, split out because the task is too large for one file, takes the number of that task plus its own, two digits: `1003-01-<slug>.md`, the next one `1003-02-<slug>.md`. The task is not done until its parts are closed or rejected.
+
+A number is not a GitHub number. Write `1003`, never `#1003`: GitHub turns `#1003` into a link to an issue or a pull request.
+
+Numbers below `1000` are from the time when a top-level task took the number of its GitHub issue (until 2026-12-27): `0096-documentation.md` was #96. A task found during such a task was numbered under it (`0096-04-...`, after 99 `0096-100-...`), so most tasks under `0096` have nothing to do with documentation. These files keep their names, because other files refer to them.
+
+The branch for a task is its file name without `.md`: `1000-tasks-without-github-issues`.
 
 ## Format
 
@@ -24,6 +34,7 @@ The branch for a task is its file name without `.md`: `0096-04-rows-check-incomp
 | `created` | `YYYY-MM-DD` | yes |
 | `closed` | `YYYY-MM-DD`, set when the file moves to `done/` | in `done/` |
 | `rejected` | `YYYY-MM-DD`, set when the file moves to `rejected/` | in `rejected/` |
+| `issue` | the number of the GitHub issue, when a user reported it: `105` | when it applies |
 | `breaking` | `true` when an upgrade needs a change on the user's side: a renamed file or setting, a changed call, a test that passed and now fails | when it applies |
 
 Template (a feature or story may use `Goal` / `Plan` instead of `Problem` / `Where` / `Fix`; leave out sections that would be empty, except `## Release note` in a closed task):
@@ -49,7 +60,7 @@ What is wrong or missing, and why it matters. Mark facts confirmed by an experim
 Planned approach. Open questions as `- [ ] ...?` items.
 
 ## Docs to update
-- `docs/llms-full.txt` §N
+- `docs/llms/<file>.md` §N
 - `docs/<page>.md` (section "...")
 
 ## Done when
@@ -69,10 +80,10 @@ The notes of a release describe the change from the previous release, not the st
 
 ## Workflow
 
-1. **Create.** One task per file. Something found while working on another task gets its own file, numbered under that task. Steps of a single task stay a checklist inside its file.
+1. **Create.** One task per file. Something found while working on another task gets its own file and its own number. Steps of a single task stay a checklist inside its file.
 2. **Work.** Tick checkboxes and add notes under `## Notes` as you go.
 3. **Close.** When everything under "Done when" is ticked, write `## Release note` (and `breaking: true` when it applies), correct the notes of earlier tasks of the release that the change makes wrong, fill `## Result`, set `closed:`, and `git mv` the file to `done/` in the same commit as the final change.
-4. **Docs.** A change in DbLive behavior updates `docs/llms-full.txt` (the reference for AI agents) and the matching page under `docs/` in the same commit.
+4. **Docs.** A change in DbLive behavior updates the reference for AI agents (the section in `docs/llms/`, and `docs/llms.txt` when a hard rule, a file name or a limitation changes) and the matching page under `docs/` in the same commit.
 5. **Reject.** A task the maintainer decides not to do moves to `rejected/` (see [Rejected](#rejected)).
 
 Useful queries:
@@ -81,15 +92,15 @@ Useful queries:
 ls tasks                              # open tasks
 grep -l "type: bug" tasks/*.md        # open bugs
 grep -l "priority: high" tasks/*.md   # open high-priority tasks
-ls tasks/0096-* tasks/done/0096-*     # #96 and everything found during it
+grep -rl "working on 1003" tasks      # what was found while working on 1003
 ls tasks/rejected                     # what was decided not to do, and why
 ```
 
 ## Ideas
 
-An idea is something worth thinking about later, not decided and not planned. It has no number: `ideas/migration-step-tests.md`. Front matter holds only `created`; the body says what the idea is, where it came from, and the open questions.
+An idea is something worth thinking about later, not decided and not planned. It has no number: `ideas/query-plan-tests.md`. Front matter holds only `created`; the body says what the idea is, where it came from, and the open questions.
 
-When an idea is taken into work, `git mv` it to `tasks/` under a task number, add `type` and `priority`, and rewrite it in the task format. A rejected idea moves to `rejected/` like a task.
+When an idea is taken into work, `git mv` it to `tasks/` under the next free number, add `type` and `priority`, and rewrite it in the task format. A rejected idea moves to `rejected/` like a task.
 
 ## Rejected
 
@@ -105,4 +116,14 @@ A rejected task has no `## Release note`: release notes are built from `done/` o
 
 ## GitHub Issues
 
-GitHub Issues hand out the numbers for top-level tasks, and external users report problems there. When an issue is taken into work, create `NNNN-slug.md` with its number; the details live in the file. Close the issue when the file moves to `done/`.
+GitHub Issues are the inbox for users of the packages: they report problems and ask for features there. The maintainer and the agents do not open issues for their own work, and an issue does not give a task its number.
+
+When an issue is taken into work:
+
+1. Create the task file with the next free number and `issue: 105` in the front matter. The details live in the file.
+2. Answer in the issue with a link to the task file, once the file is on GitHub.
+3. Close the issue when the release with the change is out, with a link to the release, not when the file moves to `done/`: until then the user cannot install the change.
+
+An issue the maintainer decides not to do is closed with the reason. It gets a file in `rejected/` only when the same proposal is likely to come again.
+
+Issues stay turned on in the repository, also when the list is empty: the release notes of 2.0.0 and `docs/features/project-id.md` link to old ones.

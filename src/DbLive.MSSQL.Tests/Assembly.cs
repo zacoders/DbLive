@@ -1,6 +1,2 @@
-﻿
-using Xunit.Extensions.AssemblyFixture;
-
-[assembly: CollectionBehavior(MaxParallelThreads = 0)]
-[assembly: TestFramework(AssemblyFixtureFramework.TypeName, AssemblyFixtureFramework.AssemblyName)]
-//[assembly: AssemblyFixture(typeof(DatabaseFixture))]
+// One container for all tests of the assembly.
+[assembly: AssemblyFixture(typeof(DbLive.MSSQL.Tests.SqlServerIntegrationFixture))]

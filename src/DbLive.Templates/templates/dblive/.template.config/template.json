@@ -5,7 +5,7 @@
   "identity": "DbLive.Templates.Solution",
   "name": "DbLive database project with SQL tests",
   "shortName": "dblive",
-  "description": "A SQL Server or PostgreSQL database deployed with DbLive: a console app with the scripts and the deployer, and an xUnit project that runs the SQL tests against a database in Docker.",
+  "description": "A SQL Server or PostgreSQL database deployed with DbLive: a console app with the scripts and the deployer, and an xUnit v3 project that runs the SQL tests against a database in Docker.",
   "tags": {
     "language": "C#",
     "type": "solution"

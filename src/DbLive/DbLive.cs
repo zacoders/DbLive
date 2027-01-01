@@ -16,6 +16,8 @@ internal class DbLive(
 
 	public async Task DeployAsync(DeployParameters parameters)
 	{
+		OuterTransaction.ThrowIfPresent();
+
 		_logger.Information("Starting deployment.");
 
 		// Pooling=False (SQL Server) or Enlist=False: every deployment would fail, under an error of the provider that does not name it.
@@ -25,6 +27,12 @@ internal class DbLive(
 		// before the server: an error of the project leaves the server as it was. The self-migrations below cannot be undone, and
 		// after them an older DbLive may no longer deploy the database; a database created here would stay empty.
 		ProjectSnapshot project = await _projectLoader.LoadAsync().ConfigureAwait(false);
+
+		if (parameters.UpToMigrationVersion is long lastVersion)
+		{
+			_logger.Information("Deploying the migrations up to version {Version}, without the code.", lastVersion);
+			project = project.UpToMigration(lastVersion);
+		}
 
 		if (parameters.RecreateDatabase)
 		{
@@ -60,7 +68,7 @@ internal class DbLive(
 			// Deploy actual project
 			await _deployer.DeployAsync(project, parameters).ConfigureAwait(false);
 
-			// for the connections of this process: the SQL tests after the deployment (DbLive.xunit), an application that deploys at its startup.
+			// for the connections of this process: the SQL tests after the deployment (DbLive.Testing), an application that deploys at its startup.
 			await OnDeployedAsync().ConfigureAwait(false);
 		}
 		finally

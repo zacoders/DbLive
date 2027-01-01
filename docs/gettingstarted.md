@@ -2,6 +2,10 @@
 
 There are two ways to start. The `dotnet new` template creates a working solution with SQL tests in one command. The steps after it build the same SQL project by hand and explain each part; follow them to add DbLive to an existing solution.
 
+Your project is not in .NET? [The Docker image](docker.md) deploys and tests a folder of scripts without C# and the .NET SDK.
+
+You already have a production database? [Add DbLive to an Existing Database](existing-database.md) shows how to turn its schema into a project.
+
 ## With the template
 
 ```bash
@@ -17,9 +21,9 @@ cd MyDb
 | `MyDb/Scripts/settings.json` | The [ProjectId](features/project-id.md) of the project, the name in lower case |
 | `MyDb/Scripts/Migrations/<timestamp>.users.sql` | The first migration: a users table. The version is the UTC time when the template ran |
 | `MyDb/Scripts/Code/dbo.GetUser.sql`, `dbo.GetUser.test.sql` | A procedure and its test (PostgreSQL: `get_user.sql`, a function) |
-| `MyDb/Scripts/Tests/user-name-is-required.sql` | A test of a data rule, without an assert: it fails when the script raises an error |
+| `MyDb/Scripts/Tests/user-name-is-required.sql` | A test of a data rule: it [expects the error](unit-testing/index.md#expected-errors) of the check constraint |
 | `MyDb/Program.cs` | The deployer: deploys the scripts to a local database and creates it if it does not exist |
-| `MyDb.Tests/SqlTests.cs` | The fixture and `[SqlFact]`: every SQL test file is a test case of its own |
+| `MyDb.Tests/SqlTests.cs` | xUnit v3, the fixture and `[SqlFact]`: every SQL test file is a test case of its own |
 | `MyDb.Tests/DeploymentTests.cs` | `[SqlDeployFact]`: deploys the project as production does, the release and then the breaking phase twice ([Deployment tests](unit-testing/deployment-tests.md)) |
 
 Run the tests, in Visual Studio Test Explorer or with:
@@ -29,6 +33,8 @@ dotnet test
 ```
 
 The fixtures start SQL Server or PostgreSQL in Docker (Testcontainers), so Docker must be running; every test class gets a new database, which is dropped after the tests. Without Docker, point the fixtures at a server you run ([A fixture builder](unit-testing/index.md#1-a-fixture-builder)).
+
+To run one SQL test, give a part of its path: `dotnet test --filter "DisplayName~GetUser"` ([Run one test](unit-testing/index.md#run-one-test)).
 
 To deploy to a local database, check the connection string in `MyDb/Program.cs` and run:
 
@@ -153,7 +159,7 @@ Copy the following code to the `Program.cs`
     using DbLive.PostgreSQL;
     using System.Reflection;
 
-    string dbCnnString = "Host=localhost;Database=mydb;Username=postgres;Password=postgres;";
+    string dbCnnString = "Host=localhost;Database=mydb;Username=postgres;Password=postgres;Include Error Detail=true;";
 
     var builder = new DbLiveBuilder()
     	.LogToConsole()
@@ -183,7 +189,8 @@ You will see deployment process in the console app output:
 [23:09:43 INF] Deploying folder BeforeDeploy.
 [23:09:43 INF] Folder BeforeDeploy is empty.
 [23:09:43 INF] Deploying migrations.
-[23:09:43 INF] Applied migration versions in target database: none.
+[23:09:43 INF] Applied migrations in target database: none.
+[23:09:43 INF] Migrations to apply: 1.
 [23:09:43 INF] Deploying Migrations/20260808104925.create-users-table.sql. Type Migration. Transaction Migration, isolation level ReadCommitted, timeout 12:00:00.
 [23:09:43 INF] Deploying code.
 [23:09:43 INF] Code deploy successfully completed.

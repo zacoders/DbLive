@@ -1,8 +1,8 @@
 ﻿namespace DbLive.Common.Settings;
 
 /// <summary>
-/// Settings file of one migration item: <c>&lt;version&gt;.migration.settings.json</c>
-/// or <c>&lt;version&gt;.breaking.settings.json</c>.
+/// Settings file of one migration or breaking script, with the name of the script: <c>007.phones.settings.json</c> of
+/// <c>007.phones.sql</c>, <c>007.breaking.settings.json</c> of <c>007.breaking.sql</c>.
 /// A missing key falls back to the project settings.
 /// </summary>
 internal record MigrationItemSettings

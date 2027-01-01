@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using DbLive.Project;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -10,7 +9,6 @@ namespace DbLive.MSSQL.Tests;
 /// the end open a new transaction instead of committing at once, and DbLive rolls it back: what a <c>COMMIT</c> of the script committed
 /// stays, nothing else.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class ScriptEndsTransactionTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {

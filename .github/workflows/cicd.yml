@@ -2,13 +2,20 @@ name: CICD
 
 permissions:
   contents: write
+  packages: write # the Docker image goes to ghcr.io
 
 on:
   push:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
-    
+
+# Every run on main is a release, so they go one after another: the image tags 3 and 3.0 end on the newest version, and
+# the release notes start from the tag of the release before. "queue: max" keeps every waiting run; by default a new one
+# cancels the run that waits. A run of a pull request has a group of its own and waits for nothing.
+concurrency:
+  group: cicd-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
+  queue: max
 
 jobs:
   compile:
@@ -20,6 +27,7 @@ jobs:
     env:
       NUGET_ORG_AUTH_TOKEN: ${{secrets.NUGET_ORG_AUTH_TOKEN}}
       SOLUTION_PATH: 'src/DbLive.sln'
+      IMAGE: ghcr.io/zacoders/dblive
 
     steps:
     - name: Checkout code
@@ -66,18 +74,30 @@ jobs:
     - name: Build
       run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }}
 
-    # -m:1: one test project at a time, so one database container at a time. In parallel, the tests that depend on time failed
-    # under the load, and a SQL Server 2025 container crashed at its start (tasks/done/0096-194-flaky-mssql-drop-tests.md).
+    # TEMPORARY, remove when 2025-latest is CU12 or later: tasks/1056-sql-server-2025-image-crashes-in-ci.md.
+    # SQL Server 2025 on Ubuntu 24.04, the image of 2025-latest, sometimes crashes at its start and fails all tests of a project
+    # (https://github.com/microsoft/mssql-docker/issues/974). The same version on Ubuntu 22.04 crashes less often. The tests below
+    # take the local image under this tag and do not pull another one.
+    - name: Work around the crash of SQL Server 2025
+      run: |
+        docker pull mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-22.04
+        docker tag mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-22.04 mcr.microsoft.com/mssql/server:2025-latest
+
     - name: Test
       run: dotnet test ${{ env.SOLUTION_PATH }} --filter "Category!=LocalOnly" --no-build --configuration Release --verbosity normal
+
+    # A project can bring a newer Npgsql than the one DbLive.PostgreSQL references: "Versions of Npgsql" in Development.md.
+    # A build in a folder of its own, so that the packages below are still made of the build above.
+    - name: Test with Npgsql 11
+      run: dotnet test src/DbLive.PostgreSQL.Tests --filter "Category!=LocalOnly" --artifacts-path "$RUNNER_TEMP/npgsql-11" -p:NpgsqlTestVersion=11.0.0 --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }} --verbosity normal
 
     # Version is needed again: it sets the package version and the DbLive dependency version.
     # The packages of this build go to one folder, a local feed for the package tests below.
     - name: Create DbLive package
       run: dotnet pack 'src/DbLive/DbLive.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
 
-    - name: Create DbLive.xunit package
-      run: dotnet pack 'src/DbLive.xunit/DbLive.xunit.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
+    - name: Create DbLive.xunit.v3 package
+      run: dotnet pack 'src/DbLive.xunit.v3/DbLive.xunit.v3.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
 
     - name: Create DbLive.MSSQL package
       run: dotnet pack 'src/DbLive.MSSQL/DbLive.MSSQL.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
@@ -100,6 +120,47 @@ jobs:
     # Then creates a solution from the template for each provider and runs its tests (Docker) against these packages.
     - name: Test packages
       run: dotnet run .github/scripts/package-tests.cs -- --packages "$RUNNER_TEMP/packages"
+
+    # The Docker image of the command-line tool: "The Docker image" in Development.md. The tool is published for each platform
+    # with the DbLive assemblies of the build above; -r compiles only DbLive.Console again.
+    - name: Publish the tool for the image
+      run: |
+        dotnet publish src/DbLive.Console --configuration Release --runtime linux-x64 --no-self-contained --output "$RUNNER_TEMP/image/amd64" -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }}
+        dotnet publish src/DbLive.Console --configuration Release --runtime linux-arm64 --no-self-contained --output "$RUNNER_TEMP/image/arm64" -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }}
+
+    # A builder that builds an image for several platforms.
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Build the image for the tests
+      run: docker buildx build --pull --load --platform linux/amd64 --tag dblive:test --file src/DbLive.Console/Dockerfile "$RUNNER_TEMP/image"
+
+    - name: Test the image
+      run: dotnet run .github/scripts/image-tests.cs -- --image dblive:test
+
+    # On a pull request too, without a push: a base image without linux/arm64 fails here and not in the release.
+    - name: Build the image for all platforms
+      run: docker buildx build --platform linux/amd64,linux/arm64 --file src/DbLive.Console/Dockerfile "$RUNNER_TEMP/image"
+
+    - name: Log in to ghcr.io
+      if: github.ref == 'refs/heads/main'
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+
+    # Before the packages: a failed run can push the image again, a package on nuget.org cannot be replaced.
+    - name: Publish the image
+      if: github.ref == 'refs/heads/main'
+      run: |
+        docker buildx build --push --platform linux/amd64,linux/arm64 \
+          --label "org.opencontainers.image.version=${{ steps.gitversion.outputs.SemVer }}" \
+          --label "org.opencontainers.image.revision=${{ github.sha }}" \
+          --tag "$IMAGE:${{ steps.gitversion.outputs.SemVer }}" \
+          --tag "$IMAGE:${{ steps.gitversion.outputs.Major }}.${{ steps.gitversion.outputs.Minor }}" \
+          --tag "$IMAGE:${{ steps.gitversion.outputs.Major }}" \
+          --file src/DbLive.Console/Dockerfile "$RUNNER_TEMP/image"
 
     # Pushes the .snupkg next to each .nupkg too. Quoted: dotnet expands the wildcard.
     - name: Publish packages

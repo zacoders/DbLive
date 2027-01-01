@@ -1,15 +1,14 @@
 using DbLive.Adapter;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
+using Npgsql;
 
 namespace DbLive.PostgreSQL.Tests;
 
 /// <summary>
-/// A PostgreSQL transaction belongs to one session: Npgsql gives every connection opened in one <c>TransactionScope</c> the session of
-/// the transaction, and resets it only when the connection goes back to the pool after the transaction. So the scripts of one
-/// transaction share their session state (temporary tables, <c>SET</c>), unlike on SQL Server, where each script gets a reset session.
+/// A PostgreSQL transaction belongs to one session, and DbLive keeps one connection open for all calls in it (0099-24). So the scripts of
+/// one transaction share their session state (temporary tables, <c>SET</c>), unlike on SQL Server, where each script gets a reset session.
+/// After the transaction the connection goes back to the pool, and Npgsql resets the session.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SessionStateTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {
@@ -43,7 +42,7 @@ public class SessionStateTests(PostgreSqlFixture fixture, ITestOutputHelper outp
 	[InlineData("Deployment", "create schema s; set local search_path = s;", "s")]
 	// a script that restores the setting at its end.
 	[InlineData("Deployment", "create schema s; set search_path = s; create table t ( x int ); reset search_path;", "public")]
-	// a transaction of its own: the session is reset when the connection goes back to the pool after it.
+	// a transaction of its own: the session is reset after it.
 	[InlineData("Migration", "create schema s; set search_path = s;", "public")]
 	public async Task Session_setting_of_a_migration_reaches_the_code_files_only_in_the_deployment_transaction(
 		string transactionWrapLevel,
@@ -61,5 +60,21 @@ public class SessionStateTests(PostgreSqlFixture fixture, ITestOutputHelper outp
 
 		IDbLiveDA da = builder.GetRequiredService<IDbLiveDA>();
 		Assert.Equal([schemaOfView], await da.ListAsync("select table_schema::text from information_schema.views where table_name = 'v'"));
+	}
+
+	[Fact]
+	public async Task Session_setting_of_a_migration_does_not_reach_the_next_migration()
+	{
+		using TempProject project = new TempProject()
+			.AddFile("Migrations/001.migration.sql", "create schema s; set search_path = s;")
+			.AddFile("Migrations/002.migration.sql", "create table t2 ( id int );");
+
+		// one connection in the pool: the next migration gets the session of the one before it.
+		DbLiveBuilder builder = CreateBuilder(project)
+			.SetDbConnection(new NpgsqlConnectionStringBuilder(DbCnnString) { MaxPoolSize = 1 }.ConnectionString);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+
+		IDbLiveDA da = builder.GetRequiredService<IDbLiveDA>();
+		Assert.Equal(["public"], await da.ListAsync("select table_schema::text from information_schema.tables where table_name = 't2'"));
 	}
 }

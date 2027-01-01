@@ -1,16 +1,15 @@
 using DbLive.Adapter;
 using DbLive.Deployers.Testing;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
 /// <summary>
 /// A ROLLBACK without a savepoint name ends the transaction of the test, also inside a procedure: the usual CATCH block
-/// with <c>if @@trancount &gt; 0 rollback</c> does it. Without IMPLICIT_TRANSACTIONS the next statements would run in autocommit mode and
-/// be committed at once, and Transaction.Current stays Active. The test fails, and only what a COMMIT committed stays in the database.
+/// with <c>if @@trancount &gt; 0 rollback</c> does it. The next statements of the test run in autocommit mode, as in the application, and
+/// are committed at once, and Transaction.Current stays Active. The test fails. In setup.test.sql, which runs with IMPLICIT_TRANSACTIONS
+/// on, the next statements are rolled back.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestTransactionTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {
@@ -68,19 +67,22 @@ public class SqlTestTransactionTests(SqlServerIntegrationFixture fixture, ITestO
 		""";
 
 	[Theory]
-	// the code under test rolls back the transaction, and the test goes on: its assertion passes on data it did not prepare.
+	// the code under test rolls back the transaction, and the test goes on: its assertion passes on data it did not prepare. What it
+	// writes after the rollback stays.
 	[InlineData("Tests/code.sql", $$"""
 		insert into dbo.T ( Id, Note ) values ( 100, 'arrange' );
 		{{CatchRollback}}
 		select count(*) as cnt from dbo.T where Id = 200;
 		select assert = 'rows';
 		select 1 as cnt;
-		""", new string[0])]
+		""", new[] { "200" })]
+	// a test that turns IMPLICIT_TRANSACTIONS on itself leaves its last transaction open.
+	[InlineData("Tests/implicit.sql", $"set implicit_transactions on; {CatchRollback}", new string[0])]
 	// setup.test.sql ends the transaction: the test does not run.
 	[InlineData("Tests/Setup/plain.sql", "insert into dbo.T ( Id, Note ) values ( 300, 'test' );", new string[0])]
 	// what the test committed stays.
 	[InlineData("Tests/commit.sql", "insert into dbo.T ( Id, Note ) values ( 200, 'test' ); commit;", new[] { "200" })]
-	public async Task Test_that_ends_its_transaction_fails_and_only_what_it_committed_stays(string testPath, string test, string[] rowsLeft)
+	public async Task Test_that_ends_its_transaction_fails(string testPath, string test, string[] rowsLeft)
 	{
 		using TempProject project = CreateProject()
 			.AddFile(testPath, test)
@@ -124,6 +126,31 @@ public class SqlTestTransactionTests(SqlServerIntegrationFixture fixture, ITestO
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
 
 		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/add-order-error.sql");
+
+		Assert.True(result.IsSuccess, result.ErrorMessage);
+		Assert.Empty(await builder.GetRequiredService<IDbLiveDA>().ListAsync("select Id from dbo.T"));
+	}
+
+	/// <summary>
+	/// A test runs without IMPLICIT_TRANSACTIONS, as the application does, also after a setup.test.sql, which runs with it (1009). For the
+	/// other scripts see <c>ScriptEndsTransactionTests.Implicit_transactions_are_on_only_for_a_script_in_a_transaction</c>.
+	/// </summary>
+	[Fact]
+	public async Task Implicit_transactions_are_on_for_the_setup_file_and_off_for_the_test()
+	{
+		using TempProject project = CreateProject()
+			.AddFile("Tests/setup.test.sql", "insert into dbo.T ( Id, Note ) values ( 1, iif(@@options & 2 = 2, 'on', 'off') );")
+			.AddFile("Tests/options.sql", """
+				insert into dbo.T ( Id, Note ) values ( 2, iif(@@options & 2 = 2, 'on', 'off') );
+				select Id, Note from dbo.T order by Id;
+				select assert = 'rows';
+				select Id, Note from ( values ( 1, N'on' ), ( 2, N'off' ) ) as t ( Id, Note );
+				""");
+
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+
+		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/options.sql");
 
 		Assert.True(result.IsSuccess, result.ErrorMessage);
 		Assert.Empty(await builder.GetRequiredService<IDbLiveDA>().ListAsync("select Id from dbo.T"));

@@ -3,7 +3,6 @@ using DbLive.Deployers.Testing;
 using DbLive.Testing;
 using Npgsql;
 using Npgsql.PostgresTypes;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -12,10 +11,12 @@ namespace DbLive.PostgreSQL.Tests;
 /// The result sets of a SQL test hold the selected columns only. PostgreSqlDA reads without CommandBehavior.KeyInfo, as MsSqlDA does
 /// (with it SqlClient adds the key columns of the table on SQL Server; Npgsql did not, 0096-167).
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {
+	// the tests also run on a newer Npgsql than the minimum version of DbLive: "Versions of Npgsql" in Development.md.
+	private static readonly Version NpgsqlVersion = typeof(NpgsqlConnection).Assembly.GetName().Version!;
+
 	private const string UsersTable = """
 		create table users (
 			user_id int not null primary key,
@@ -99,11 +100,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(nanAgainstNumber.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: v: double precision
-			[Row 1]>
-			Expected values: 1
-			Actual values:   "NaN"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] v: expected 1, actual "NaN"
 			""".ReplaceLineEndings(),
 			nanAgainstNumber.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -140,11 +138,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(againstTimestamp.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: d: timestamp
-			[Row 1]>
-			Expected values: "2026-01-01T00:00:00"
-			Actual values:   "2026-01-01"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] d: expected "2026-01-01T00:00:00" (timestamp), actual "2026-01-01" (date)
 			""".ReplaceLineEndings(),
 			againstTimestamp.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -216,6 +211,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Columns does not match:
 			Expected columns: at: timestamp, starts: time
 			Actual columns:   at: timestamp(0), starts: time(2)
+			Actual rows:
+			[Row 1]> "2026-01-01T10:00:00", "10:00:00"
 			""".ReplaceLineEndings(),
 			tableAgainstNoPrecision.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -227,19 +224,21 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Columns does not match:
 			Expected columns: tz: timestamptz, ttz: timetz, i: interval
 			Actual columns:   tz: timestamptz(3), ttz: timetz(2), i: interval(3)
+			Actual rows:
+			[Row 1]> "2026-01-01T10:00:00Z", "0001-01-02T10:00:00+02:00", "00:00:01"
 			""".ReplaceLineEndings(),
 			otherPrecision.ErrorMessage?.ReplaceLineEndings()
 		);
 	}
 
 	/// <summary>
-	/// A test without an assert result set passes when it runs without an error, also an empty one, as on SQL Server (0096-171).
+	/// An empty test has no assert, so it fails with the message that says so (0099-12), as on SQL Server.
 	/// </summary>
 	[Theory]
 	[InlineData("")]
 	[InlineData("﻿")]
 	[InlineData("\r\n")]
-	public async Task Empty_test_passes(string content)
+	public async Task Empty_test_fails(string content)
 	{
 		using TempProject project = new TempProject()
 			.AddFile("Tests/empty.sql", content);
@@ -248,7 +247,69 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
 
 		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/empty.sql");
-		Assert.True(result.IsSuccess, result.ErrorMessage);
+		Assert.False(result.IsSuccess);
+		Assert.StartsWith("The test has no assert result set.", result.ErrorMessage);
+	}
+
+	/// <summary>
+	/// Every test states its check (0099-12): a test that lost its assert fails, also when the script ends before it, and
+	/// <c>no-error</c> is the assert of a test that checks with an error of its own.
+	/// </summary>
+	[Fact]
+	public async Task Test_without_an_assert_fails_and_no_error_checks_for_an_error()
+	{
+		Dictionary<string, string> tests = new()
+		{
+			["Tests/no-assert.sql"] = "select 1 as id;",
+			["Tests/not-first.sql"] = "select 1 as id; select 5 as n, 'row-count=3' as assert;",
+			["Tests/no-alias.sql"] = "select 1 as id; select 'rows'::text; select 2 as id;",
+			["Tests/no-error.sql"] = "select 1 as id; do $$ begin if false then raise exception 'boom'; end if; end $$; select 'no-error' as assert;",
+			["Tests/no-error-throw.sql"] = "do $$ begin raise exception 'boom'; end $$; select 'no-error' as assert;",
+			["Tests/has-rows-expected.sql"] = "select 1 as id; select 'has-rows' as assert; select 2 as id;",
+			["Tests/before-act.sql"] = "select 'has-rows' as assert; select 1 as id;",
+		};
+
+		using TempProject project = new();
+		foreach ((string path, string sql) in tests)
+		{
+			_ = project.AddFile(path, sql);
+		}
+
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		Dictionary<string, string?> errors = [];
+		foreach (string path in tests.Keys)
+		{
+			errors[path] = (await tester.RunTestAsync(Output.WriteLine, path)).ErrorMessage;
+		}
+
+		const string noAssert = "The test has no assert result set. Add one, for example: select 'rows' as assert; "
+			+ "a test that checks with throw: select 'no-error' as assert; "
+			+ "a test of an error, before the act: select 'error' as expect, 'a part of its text' as message.";
+
+		Assert.Null(errors["Tests/no-error.sql"]);
+		Assert.Contains("boom", errors["Tests/no-error-throw.sql"]);
+		Assert.Equal(noAssert, errors["Tests/no-assert.sql"]);
+		Assert.Equal(
+			$"{noAssert} A result set has a column 'assert', but it is column 2. It must be the first column of its result set.",
+			errors["Tests/not-first.sql"]
+		);
+		Assert.Equal(
+			$"{noAssert} A result set with the value 'rows' looks like an assert result set, but its first column is named 'text'. "
+			+ "If it is the assert, name the column 'assert': select 'rows' as assert.",
+			errors["Tests/no-alias.sql"]
+		);
+		Assert.Equal(
+			"The assert 'has-rows' compares no rows, but a result set comes after it. "
+			+ "To compare rows use select 'rows' as assert, or remove the result set.",
+			errors["Tests/has-rows-expected.sql"]
+		);
+		Assert.Equal(
+			"No result set comes before the assert 'has-rows', but one comes after it. Put the assert after the act.",
+			errors["Tests/before-act.sql"]
+		);
 	}
 
 	/// <summary>
@@ -275,6 +336,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Columns does not match:
 			Expected columns: c: char(1), b: varbit(5)
 			Actual columns:   c: bpchar, b: varbit
+			Actual rows:
+			[Row 1]> "a", [true,false,true]
 			""".ReplaceLineEndings(),
 			result.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -340,6 +403,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Columns does not match:
 			Expected columns: at: timestamp, c: text
 			Actual columns:   at: timestamp(0), c: varchar(10)
+			Actual rows:
+			[Row 1]> "2026-01-01T10:00:00", "A1"
 			""".ReplaceLineEndings(),
 			otherTypes.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -437,11 +502,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(nullAgainstMacaddr.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: m: macaddr
-			[Row 1]>
-			Expected values: "08002B010203"
-			Actual values:   null
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] m: expected "08002B010203", actual null
 			""".ReplaceLineEndings(),
 			nullAgainstMacaddr.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -460,11 +522,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(otherNetmask.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: n: inet
-			[Row 1]>
-			Expected values: "192.168.0.1/16"
-			Actual values:   "192.168.0.1/24"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] n: expected "192.168.0.1/16", actual "192.168.0.1/24"
 			""".ReplaceLineEndings(),
 			otherNetmask.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -553,11 +612,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(otherTsQuery.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: q: tsquery
-			[Row 1]>
-			Expected values: "'a' & 'c'"
-			Actual values:   "'a' & 'b'"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] q: expected "'a' & 'c'", actual "'a' & 'b'"
 			""".ReplaceLineEndings(),
 			otherTsQuery.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -566,11 +622,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(openAgainstClosed.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: p: path
-			[Row 1]>
-			Expected values: "[(0,0),(1,1)]"
-			Actual values:   "((0,0),(1,1))"
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] p: expected "[(0,0),(1,1)]", actual "((0,0),(1,1))"
 			""".ReplaceLineEndings(),
 			openAgainstClosed.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -639,6 +692,16 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 				select 'rows' as assert;
 				select array['[1,3)'::int4range, null] as v;
 				""")
+			.AddFile("Tests/other-fraction-in-tsrange.sql", """
+				select array['[2026-01-01 10:00:00,2026-01-02)'::tsrange, null] as v;
+				select 'rows' as assert;
+				select array['[2026-01-01 10:00:00.5,2026-01-02)'::tsrange, null] as v;
+				""")
+			.AddFile("Tests/other-fraction-in-tstzrange.sql", """
+				select array['[2026-01-01 10:00:00+00,2026-01-02 00:00+00)'::tstzrange, null] as v;
+				select 'rows' as assert;
+				select array['[2026-01-01 10:00:00.5+00,2026-01-02 00:00+00)'::tstzrange, null] as v;
+				""")
 			.AddFile("Tests/open-against-closed-path-in-array-with-null.sql", """
 				select array['((0,0),(1,1))'::path, null] as v;
 				select 'rows' as assert;
@@ -655,7 +718,9 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Assert.True(result.IsSuccess, $"{test}: {result.ErrorMessage}");
 		}
 
-		foreach (string test in new[] { "Tests/other-null-position.sql", "Tests/other-numeric-scale.sql", "Tests/other-date.sql", "Tests/other-range.sql" })
+		// the fraction of a second in a range was lost (0099-17-01)
+		foreach (string test in new[] { "Tests/other-null-position.sql", "Tests/other-numeric-scale.sql", "Tests/other-date.sql", "Tests/other-range.sql",
+			"Tests/other-fraction-in-tsrange.sql", "Tests/other-fraction-in-tstzrange.sql" })
 		{
 			TestRunResult result = await tester.RunTestAsync(Output.WriteLine, test);
 			Assert.False(result.IsSuccess, test);
@@ -666,11 +731,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(otherElement.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: v: integer[]
-			[Row 1]>
-			Expected values: [10,20,30]
-			Actual values:   [10,null,30]
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] v: expected [10,20,30], actual [10,null,30]
 			""".ReplaceLineEndings(),
 			otherElement.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -679,11 +741,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 		Assert.False(openAgainstClosed.IsSuccess);
 		Assert.Equal(
 			"""
-			Data for one or more rows does not match:
-			Columns: v: path[]
-			[Row 1]>
-			Expected values: ["[(0,0),(1,1)]",null]
-			Actual values:   ["((0,0),(1,1))",null]
+			Data for one or more rows does not match: 1 of 1 rows.
+			[Row 1] v: expected ["[(0,0),(1,1)]",null], actual ["((0,0),(1,1))",null]
 			""".ReplaceLineEndings(),
 			openAgainstClosed.ErrorMessage?.ReplaceLineEndings()
 		);
@@ -692,7 +751,7 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 	/// <summary>
 	/// With Array Nullability Mode=Always in the connection string of the user, Npgsql reads every array of a .NET value type as T?[]: an
 	/// array of path came as NpgsqlPath?[], which PostgreSqlDA did not write as text, so an open path equaled the closed one (0096-169).
-	/// With PerInstance Npgsql cannot read an array of timestamp at all, which the docs say (Npgsql 10.0.1).
+	/// With PerInstance Npgsql 10.0.1 cannot read an array of timestamp at all, which the docs say.
 	/// </summary>
 	[Fact]
 	public async Task Rows_test_compares_arrays_with_the_array_nullability_mode_of_the_connection_string()
@@ -709,9 +768,11 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 				select array['[(0,0),(1,1)]'::path] as v;
 				""")
 			.AddFile("Tests/timestamp-array.sql", """
-				select array['2026-01-01 10:00'::timestamp] as v;
+				select array['2026-01-01 10:00'::timestamp] as t, array['2026-01-01 10:00+00'::timestamptz] as tz,
+					array['[2026-01-01,2026-01-02)'::tsrange] as r, array['[2026-01-01,2026-01-02)'::tstzrange] as rz;
 				select 'rows' as assert;
-				select array['2026-01-01 10:00'::timestamp] as v;
+				select array['2026-01-01 10:00'::timestamp] as t, array['2026-01-01 10:00+00'::timestamptz] as tz,
+					array['[2026-01-01,2026-01-02)'::tsrange] as r, array['[2026-01-01,2026-01-02)'::tstzrange] as rz;
 				""");
 
 		foreach (string mode in new[] { "Always", "PerInstance" })
@@ -731,14 +792,13 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Assert.False(openAgainstClosed.IsSuccess, mode);
 			Assert.EndsWith(
 				"""
-				Expected values: ["[(0,0),(1,1)]"]
-				Actual values:   ["((0,0),(1,1))"]
+				[Row 1] v: expected ["[(0,0),(1,1)]"], actual ["((0,0),(1,1))"]
 				""".ReplaceLineEndings(),
 				openAgainstClosed.ErrorMessage?.ReplaceLineEndings()
 			);
 
 			TestRunResult timestampArray = await tester.RunTestAsync(Output.WriteLine, "Tests/timestamp-array.sql");
-			if (mode == "Always")
+			if (mode == "Always" || NpgsqlVersion >= new Version(10, 0, 2))
 			{
 				Assert.True(timestampArray.IsSuccess, timestampArray.ErrorMessage);
 			}
@@ -851,6 +911,11 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			["tid-array"] = ("array['(0,1)'::tid]", "tid[]"),
 			["pg-lsn-array"] = ("array['16/B374D848'::pg_lsn]", "pg_lsn[]"),
 		};
+		if (NpgsqlVersion.Major >= 11)
+		{
+			// read as its OID, as regtype is with Npgsql 10 too.
+			_ = unreadable.Remove("regclass");
+		}
 
 		using TempProject project = new TempProject()
 			.AddFile("Migrations/001.migration.sql", """
@@ -896,7 +961,8 @@ public class SqlTestResultSetTests(PostgreSqlFixture fixture, ITestOutputHelper 
 			Cannot read the value of the column 'v' in row 1 of result set 1, of the type public.pair: Reading as 'System.Object' is not supported for fields having DataTypeName 'public.pair'
 			Select the value as text in the test.
 			""".ReplaceLineEndings(),
-			composite.ErrorMessage?.ReplaceLineEndings()
+			// the error of Npgsql ends with a full stop since version 11.
+			composite.ErrorMessage?.ReplaceLineEndings().Replace("'public.pair'.", "'public.pair'")
 		);
 
 		foreach ((string name, (_, string type)) in unreadable)

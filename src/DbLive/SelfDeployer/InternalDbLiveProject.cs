@@ -17,15 +17,18 @@ internal class InternalDbLiveProject(
 
 		List<InternalMigration> migrations = [];
 
-		foreach (string relativePath in migrationFiles)
+		foreach (ScriptFile file in ScriptFileNameParser.Parse(ScriptFolder.Migrations, migrationFiles))
 		{
-			MigrationItemInfo info = MigrationFileNameParser.GetMigrationInfo(relativePath);
+			if (file.Problem is not null)
+			{
+				throw new InternalException($"DbLive's own script {file.RelativePath} has an invalid name: {file.Problem}");
+			}
 
 			InternalMigration migrationItem = new()
 			{
-				Version = info.Version,
-				Name = info.Name,
-				FileData = await _scriptSource.ReadFileDataAsync(relativePath).ConfigureAwait(false)
+				Version = file.Version,
+				Name = file.Name,
+				FileData = await _scriptSource.ReadFileDataAsync(file.RelativePath).ConfigureAwait(false)
 			};
 
 			migrations.Add(migrationItem);

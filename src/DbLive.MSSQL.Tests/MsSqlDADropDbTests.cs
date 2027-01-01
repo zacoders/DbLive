@@ -1,7 +1,6 @@
 using DbLive.Adapter;
 using Microsoft.Data.SqlClient;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.MSSQL.Tests;
 /// <c>DropDbAsync</c> drops a database that other connections use. <c>single_user with rollback immediate</c> alone waits about
 /// 3 seconds for any session it has to end; the kill of the sessions before it takes that wait away.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class MsSqlDADropDbTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {

@@ -1,6 +1,6 @@
 {
   // Project settings. A migration or breaking script can override the transaction
-  // settings in its own <version>.<item>.settings.json.
+  // settings in a file with the name of the script: <script>.settings.json.
 
   // Optional. Binds this project to a database; max 128 characters.
   "ProjectId": "adventureworks",
@@ -20,10 +20,6 @@
   "TransactionIsolationLevel": "Serializable",
 
   /* Parallel code deploy is forced to serial when TransactionWrapLevel is Deployment. */
-
-  /* Files in Code that match these patterns are SQL tests, not code objects.
-     A deployment never runs the tests; AdventureWorks.Tests runs them. */
-  "TestFilePatterns": [ "test.*.sql", "t.*.sql", "*.test.sql", "*.t.sql" ],
 
   "CodeSubFoldersDeploymentOrder": [
     "Views",

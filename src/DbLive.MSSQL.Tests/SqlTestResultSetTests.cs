@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using DbLive.Testing;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -9,7 +8,6 @@ namespace DbLive.MSSQL.Tests;
 /// The result sets of a SQL test hold the selected columns only. Read with CommandBehavior.KeyInfo, SqlClient turns on browse mode
 /// (SET NO_BROWSETABLE ON), and SQL Server adds the key columns of the base table to the result set as hidden columns.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class SqlTestResultSetTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {
@@ -146,6 +144,8 @@ public class SqlTestResultSetTests(SqlServerIntegrationFixture fixture, ITestOut
 			Columns does not match:
 			Expected columns: t: time(7), n: nvarchar(10)
 			Actual columns:   t: time(3), n: nvarchar(max)
+			Actual rows:
+			[Row 1]> "10:00:00", "x"
 			""",
 			result.ErrorMessage,
 			ignoreLineEndingDifferences: true
@@ -153,14 +153,92 @@ public class SqlTestResultSetTests(SqlServerIntegrationFixture fixture, ITestOut
 	}
 
 	/// <summary>
-	/// A test without an assert result set passes when it runs without an error, also an empty one. An empty file and a file of only
-	/// a UTF-8 BOM failed with the error of SqlClient, "CommandText property has not been initialized" (0096-171).
+	/// One run of a failed test gives what is needed to fix it (0099-09): the rows and result sets that came, the column that differs, the
+	/// SQL types when 150 is an int and 150.00 a decimal, the place of the difference in a long text.
+	/// </summary>
+	[Fact]
+	public async Task Failed_test_shows_the_rows_and_result_sets_that_came()
+	{
+		Dictionary<string, (string Sql, string Message)> tests = new()
+		{
+			["Tests/row-count.sql"] = (
+				"select * from ( values ( 1, N'New' ), ( 2, null ) ) t ( Id, Status ); select assert = 'empty';",
+				"""
+				Expected 0 row(s), but 2 received.
+				Columns: Id: int,Status: nvarchar(3)
+				Actual rows:
+				[Row 1]> 1, "New"
+				[Row 2]> 2, null
+				"""
+			),
+			["Tests/result-sets.sql"] = (
+				"""
+				declare @t table ( Id int, Amount decimal(10, 2) );
+				insert into @t output inserted.Id values ( 1, 150 );
+				select Amount from @t;
+				select assert = 'single-row';
+				""",
+				"""
+				Only one result set is expected, but multiple received.
+				Actual result sets:
+				[Result set 1] 1 row(s), columns: Id: int
+				[Result set 2] 1 row(s), columns: Amount: decimal(10, 2)
+				"""
+			),
+			["Tests/types.sql"] = (
+				"""
+				select cast(150 as decimal(10, 2)) as Amount, cast(N'Paid' as nvarchar(20)) as Status, 1;
+				select assert = 'rows';
+				select 150 as Amount, 'New' as Status, 2;
+				""",
+				"""
+				Data for one or more rows does not match: 1 of 1 rows.
+				[Row 1] Amount: expected 150 (int), actual 150.00 (decimal(10, 2)); Status: expected "New", actual "Paid"; column 3: expected 2, actual 1
+				"""
+			),
+			["Tests/long-text.sql"] = (
+				"""
+				declare @text nvarchar(max) = replicate(cast(N'a' as nvarchar(max)), 5000);
+				select stuff(@text, 4500, 1, N'b') as Body;
+				select assert = 'rows';
+				select @text as Body;
+				""",
+				$"""
+				Data for one or more rows does not match: 1 of 1 rows.
+				[Row 1] Body: differs from character 4500
+				  expected (5000 characters): ..."{new string('a', 80)}"...
+				  actual (5000 characters):   ..."{new string('a', 40)}b{new string('a', 39)}"...
+				"""
+			),
+		};
+
+		using TempProject project = new();
+		foreach ((string path, (string sql, _)) in tests)
+		{
+			_ = project.AddFile(path, sql);
+		}
+
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		foreach ((string path, (_, string message)) in tests)
+		{
+			TestRunResult result = await tester.RunTestAsync(Output.WriteLine, path);
+			Assert.False(result.IsSuccess, path);
+			Assert.Equal(message.ReplaceLineEndings(), result.ErrorMessage?.ReplaceLineEndings());
+		}
+	}
+
+	/// <summary>
+	/// An empty test has no assert, so it fails with the message that says so (0099-12). An empty file and a file of only a UTF-8 BOM
+	/// must not fail with the error of SqlClient, "CommandText property has not been initialized" (0096-171).
 	/// </summary>
 	[Theory]
 	[InlineData("")]
 	[InlineData("﻿")]
 	[InlineData("\r\n")]
-	public async Task Empty_test_passes(string content)
+	public async Task Empty_test_fails(string content)
 	{
 		using TempProject project = new TempProject()
 			.AddFile("Tests/empty.sql", content);
@@ -169,7 +247,71 @@ public class SqlTestResultSetTests(SqlServerIntegrationFixture fixture, ITestOut
 		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
 
 		TestRunResult result = await builder.CreateTester().RunTestAsync(Output.WriteLine, "Tests/empty.sql");
-		Assert.True(result.IsSuccess, result.ErrorMessage);
+		Assert.False(result.IsSuccess);
+		Assert.StartsWith("The test has no assert result set.", result.ErrorMessage);
+	}
+
+	/// <summary>
+	/// Every test states its check (0099-12): a test that lost its assert fails, also when the script ends before it, and
+	/// <c>no-error</c> is the assert of a test that checks with an error of its own.
+	/// </summary>
+	[Fact]
+	public async Task Test_without_an_assert_fails_and_no_error_checks_for_an_error()
+	{
+		Dictionary<string, string> tests = new()
+		{
+			["Tests/no-assert.sql"] = "select 1 as id;",
+			["Tests/return.sql"] = "declare @r int; select 1 as id; if @r is null return; select assert = 'rows'; select 2 as id;",
+			["Tests/not-first.sql"] = "select 1 as id; select 5 as n, 'row-count=3' as assert;",
+			["Tests/no-alias.sql"] = "select 1 as id; select cast('rows' as varchar(10)); select 2 as id;",
+			["Tests/no-error.sql"] = "select 1 as id; if 1 = 0 throw 50000, 'boom', 1; select assert = 'no-error';",
+			["Tests/no-error-throw.sql"] = "if 1 = 1 throw 50000, 'boom', 1; select assert = 'no-error';",
+			["Tests/has-rows-expected.sql"] = "select 1 as id; select assert = 'has-rows'; select 2 as id;",
+			["Tests/before-act.sql"] = "select assert = 'has-rows'; select 1 as id;",
+		};
+
+		using TempProject project = new();
+		foreach ((string path, string sql) in tests)
+		{
+			_ = project.AddFile(path, sql);
+		}
+
+		DbLiveBuilder builder = CreateBuilder(project);
+		await builder.CreateDeployer().DeployAsync(DeployParameters.Default);
+		IDbLiveTester tester = builder.CreateTester();
+
+		Dictionary<string, string?> errors = [];
+		foreach (string path in tests.Keys)
+		{
+			errors[path] = (await tester.RunTestAsync(Output.WriteLine, path)).ErrorMessage;
+		}
+
+		const string noAssert = "The test has no assert result set. Add one, for example: select 'rows' as assert; "
+			+ "a test that checks with throw: select 'no-error' as assert; "
+			+ "a test of an error, before the act: select 'error' as expect, 'a part of its text' as message.";
+
+		Assert.Null(errors["Tests/no-error.sql"]);
+		Assert.Contains("boom", errors["Tests/no-error-throw.sql"]);
+		Assert.Equal(noAssert, errors["Tests/no-assert.sql"]);
+		Assert.Equal(noAssert, errors["Tests/return.sql"]);
+		Assert.Equal(
+			$"{noAssert} A result set has a column 'assert', but it is column 2. It must be the first column of its result set.",
+			errors["Tests/not-first.sql"]
+		);
+		Assert.Equal(
+			$"{noAssert} A result set with the value 'rows' looks like an assert result set, but its first column has no name. "
+			+ "If it is the assert, name the column 'assert': select 'rows' as assert.",
+			errors["Tests/no-alias.sql"]
+		);
+		Assert.Equal(
+			"The assert 'has-rows' compares no rows, but a result set comes after it. "
+			+ "To compare rows use select 'rows' as assert, or remove the result set.",
+			errors["Tests/has-rows-expected.sql"]
+		);
+		Assert.Equal(
+			"No result set comes before the assert 'has-rows', but one comes after it. Put the assert after the act.",
+			errors["Tests/before-act.sql"]
+		);
 	}
 
 	/// <summary>

@@ -6,33 +6,43 @@
     <PackageVersion Include="Castle.Core" Version="5.1.1" />
     <PackageVersion Include="Dapper" Version="2.1.66" />
     <PackageVersion Include="Microsoft.CSharp" Version="4.7.0" />
-    <PackageVersion Include="Microsoft.Data.SqlClient" Version="6.1.4" />
+    <PackageVersion Include="Microsoft.Data.SqlClient" Version="6.1.8" />
     <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="10.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.2" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.2" />
+    <!-- The minimum version for users of DbLive, not the latest one: the lowest that Npgsql 10 brings on .NET 10. -->
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.SqlServer.SqlManagementObjects" Version="180.10.0" />
     <PackageVersion Include="Microsoft.VisualStudio.Threading.Analyzers" Version="17.14.15" />
+    <!-- For Demo/DemoMSSQL.MSTest.Tests, the recipe of the docs for MSTest. -->
+    <PackageVersion Include="MSTest" Version="4.5.3" />
     <PackageVersion Include="NSubstitute" Version="5.3.0" />
+    <!-- The minimum version for users of DbLive, not the latest one: the provider of EF Core 10 does not work with Npgsql 11.
+         CI runs the tests on Npgsql 11 too: "Versions of Npgsql" in Development.md. -->
     <PackageVersion Include="Npgsql" Version="10.0.1" />
-    <PackageVersion Include="PowerArgs" Version="4.0.3" />
     <PackageVersion Include="Serilog" Version="4.3.0" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
-    <PackageVersion Include="Serilog.Sinks.XUnit" Version="3.0.19" />
+    <PackageVersion Include="System.CommandLine" Version="2.0.16" />
     <PackageVersion Include="System.IO.Hashing" Version="10.0.2" />
     <PackageVersion Include="System.Data.SqlClient" Version="4.8.5" />
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.16.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
-    <PackageVersion Include="xunit" Version="2.9.3" />
-    <PackageVersion Include="xunit.analyzers" Version="1.27.0" />
-    <!-- The minimum xunit version for users of DbLive.xunit, not the latest one: see DbLive.xunit.csproj. -->
-    <PackageVersion Include="xunit.extensibility.execution" Version="2.9.2" />
-    <PackageVersion Include="Xunit.Extensions.AssemblyFixture" Version="2.6.0" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <!-- xunit.v3 without Microsoft.Testing.Platform, for all test projects on xunit v3: `dotnet test` of the solution runs in
+         VSTest mode, its default, and on the .NET 10 SDK the VSTest target fails for a project on Microsoft.Testing.Platform v2,
+         which the xunit.v3 package brings since 4.0. -->
+    <PackageVersion Include="xunit.v3.mtp-off" Version="4.0.3" />
+    <!-- The minimum xunit.v3 version for users of DbLive.xunit.v3, not the latest one: 3.0.0 is the first version whose
+         FactAttribute takes the source file and line of the test (the attributes of DbLive.xunit.v3 pass them on).
+         The test project DbLive.xunit.v3.Tests runs on the latest xunit.v3. A project on xunit.v3 2.x still restores, with
+         the warning NU1608: this dependency is nearer in its graph than the exact version that xunit.v3.core pins
+         (tasks/done/0099-06-02-xunit-v3.md). -->
+    <PackageVersion Include="xunit.v3.extensibility.core" Version="3.0.0" />
   </ItemGroup>
 </Project>

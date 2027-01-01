@@ -1,5 +1,4 @@
 using DbLive.Adapter;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -8,7 +7,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// before the run. The error is in the log and in the message of its <see cref="CodeDeploymentException"/>, with the details of the
 /// server that <see cref="DbLiveSqlException.SqlError"/> holds.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CodeFileFailureTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {
@@ -59,7 +57,8 @@ public class CodeFileFailureTests(PostgreSqlFixture fixture, ITestOutputHelper o
 
 		string[] lines = Assert.IsType<CodeDeploymentException>(Assert.Single(ex.InnerExceptions)).Message.ReplaceLineEndings("\n").Split('\n');
 		Assert.Contains("SqlState: 42883", lines);
-		Assert.Contains("Hint: No function matches the given name and argument types. You might need to add explicit type casts.", lines);
+		// up to PostgreSQL 18 the hint starts with "No function matches the given name and argument types."; 19 has the reason in DETAIL.
+		Assert.Contains(lines, line => line.StartsWith("Hint: ") && line.EndsWith("You might need to add explicit type casts."));
 	}
 
 	// the row is applying, with the hash and the time of the last success: the failed content runs again, and so does the content of the

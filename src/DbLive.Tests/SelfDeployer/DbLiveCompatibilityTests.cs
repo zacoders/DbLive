@@ -12,7 +12,7 @@ public class DbLiveCompatibilityTests
 	}
 
 	public static TheoryData<Version?> AllowedVersions => [
-		null,
+		(Version?)null,
 		new Version(0, 0, 1),
 		new Version(_min.Major, _min.Minor, _min.Build),
 	];

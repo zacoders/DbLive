@@ -4,15 +4,27 @@
 [![CI](https://github.com/zacoders/DbLive/actions/workflows/cicd.yml/badge.svg?branch=main)](https://github.com/zacoders/DbLive/actions/workflows/cicd.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Database Lifecycle Management for .NET** — versioned migrations, code deployment, SQL unit tests, and zero-downtime releases in one workflow.
+**Develop the database on its own, and verify every change.** DbLive is a .NET library for SQL Server and PostgreSQL: versioned migrations, code deployment, SQL unit tests and zero-downtime releases in one workflow.
 
-DbLive treats the database as **versioned, testable, deployable code**. Use it when you want schema and SQL logic in source control, tested and deployed as part of CI/CD like any other code.
+With DbLive the database is a **separate service**: a project with its own interface, tests and releases. You, or your AI agent, change it without the code of the applications that use it, and these can be in any language. One command, `dotnet test`, builds a new database from your scripts and shows whether the change is right:
 
-DbLive is built around one idea: the database is a **separate service** with its own interface, release cycle and tests, so it can be deployed without stopping the applications that use it. The model is optional: you can use DbLive as an ordinary migration tool and adopt the rest later.
+- **The deployment**: the project is deployed as in production, the release and then the breaking phase.
+- **The objects**: to check a procedure, function or view, write the simplest test, one that runs it. A successful deployment does not show that it works: the server creates a procedure that reads a missing table, and the first call fails.
+- **The data**: tests check constraints, reference data and data rules, and a migration that moves rows is tested on rows prepared for it.
+
+```sql
+-- GetUser.test.sql: the simplest test
+exec dbo.GetUser @UserId = 1;
+select 'no-error' as assert;
+```
+
+Every test is isolated and leaves nothing behind, and a failed one says what differs, by row and column.
+
+One DbLive project per database: the applications are its clients, and a release does not stop them. The model is optional: you can use DbLive as an ordinary migration tool and adopt the rest later.
 
 > **The idea:** [Database as a Service](docs/database-as-service.md) explains the model, zero-downtime releases and the ways to use DbLive.
 >
-> **Using an AI coding assistant?** Give it [llms-full.txt](https://zacoders.github.io/DbLive/llms-full.txt): the complete reference in one file, written for agents (index: [llms.txt](https://zacoders.github.io/DbLive/llms.txt)).
+> **Using an AI coding assistant?** Give it [llms.txt](https://zacoders.github.io/DbLive/llms.txt), the reference written for agents: the hard rules on one page, and a list of files with the details, one topic each.
 
 ---
 
@@ -28,7 +40,7 @@ Destructive changes run only in a separate breaking deployment (`DeployBreaking 
 
 ## Status
 
-Actively developed. Every merge to `main` is published to NuGet (the current version is on the badge above). Breaking changes come only in a major version, with the upgrade steps in the [release notes](https://github.com/zacoders/DbLive/releases); see the [versioning policy](docs/versioning.md). Targets .NET 8, 9 and 10; supports SQL Server 2016 SP1 or later, Azure SQL and PostgreSQL 13 or later. License: [MIT](LICENSE).
+Actively developed. Every merge to `main` is published to NuGet (the current version is on the badge above). Breaking changes come only in a major version, with the upgrade steps in the [release notes](https://github.com/zacoders/DbLive/releases); see the [versioning policy](docs/versioning.md). Targets .NET 10; supports SQL Server 2016 SP1 or later, Azure SQL and PostgreSQL 13 or later. License: [MIT](LICENSE).
 
 ---
 
@@ -60,9 +72,21 @@ dotnet run --project MyDb               # deploys to the local database named in
 The template creates a solution with two projects:
 
 - `MyDb`: the SQL in `Scripts/` (a migration, a procedure with its test, a data rule test, `settings.json` with the `ProjectId`) and the deployer `Program.cs`.
-- `MyDb.Tests`: every SQL test file as an xUnit test case, and the deployment test, which deploys the project as production does: the release, then the breaking phase twice. The database runs in Docker (Testcontainers), so Docker must be running.
+- `MyDb.Tests`: every SQL test file as an xUnit v3 test case, and the deployment test, which deploys the project as production does: the release, then the breaking phase twice. The database runs in Docker (Testcontainers), so Docker must be running.
 
 The projects reference the DbLive packages of the template's version; `dotnet new install DbLive.Templates` updates it.
+
+### Without .NET
+
+A project in Python, Go or any other language needs only Docker and a folder of scripts. The image has the commands `deploy` and `test`:
+
+```bash
+export DBLIVE_CONNECTION="postgresql://user:password@host:5432/app"
+docker run --rm -v ./db:/scripts:ro -e DBLIVE_CONNECTION ghcr.io/zacoders/dblive:3 test --provider postgresql
+docker run --rm -v ./db:/scripts:ro -e DBLIVE_CONNECTION ghcr.io/zacoders/dblive:3 deploy --provider postgresql
+```
+
+Docker Compose, CI and production: [Without .NET: the Docker image](docs/docker.md).
 
 ### By hand
 
@@ -81,7 +105,7 @@ dotnet add package DbLive.MSSQL      # or DbLive.PostgreSQL; brings the DbLive p
 In the test project, for SQL unit tests:
 
 ```bash
-dotnet add package DbLive.xunit
+dotnet add package DbLive.xunit.v3               # for xUnit v3
 dotnet add package DbLive.Testcontainers.MSSQL   # or DbLive.Testcontainers.PostgreSQL: the test database runs in Docker
 ```
 
@@ -97,14 +121,14 @@ The DbLive package embeds all files of that folder in the project assembly when 
 
 #### 2. Add SQL scripts to your project
 
-Organize scripts in folders (names and layout are configurable):
+Organize scripts in folders (the names of the folders are configurable):
 
 ```
 Scripts/
   Migrations/
-    001.migration.users_table.sql
-    002.migration.orders_table.sql
-    003.migration.new_indexes.sql
+    001.users_table.sql
+    002.orders_table.sql
+    003.new_indexes.sql
   Code/
     get_user_sp.sql
     get_user_sp.test.sql
@@ -154,20 +178,23 @@ See the **Demo** projects in this repository (`src/Demo`) for full examples with
 
 ## Project structure
 
-DbLive expects a clear separation of **migrations**, **code**, and **tests**. You can override folder names and patterns via `settings.json` next to your scripts.
+DbLive expects a clear separation of **migrations**, **code**, and **tests**. You can override the names of the folders via `settings.json` next to your scripts.
 
 | Folder | Purpose |
 |--------|--------|
-| **Migrations** | Schema and data changes in version order. Optional `*.breaking.sql` per version for breaking changes. |
+| **Migrations** | Schema and data changes in version order. Optional `*.breaking.sql` per version for breaking changes, and `*.test.sql` for [tests of a data move](docs/unit-testing/migration-tests.md). |
 | **Code** | Stored procedures, views, functions, etc. Paired `*.test.sql` files run as unit tests, paired `*.breaking.sql` files drop old object versions in the breaking phase. |
 | **Tests** | Standalone SQL tests (e.g. cross-object checks, data rules). |
 | **BeforeDeploy** / **AfterDeploy** | Scripts run on every deployment, before migrations or after breaking changes (optional; must be idempotent). |
 
 Naming examples:
 
-- Migrations: `001.migration.sql`, `002.migration.sql`, `002.breaking.sql`
-- Code: `GetUser.sql`, `GetUser.test.sql`
-- Tests: every `.sql` file in `Tests`; in `Code`, files matching `test.*.sql`, `t.*.sql`, `*.test.sql` or `*.t.sql` (patterns configurable): such a file is a test and is not deployed as code
+- Migrations: `001.users.sql`, `002.phones.sql`, `002.breaking.sql`
+- Tests of a migration: `002.setup.test.sql` (its data), `002.phones-moved.test.sql`
+- Code: `GetUser.sql`, `GetUser.test.sql`, `GetUser.breaking.sql`
+- Tests: every `.sql` file in `Tests`; in `Code`, every `*.test.sql` file: it is a test and is not deployed as code
+
+The type is the last part of the name in every folder. A name that DbLive does not recognize stops the deployment with an error that gives the right name.
 
 ---
 
@@ -184,9 +211,9 @@ Use SQL tests to:
 
 - Verify stored procedures and views
 - Check data rules and constraints
-- Validate migration outcomes
+- Test a migration that moves data, on rows prepared for it ([below](#tests-of-a-migration))
 
-Tests are plain SQL. DbLive.xunit provides the `[SqlFact]` attribute and fixture so each SQL test file becomes a test case. The fixture is one line; `DbLive.Testcontainers.MSSQL` starts SQL Server in Docker for it ([Unit Testing](docs/unit-testing/index.md#running-tests-in-visual-studio-and-ci-xunit)):
+Tests are plain SQL. DbLive.xunit.v3 provides the `[SqlFact]` attribute and fixture for xUnit v3, so each SQL test file becomes a test case; for MSTest there is a [recipe](docs/unit-testing/index.md#mstest). The fixture is one line; `DbLive.Testcontainers.MSSQL` starts SQL Server in Docker for it ([Unit Testing](docs/unit-testing/index.md#running-tests-in-visual-studio-and-ci-xunit)):
 
 ```csharp
 public class MyDbTestFixture()
@@ -195,7 +222,7 @@ public class MyDbTestFixture()
 
 ### Test structure
 
-Each `.test.sql` file is a standalone test with Arrange / Act / Assert sections:
+Each `.test.sql` file is a standalone test with Arrange / Act / Assert sections. When the act itself returns the rows to check, Act and Assert are one section:
 
 ```sql
 -- Arrange
@@ -204,28 +231,32 @@ set identity_insert dbo.Users on;
 insert into dbo.Users ( UserId, Name )
 values ( 10, 'TestUser10' )
 
--- Act
+-- Act / Assert
+
+-- Actual
 exec dbo.GetUser @UserId = 10
 
--- Assert
 select assert = 'rows'
 
+-- Expected
 select 10 as UserId, 'TestUser10' as Name
 ```
 
 ### Supported assertions
 
-Assertions are defined by returning a result set with a column named `assert`.
+Assertions are defined by returning a result set whose first column is named `assert`. Every test needs one, or an `expect` result set for a [test of an error](#expected-errors): a test with neither fails.
 
 | Assert | Description |
 |--------|-------------|
 | `rows` | Compare columns and row values with expected result sets; the number of result sets and rows must match too. |
 | `rows-with-schema` | Compare columns, row values, and SQL types. |
+| `rows-unordered` | Like `rows`, with the rows in any order: for code that has no `order by`. |
+| `rows-with-schema-unordered` | Like `rows-with-schema`, with the rows in any order. |
 | `has-rows` | Pass if at least one row is returned. |
 | `row-count=N` | Pass if exactly N rows are returned. |
 | `single-row` | Shortcut for `row-count=1`. |
 | `empty` | Shortcut for `row-count=0`. |
-| _(no assert)_ | Pass if script completes without error (you can use `THROW` for custom checks). |
+| `no-error` | Pass if the script completes without an error (you can use `THROW` for custom checks). |
 
 Examples:
 
@@ -258,7 +289,21 @@ declare @cnt int = (
 )
 
 if @cnt != 1 throw 50000, 'Expected one admin user.', 0
+
+select assert = 'no-error'
 ```
+
+### Expected errors
+
+A test that the code raises an error states it before the act, and needs no assert:
+
+```sql
+select 'error' as expect, 'Id must be positive.' as message
+
+exec dbo.AddOrder @CustomerId = 1, @Id = -1
+```
+
+`message` is a part of the text of the error, for a violated constraint its name. `code` is the error number, on PostgreSQL the SQLSTATE. Give one of them or both: `select 'error' as expect` alone fails, and the message has the line to paste.
 
 ### Shared test data with `setup.test.sql`
 
@@ -279,12 +324,25 @@ Example test that relies on the folder setup:
 -- Arrange
 -- Note: Test data was prepared in setup.test.sql file.
 
--- Act
+-- Act / Assert
 select OrderId from dbo.Orders
 
--- Assert
 select assert = 'row-count=3'
 ```
+
+### Tests of a migration
+
+In a test database the migrations run on empty tables, so a migration that loses rows passes every other test. Put the rows into `<version>.setup.test.sql` and the check into `<version>.<name>.test.sql`, next to the migration:
+
+```text
+Scripts/
+  Migrations/
+    007.migration.sql
+    007.setup.test.sql           rows in the schema before migration 7
+    007.phones-moved.test.sql    the check after it, with the same assertions
+```
+
+`[SqlFact]` runs each such test in a new database: the earlier versions, the rows, the migration, the check. A deployment never runs them. See [Migration Tests](docs/unit-testing/migration-tests.md).
 
 ### Test isolation and rollback
 
@@ -341,8 +399,6 @@ The settings of a production deployment (`ProjectId`, database creation, transac
 |--------|---------|--------|
 | Microsoft SQL Server / Azure SQL | `DbLive.MSSQL` | Supported: SQL Server 2016 SP1 or later, Azure SQL Database, Azure SQL Managed Instance |
 | PostgreSQL | `DbLive.PostgreSQL` | Supported: PostgreSQL 13 or later |
-| SQLite | — | Planned |
-| MySQL | — | Planned |
 
 ---
 
@@ -363,10 +419,11 @@ DbLive design follows [zero-downtime, backward-compatible delivery](docs/databas
 This repository includes working demos under **`src/Demo`**:
 
 - **DemoMSSQL** — MSSQL with migrations, code, tests, BeforeDeploy/AfterDeploy, and breaking changes
-- **DemoMSSQL.Tests** — xUnit + `[SqlFact]` + Testcontainers
+- **DemoMSSQL.Tests** — xUnit v3 + `[SqlFact]` + Testcontainers
+- **DemoMSSQL.MSTest.Tests** — the same SQL tests on MSTest + Testcontainers
 - **Demo.PostgreSQL.Chinook** — PostgreSQL sample (Chinook demo database)
 - **Demo.PostgreSQL.Chinook.Tests** — PostgreSQL tests with Docker
-- **AdventureWorks.Database** / **AdventureWorks.Tests** — AdventureWorks demo
+- **AdventureWorks.Database** / **AdventureWorks.Tests** — the AdventureWorks schema of Microsoft, with [changes](src/Demo/AdventureWorks/README.md) where the original is a bad example
 
 Use them as templates for structure, `settings.json`, and test setup.
 
@@ -376,5 +433,5 @@ Use them as templates for structure, `settings.json`, and test setup.
 
 - **License:** [MIT](LICENSE)
 - **Repository:** [github.com/zacoders/DbLive](https://github.com/zacoders/DbLive)
-- **NuGet:** DbLive, DbLive.MSSQL, DbLive.PostgreSQL, DbLive.xunit, DbLive.Testcontainers.MSSQL, DbLive.Testcontainers.PostgreSQL, DbLive.Templates
+- **NuGet:** DbLive, DbLive.MSSQL, DbLive.PostgreSQL, DbLive.xunit.v3, DbLive.Testcontainers.MSSQL, DbLive.Testcontainers.PostgreSQL, DbLive.Templates
 - **Releases:** [release notes](https://github.com/zacoders/DbLive/releases) with the upgrade steps for breaking changes; [versioning policy](docs/versioning.md)

@@ -1,13 +1,11 @@
 using DbLive.Adapter;
 using DbLive.Project;
 using Npgsql;
-using System.Diagnostics.CodeAnalysis;
 using System.Transactions;
 
 namespace DbLive.PostgreSQL.Tests;
 
 
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class ItemTransactionSettingsTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {
@@ -23,7 +21,7 @@ public class ItemTransactionSettingsTests(PostgreSqlFixture fixture, ITestOutput
 			.AddFile("Migrations/002.migration.settings.json", NoTransaction)
 			.AddFile("Migrations/003.migration.sql", "alter table t1 add column if not exists code text null;")
 			.AddFile("Migrations/003.breaking.sql", "vacuum t1;")
-			.AddFile("Migrations/003.b.s.json", NoTransaction);
+			.AddFile("Migrations/003.breaking.settings.json", NoTransaction);
 
 		DbLiveBuilder builder = CreateBuilder(project);
 
@@ -149,7 +147,7 @@ public class ItemTransactionSettingsTests(PostgreSqlFixture fixture, ITestOutput
 	[Fact]
 	public async Task Isolation_level_does_not_stay_on_the_pooled_connection()
 	{
-		// one connection in the pool: the next open gets the same session.
+		// one connection in the pool, which DbLive and the user share: the next open gets the same session.
 		string cnnString = new NpgsqlConnectionStringBuilder(DbCnnString) { MaxPoolSize = 1 }.ConnectionString;
 		IDbLiveDA da = new DbLiveBuilder().PostgreSQL().SetDbConnection(cnnString).GetRequiredService<IDbLiveDA>();
 

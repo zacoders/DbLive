@@ -16,8 +16,8 @@ public interface IDbLive
 	/// </summary>
 	/// <param name="parameters">What to deploy: <see cref="DeployParameters.Default"/> for the release, then
 	/// <see cref="DeployParameters.Breaking"/> for its breaking changes once no old application instance runs.</param>
-	/// <exception cref="NotSupportedException">The connection string sets <c>Enlist=False</c>, or on SQL Server <c>Pooling=False</c> or
-	/// <c>MultipleActiveResultSets=True</c>.
+	/// <exception cref="NotSupportedException">Called inside a <c>TransactionScope</c> of the calling code. Or the connection string sets
+	/// <c>Enlist=False</c>, or on SQL Server <c>Pooling=False</c> or <c>MultipleActiveResultSets=True</c>.
 	/// Checked before connecting.</exception>
 	/// <exception cref="InvalidProjectSettingsException"><c>settings.json</c> is invalid. Thrown when the project is loaded, like the
 	/// errors of the project files below: before anything touches the server.</exception>
@@ -33,10 +33,9 @@ public interface IDbLive
 	/// <exception cref="DuplicateMigrationItemException">Two files are the same item of a migration version.</exception>
 	/// <exception cref="MigrationItemMustExistsException">A migration version has no migration script.</exception>
 	/// <exception cref="MigrationSettingsWithoutScriptException">An item settings file has no script.</exception>
-	/// <exception cref="ObsoleteMigrationSettingsFileException">A migration settings file has the old name.</exception>
-	/// <exception cref="UnknownMigrationSettingsException">An unexpected <c>.json</c> file is in the Migrations folder.</exception>
+	/// <exception cref="InvalidScriptNamesException">Files of the project have names that DbLive does not recognize.</exception>
+	/// <exception cref="MigrationTestFilesException">A migration test has no data, or the data no test.</exception>
 	/// <exception cref="UndoNotSupportedException">The Migrations folder has an undo script.</exception>
-	/// <exception cref="BreakingScriptMatchesTestPatternException">A breaking script of the Code folder matches the test file patterns.</exception>
 	/// <exception cref="DatabaseNotFoundException">The database does not exist, and <see cref="DeployParameters.CreateDbIfNotExists"/> is off.</exception>
 	/// <exception cref="DeploymentInProgressException">Another deployment of the database is running.</exception>
 	/// <exception cref="ProjectIdMismatchException">The database belongs to another project.</exception>

@@ -1,14 +1,10 @@
 using DbLive.Adapter;
 using Microsoft.Extensions.DependencyInjection;
-using System.Diagnostics.CodeAnalysis;
-using System.Transactions;
-using Xunit.Extensions.AssemblyFixture;
 
 namespace DbLive.PostgreSQL.Tests;
 
 
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
-public class PgSqlDeployerTests : IntegrationTestsBase, IAssemblyFixture<PostgreSqlFixture>, IAsyncLifetime
+public class PgSqlDeployerTests : IntegrationTestsBase, IAsyncLifetime
 {
 	private readonly IDbLiveDA _da;
 
@@ -23,14 +19,14 @@ public class PgSqlDeployerTests : IntegrationTestsBase, IAssemblyFixture<Postgre
 		_da = GetService<IDbLiveDA>();
 	}
 
-	public async Task InitializeAsync()
+	public async ValueTask InitializeAsync()
 	{
 		await _da.CreateDBAsync().ConfigureAwait(false);
 	}
 
-	public Task DisposeAsync()
+	public ValueTask DisposeAsync()
 	{
-		return Task.CompletedTask;
+		return ValueTask.CompletedTask;
 	}
 
 	[Fact]
@@ -38,11 +34,7 @@ public class PgSqlDeployerTests : IntegrationTestsBase, IAssemblyFixture<Postgre
 	{
 		var sql = "select 1 as col";
 
-		using TransactionScope tran = TransactionScopeManager.Create(TranIsolationLevel.ReadCommitted, TimeSpan.FromMinutes(1));
-
-		await _da.ExecuteSqlAsync(sql);
-
-		tran.Complete();
+		await _da.InTransactionAsync(commit: true, () => _da.ExecuteSqlAsync(sql));
 	}
 
 	[Fact]
@@ -79,44 +71,43 @@ public class PgSqlDeployerTests : IntegrationTestsBase, IAssemblyFixture<Postgre
 	[Fact]
 	public async Task Complex_WithTransaction()
 	{
-		using TransactionScope tran = TransactionScopeManager.Create(TranIsolationLevel.ReadCommitted, TimeSpan.FromMinutes(1));
+		await _da.InTransactionAsync(commit: true, async () =>
+		{
+			await _da.ExecuteSqlAsync(@"
+				drop sequence if exists public.s_test_id;
+				drop table if exists Test;
+			");
 
-		await _da.ExecuteSqlAsync(@"
-			drop sequence if exists public.s_test_id;
-			drop table if exists Test;
-		");
+			await _da.ExecuteSqlAsync(@"
+				create sequence if not exists public.s_test_id
+				  increment 1
+				  minvalue 1000
+				  maxvalue 2147483647
+				  start 1000
+				  cache 1;
 
-		await _da.ExecuteSqlAsync(@"
-			create sequence if not exists public.s_test_id
-			  increment 1
-			  minvalue 1000
-			  maxvalue 2147483647
-			  start 1000
-			  cache 1;
+				create table Test (
+					id int not null default nextval('public.s_test_id'::regclass)
+				  , name varchar(128) not null
+				  , created_utc timestamp without time zone not null default timezone('utc', now())
+				);
+			");
 
-			create table Test (
-				id int not null default nextval('public.s_test_id'::regclass)
-			  , name varchar(128) not null
-			  , created_utc timestamp without time zone not null default timezone('utc', now())
-			);
-		");
-
-		await _da.ExecuteSqlAsync(@"
-			insert into Test ( Name )
-			values ( 'Test1' ), ( 'Test2')
-		");
+			await _da.ExecuteSqlAsync(@"
+				insert into Test ( Name )
+				values ( 'Test1' ), ( 'Test2')
+			");
 
 
-		await _da.ExecuteSqlAsync(@"
-			select *
-			from Test
-		");
+			await _da.ExecuteSqlAsync(@"
+				select *
+				from Test
+			");
 
-		await _da.ExecuteSqlAsync(@"
-			drop table if exists Test
-		");
-
-		tran.Complete();
+			await _da.ExecuteSqlAsync(@"
+				drop table if exists Test
+			");
+		});
 	}
 
 
@@ -136,15 +127,10 @@ public class PgSqlDeployerTests : IntegrationTestsBase, IAssemblyFixture<Postgre
 		");
 
 
-		using (TransactionScope tran1 = TransactionScopeManager.Create(TranIsolationLevel.ReadCommitted, TimeSpan.FromMinutes(1)))
-		{
-			await _da.ExecuteSqlAsync(@"
-				update TestTran1
-				set name = 'new name' 
-			");
-
-			tran1.Dispose();
-		}
+		await _da.InTransactionAsync(commit: false, () => _da.ExecuteSqlAsync(@"
+			update TestTran1
+			set name = 'new name' 
+		"));
 
 		await _da.ExecuteSqlAsync(@"
 			do $$ begin

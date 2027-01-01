@@ -18,10 +18,10 @@ public sealed class PostgreSqlContainerFixtureBuilder(Assembly project, string i
 	// a major version, not latest: a new major version of PostgreSQL does not change the image of the tests. Raising it is
 	// a breaking change, which only a major DbLive release makes (docs/versioning.md); internal, so that the image is not in
 	// the public API files.
-	internal const string DefaultImage = "postgres:18";
+	internal const string DefaultImage = "postgres:19";
 
 	/// <summary>
-	/// With the default image, PostgreSQL 18 (<c>postgres:18</c>).
+	/// With the default image, PostgreSQL 19 (<c>postgres:19</c>).
 	/// </summary>
 	/// <param name="project">The SQL project assembly.</param>
 	public PostgreSqlContainerFixtureBuilder(Assembly project)

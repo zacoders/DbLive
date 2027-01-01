@@ -56,15 +56,18 @@ internal class CodeItemDeployer(
 			string errorMessage = $"Deploy code file error. File path: {codeItem.FileData.RelativePath}";
 
 			// a file that ended the transaction it ran in with COMMIT or ROLLBACK ends it on every run, and a file that left a transaction
-			// open leaves it open on every run. In the deployment transaction nothing is left to retry it in (the data access rolled back
-			// the transaction that the file left open); in a transaction of its own a retry would run on top of what its COMMIT committed,
-			// or fail the same way. A file that failed inside a transaction it began (SQL Server) left the deployment transaction usable,
+			// open or SHOWPLAN on, or did not go back from EXECUTE AS, does so on every run, as a SQL test returns its result set. In the
+			// deployment transaction nothing is left to retry it in (the data access rolled back the transaction that the file left open);
+			// in a transaction of its own a retry would run on top of what its COMMIT committed, or fail the same way. A file that failed inside a transaction it began (SQL Server) left the deployment transaction usable,
 			// but the data access rolled it back with the transaction of the file: it is not the error that ended it.
 			string? notRetried = ex switch
 			{
 				DbLiveTransactionEndedException when Transaction.Current is not null => "The file ended the deployment transaction",
 				DbLiveTransactionEndedException => "The file ended its transaction",
 				DbLiveTransactionLeftOpenException => "The file left a transaction open",
+				DbLiveShowPlanLeftOnException => "The file left SHOWPLAN on",
+				DbLiveUserNotRevertedException => "The file did not go back to its user",
+				DbLiveTestDeployedException => "The file is a SQL test",
 				DbLiveSqlException { RolledBackWithTransactionLeftOpen: true } when Transaction.Current is not null =>
 					"The file failed inside a transaction that it began, and DbLive rolled back the deployment transaction with it",
 				_ => null
@@ -101,8 +104,8 @@ internal class CodeItemDeployer(
 
 	/// <summary>
 	/// After a file failed in the deployment transaction: true when the transaction is still usable, so the file can be retried in it.
-	/// An exception here means it is not: the error broke the connection, or the transaction timed out, and the connection opened for
-	/// the check cannot enlist in it. That exception must not replace the error of the file, which is the result.
+	/// An exception here means it is not: the transaction timed out, or the error broke the connection. That exception must not replace
+	/// the error of the file, which is the result.
 	/// </summary>
 	private async Task<bool> CanRetryInTransactionAsync(string relativePath)
 	{

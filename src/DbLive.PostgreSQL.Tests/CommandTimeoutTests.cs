@@ -2,7 +2,6 @@ using DbLive.Deployers.Code;
 using DbLive.Deployers.Migrations;
 using DbLive.Testing;
 using Npgsql;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -12,7 +11,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// script when its time runs out, and the cancel is the inner exception: OperationCanceledException with the error of the server,
 /// 57014 "canceling statement due to user request", inside.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CommandTimeoutTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

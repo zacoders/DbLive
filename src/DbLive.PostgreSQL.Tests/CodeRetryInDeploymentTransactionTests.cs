@@ -1,6 +1,4 @@
 using DbLive.Adapter;
-using System.Diagnostics.CodeAnalysis;
-using System.Transactions;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -9,7 +7,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// and the rollback to it makes the transaction usable again, so a file that fails on a missing dependency is retried as without
 /// a transaction.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class CodeRetryInDeploymentTransactionTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {
@@ -99,15 +96,16 @@ public class CodeRetryInDeploymentTransactionTests(PostgreSqlFixture fixture, IT
 	{
 		IDbLiveDA da = CreateBuilder().GetRequiredService<IDbLiveDA>();
 
-		using TransactionScope scope = TransactionScopeManager.Create();
+		await da.InTransactionAsync(commit: false, async () =>
+		{
+			// the question is asked after a script: a transaction of DbLive gets its ID before every script in it.
+			await da.ExecuteNonQueryAsync("select 1;", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30));
+			Assert.True(await da.IsTransactionUsableAsync());
 
-		// the question is asked after a script: a transaction of DbLive gets its ID before every script in it.
-		await da.ExecuteNonQueryAsync("select 1;", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30));
-		Assert.True(await da.IsTransactionUsableAsync());
+			_ = await Assert.ThrowsAsync<DbLiveSqlException>(() => da.ExecuteSqlAsync("select 1/0;"));
 
-		_ = await Assert.ThrowsAsync<DbLiveSqlException>(() => da.ExecuteSqlAsync("select 1/0;"));
-
-		Assert.False(await da.IsTransactionUsableAsync());
+			Assert.False(await da.IsTransactionUsableAsync());
+		});
 	}
 
 	[Fact]
@@ -115,16 +113,17 @@ public class CodeRetryInDeploymentTransactionTests(PostgreSqlFixture fixture, IT
 	{
 		IDbLiveDA da = CreateBuilder().GetRequiredService<IDbLiveDA>();
 
-		using TransactionScope scope = TransactionScopeManager.Create();
+		await da.InTransactionAsync(commit: false, async () =>
+		{
+			await da.ExecuteCodeItemAsync("create table a ( x int );", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30));
 
-		await da.ExecuteCodeItemAsync("create table a ( x int );", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30));
+			DbLiveSqlException ex = await Assert.ThrowsAsync<DbLiveSqlException>(() => da.ExecuteCodeItemAsync("create table c ( x int );\nselect 1/0;", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30)));
+			Assert.Contains("division by zero", ex.Message);
 
-		DbLiveSqlException ex = await Assert.ThrowsAsync<DbLiveSqlException>(() => da.ExecuteCodeItemAsync("create table c ( x int );\nselect 1/0;", TranIsolationLevel.ReadCommitted, TimeSpan.FromSeconds(30)));
-		Assert.Contains("division by zero", ex.Message);
-
-		Assert.True(await da.IsTransactionUsableAsync());
-		// the file before it stays, the table of the failed file is gone.
-		Assert.Equal(["a"], await ObjectsAsync(da));
+			Assert.True(await da.IsTransactionUsableAsync());
+			// the file before it stays, the table of the failed file is gone.
+			Assert.Equal(["a"], await ObjectsAsync(da));
+		});
 	}
 
 	private static TempProject CreateProject(string fileA, string fileC)
@@ -133,7 +132,7 @@ public class CodeRetryInDeploymentTransactionTests(PostgreSqlFixture fixture, IT
 			.AddFile("settings.json", """{ "TransactionWrapLevel": "Deployment" }""")
 			.AddFile("Migrations/001.migration.sql", "create table m ( x int );")
 			.AddFile("Code/a.sql", fileA)
-			// not b.sql: that is the name of a breaking script.
+			// not b.sql: DbLive does not recognize it, it was the short form of breaking.sql.
 			.AddFile("Code/c.sql", fileC);
 	}
 

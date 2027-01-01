@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace DbLive.MSSQL.Tests;
@@ -7,7 +6,6 @@ namespace DbLive.MSSQL.Tests;
 /// <summary>
 /// DbLive does not roll back a database: deploying an older build fails before it changes anything.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class OlderBuildDeployTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {
@@ -38,7 +36,7 @@ public class OlderBuildDeployTests(SqlServerIntegrationFixture fixture, ITestOut
 				() => olderBuilder.CreateDeployer().DeployAsync(parameters)
 			);
 
-			Assert.Equal([2, 3, 4, 5, 6, 7], ex.Versions);
+			Assert.Equal([2, 3, 4, 5, 6, 7, 8], ex.Versions);
 		}
 
 		// the database is the one DemoMSSQL deployed: its SQL tests pass, and it deploys again.

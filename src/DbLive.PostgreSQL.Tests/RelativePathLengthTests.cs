@@ -1,6 +1,5 @@
 using DbLive.Adapter;
 using Microsoft.Extensions.DependencyInjection;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -8,7 +7,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// On SQL Server the relative path is a clustered key of at most 900 bytes, and the project load rejects a path longer than 450 or 444
 /// characters. PostgreSQL stores such paths: its limit, a b-tree entry of about 2700 bytes, is not checked.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class RelativePathLengthTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output)
 {

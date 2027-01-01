@@ -8,7 +8,7 @@
 		<PackageType>Template</PackageType>
 		<Authors>ZACoders</Authors>
 		<Company>DbLive</Company>
-		<Description>dotnet new template for DbLive: "dotnet new dblive" creates a SQL Server or PostgreSQL database project with a deployer, and an xUnit project that runs its SQL tests against a database in Docker</Description>
+		<Description>dotnet new template for DbLive: "dotnet new dblive" creates a SQL Server or PostgreSQL database project with a deployer, and an xUnit v3 project that runs its SQL tests against a database in Docker</Description>
 
 		<PackageProjectUrl>https://github.com/zacoders/DbLive</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/zacoders/DbLive</RepositoryUrl>

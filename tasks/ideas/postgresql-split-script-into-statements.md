@@ -30,7 +30,7 @@ Verified 2026-11-07 on PostgreSQL 18.0 with Npgsql 10.0.1, deployed through DbLi
 
 Not related to the split: `drop index concurrently` in a `do` block fails with `25001: DROP INDEX CONCURRENTLY cannot be executed from a function`.
 
-The docs describe these limits (`docs/llms-full.txt` §16 and §18.7, `docs/project/configuration.md` "Item settings"): one such statement per file, batches in a `do` block, the drop of an invalid index in BeforeDeploy. The maintainer decided (2026-11-07) that an index left invalid by a failed concurrent build is PostgreSQL behavior and the developer's to handle; DbLive documents it and does not check index validity.
+The docs describe these limits (`docs/llms/database.md` §16 and `docs/llms/migrations.md` §18.7, `docs/project/configuration.md` "Item settings"): one such statement per file, batches in a `do` block, the drop of an invalid index in BeforeDeploy. The maintainer decided (2026-11-07) that an index left invalid by a failed concurrent build is PostgreSQL behavior and the developer's to handle; DbLive documents it and does not check index validity.
 
 ## Other tools
 | Tool | How it runs a PostgreSQL script | Transaction control |
@@ -53,7 +53,7 @@ DbUp's parser, as read on GitHub 2026-11-07 (not tried): about 330 lines, "based
 - [ ] `NpgsqlBatch` with one command per statement does not help on its own: one Sync at the end makes it one implicit transaction too (the Npgsql maintainer on pgsql-hackers; not verified with Npgsql 10).
 
 ## Docs to update when taken
-- `docs/llms-full.txt` §16 (script execution), §5.3, §18.7
+- `docs/llms/database.md` §16 (script execution), `docs/llms/migrations.md` §5.3, §18.7
 - `docs/project/configuration.md` ("Item settings")
 - `docs/deployment/migrations.md` ("Long-running migrations"), `docs/examples/table-split.md` ("Moving the existing data")
 

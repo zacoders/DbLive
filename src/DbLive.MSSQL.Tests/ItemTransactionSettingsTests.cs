@@ -1,11 +1,9 @@
 using DbLive.Adapter;
 using DbLive.Project;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
 
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class ItemTransactionSettingsTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output)
 {
@@ -23,7 +21,7 @@ public class ItemTransactionSettingsTests(SqlServerIntegrationFixture fixture, I
 			.AddFile("Migrations/002.migration.settings.json", NoTransaction)
 			.AddFile("Migrations/003.migration.sql", "alter table dbo.t1 add code nvarchar(10) null;")
 			.AddFile("Migrations/003.breaking.sql", "alter database current set recovery simple;")
-			.AddFile("Migrations/003.b.s.json", NoTransaction);
+			.AddFile("Migrations/003.breaking.settings.json", NoTransaction);
 
 		DbLiveBuilder builder = CreateBuilder(project);
 

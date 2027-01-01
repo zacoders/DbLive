@@ -59,6 +59,21 @@ public class FixtureBuilderTests
 		await AssertProjectAsync(fixtureBuilder, first);
 	}
 
+	[Theory]
+	[InlineData("Host=pg1;Database=postgres", true)]
+	[InlineData("Host=pg1;Database=postgres;Include Error Detail=true", true)]
+	[InlineData("Host=pg1;Database=postgres;Include Error Detail=false", false)]
+	[InlineData("Host=pg1;Database=postgres;includeerrordetail=False", false)]
+	public async Task PostgreSqlFixtureBuilder_turns_the_error_detail_on_unless_the_connection_string_turns_it_off(string connectionString, bool expected)
+	{
+		using DbLiveBuilder builder = await new PostgreSqlFixtureBuilder(Project, connectionString).GetBuilderAsync();
+
+		NpgsqlConnectionStringBuilder cnn = new(GetConnectionString(builder));
+		Assert.Equal(expected, cnn.IncludeErrorDetail);
+		Assert.Equal("pg1", cnn.Host);
+		Assert.Matches("^dblive--[0-9a-f-]{36}$", cnn.Database);
+	}
+
 	private static string GetConnectionString(DbLiveBuilder builder) =>
 		builder.GetRequiredService<IDbLiveDbConnection>().ConnectionString;
 

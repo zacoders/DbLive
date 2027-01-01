@@ -1,5 +1,4 @@
 using DbLive.Adapter;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.PostgreSQL.Tests;
 
@@ -7,7 +6,6 @@ namespace DbLive.PostgreSQL.Tests;
 /// A database name may have any character. <c>CREATE DATABASE</c>, <c>revoke connect</c> and <c>drop database</c> take it in double
 /// quotes, with a <c>"</c> doubled.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class QuotedDatabaseNameTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 	: PostgreSqlDbTests(fixture, output, createDb: false, dbName: $"dblive\"'-{Guid.NewGuid()}")
 {

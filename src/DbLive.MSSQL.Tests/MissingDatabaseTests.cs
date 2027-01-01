@@ -1,5 +1,4 @@
 using Microsoft.Data.SqlClient;
-using System.Diagnostics.CodeAnalysis;
 
 namespace DbLive.MSSQL.Tests;
 
@@ -8,7 +7,6 @@ namespace DbLive.MSSQL.Tests;
 /// SQL Server answers "Cannot open database ... The login failed." (error 4060) both for a database that does not exist
 /// and for a login without access to an existing one. DbLive names the first case and leaves the second to SQL Server.
 /// </summary>
-[SuppressMessage("Usage", "xUnit1041:Fixture arguments to test classes must have fixture sources", Justification = "AssemblyFixture will be properly supported in xUnit v3. waiting.")]
 public class MissingDatabaseTests(SqlServerIntegrationFixture fixture, ITestOutputHelper output)
 	: SqlServerDbTests(fixture, output, createDb: false)
 {
@@ -28,6 +26,22 @@ public class MissingDatabaseTests(SqlServerIntegrationFixture fixture, ITestOutp
 		);
 		Assert.Equal(4060, Assert.IsType<SqlException>(ex.InnerException).Number);
 		Assert.False(await DbExistsAsync());
+	}
+
+	[Fact]
+	public async Task Deployment_to_a_database_that_does_not_exist_fails_with_its_name_when_the_first_connection_is_dropped()
+	{
+		using DroppingProxy proxy = new(DbCnnString, connectionsToDrop: 1);
+		using TempProject project = new TempProject()
+			.AddFile("Migrations/001.migration.sql", "create table dbo.t1 ( id int not null );");
+
+		await using DbLiveBuilder builder = CreateBuilder(project).SetDbConnection(proxy.Through(DbCnnString));
+		DatabaseNotFoundException ex = await Assert.ThrowsAsync<DatabaseNotFoundException>(
+			() => builder.CreateDeployer().DeployAsync(DeployParameters.Default)
+		);
+
+		Assert.Equal(DbName, ex.DatabaseName);
+		Assert.Equal(1, proxy.Dropped);
 	}
 
 	[Fact]

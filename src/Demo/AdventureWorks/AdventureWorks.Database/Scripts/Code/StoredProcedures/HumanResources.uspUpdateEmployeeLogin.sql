@@ -12,17 +12,12 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    BEGIN TRY
-        UPDATE [HumanResources].[Employee]
-        SET [OrganizationNode] = @OrganizationNode
-            ,[LoginID] = @LoginID
-            ,[JobTitle] = @JobTitle
-            ,[HireDate] = @HireDate
-            ,[CurrentFlag] = @CurrentFlag
-        WHERE [BusinessEntityID] = @BusinessEntityID;
-    END TRY
-    BEGIN CATCH
-        EXECUTE [dbo].[uspLogError];
-    END CATCH;
+    UPDATE [HumanResources].[Employee]
+    SET [OrganizationNode] = @OrganizationNode
+        ,[LoginID] = @LoginID
+        ,[JobTitle] = @JobTitle
+        ,[HireDate] = @HireDate
+        ,[CurrentFlag] = @CurrentFlag
+    WHERE [BusinessEntityID] = @BusinessEntityID;
 END;
 GO

@@ -315,6 +315,52 @@ public class DbLiveTests
 		Assert.Empty(mockSet.DbLiveSelfDeployer.ReceivedCalls());
 	}
 
+	[Theory]
+	[InlineData(TransactionScopeAsyncFlowOption.Enabled)]
+	// the default of TransactionScope: the scope is only seen until the first await that goes on on another thread.
+	[InlineData(TransactionScopeAsyncFlowOption.Suppress)]
+	public async Task Transaction_of_the_caller_stops_the_deployment_before_anything_else(TransactionScopeAsyncFlowOption asyncFlow)
+	{
+		MockSet mockSet = new();
+		DbLive dbLive = mockSet.CreateUsingMocks<DbLive>();
+
+		Task deployment;
+		using (new TransactionScope(asyncFlow))
+		{
+			deployment = dbLive.DeployAsync(DeployParameters.Default);
+		}
+
+		NotSupportedException ex = await Assert.ThrowsAsync<NotSupportedException>(() => deployment);
+
+		Assert.Equal(
+			"DeployAsync was called inside a transaction of the calling code (TransactionScope), which DbLive does not support: "
+			+ "DbLive opens and commits its transactions itself, as TransactionWrapLevel in settings.json says. "
+			+ "Call DeployAsync outside the TransactionScope.",
+			ex.Message
+		);
+		Assert.Empty(mockSet.DbLiveDA.ReceivedCalls());
+		Assert.Empty(mockSet.ProjectLoader.ReceivedCalls());
+		Assert.Empty(mockSet.DbLiveSelfDeployer.ReceivedCalls());
+	}
+
+	[Fact]
+	public async Task Deployment_runs_where_the_transaction_of_the_caller_is_suppressed()
+	{
+		MockSet mockSet = new();
+		DbLive dbLive = mockSet.CreateUsingMocks<DbLive>();
+
+		Task deployment;
+		using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+		using (new TransactionScope(TransactionScopeOption.Suppress, TransactionScopeAsyncFlowOption.Enabled))
+		{
+			deployment = dbLive.DeployAsync(DeployParameters.Default);
+		}
+
+		await deployment;
+
+		await mockSet.DbLiveInternalDeployer.Received(1).DeployAsync(Arg.Any<ProjectSnapshot>(), DeployParameters.Default);
+	}
+
 	public static TheoryData<DeployParameters> AllDeployParameters() =>
 	[
 		DeployParameters.Default,
@@ -338,6 +384,38 @@ public class DbLiveTests
 		await mockSet.DbLiveSelfDeployer.DidNotReceive().DeployAsync();
 		await mockSet.ProjectIdValidator.DidNotReceive().BindAsync();
 		await mockSet.DbLiveInternalDeployer.DidNotReceiveWithAnyArgs().DeployAsync(default!, default!);
+	}
+
+	/// <summary>
+	/// For the tests of migrations: the code, its breaking scripts and AfterDeploy may need a table of a later migration.
+	/// </summary>
+	[Fact]
+	public async Task Deploy_up_to_a_migration_deploys_only_the_migrations_up_to_it_and_BeforeDeploy()
+	{
+		MockSet mockSet = new();
+		GenericItem script = new() { Name = "a.sql", FileData = new FileData { Content = "", RelativePath = "a.sql" } };
+		Migration[] migrations = [.. new long[] { 5, 6, 7, 8 }.Select(version => new Migration { Version = version, Items = [] })];
+		mockSet.ProjectLoader.LoadAsync().Returns(new ProjectSnapshot
+		{
+			Migrations = migrations,
+			CodeGroups = [new CodeGroup { Path = "Code" }],
+			CodeBreakingItems = [script],
+			BeforeDeployItems = [script],
+			AfterDeployItems = [script]
+		});
+		DeployParameters parameters = new() { UpToMigrationVersion = 6 };
+
+		await mockSet.CreateUsingMocks<DbLive>().DeployAsync(parameters);
+
+		await mockSet.DbLiveInternalDeployer.Received(1).DeployAsync(
+			Arg.Is<ProjectSnapshot>(p =>
+				p.Migrations.SequenceEqual(migrations.Take(2))
+				&& p.BeforeDeployItems.Count == 1
+				&& p.CodeGroups.Count == 0
+				&& p.CodeBreakingItems.Count == 0
+				&& p.AfterDeployItems.Count == 0),
+			parameters
+		);
 	}
 
 	[Fact]
