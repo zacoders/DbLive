@@ -219,6 +219,7 @@ Host=host;Port=5432;Database=app;Username=user;Password=password;SSL Mode=Requir
 - `postgres://` and the form of SQLAlchemy, `postgresql+psycopg://`, work too.
 - Percent-encode the characters `: / ? # [ ] @ %` in the user and the password: `p@ss` is `p%40ss`.
 - The URI takes these parameters: `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`, `channel_binding`, `application_name`, `connect_timeout`, `options`. Another one is an error. For any other setting use the [connection string of Npgsql](https://www.npgsql.org/doc/connection-string-parameters.html), for example `Include Error Detail=true`, which adds the detail of the server to the errors of a deployment ([Deployment](deployment/index.md#a-deployer)).
+- To check the certificate of the server, name the certificates in the URI, as for `psql`. `sslrootcert=system` takes the certificates of the image and means `sslmode=verify-full`; a weaker `sslmode` with it is an error. A file, `sslmode=verify-full&sslrootcert=/certs/ca.pem`, has to be mounted into the container; with `sslmode=require` it means `verify-ca`. Without `sslmode` a file is not used. In the connection string of Npgsql write the mode yourself, `SSL Mode=VerifyFull`: with `Require` Npgsql ignores `Root Certificate`.
 
 **SQL Server**: `Server=host;Database=app;User ID=user;Password=password;TrustServerCertificate=True`. Leave out `TrustServerCertificate=True` when the server has a certificate of a known authority. A login with Kerberos (`Integrated Security`) does not work: the image has no Kerberos library.
 

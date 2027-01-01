@@ -11,6 +11,9 @@ internal static partial class PostgreSqlUri
 {
 	private const string Variable = CommandLineTool.ConnectionVariable;
 
+	/// <summary>The value of <c>sslrootcert</c> for the certificate store of the system.</summary>
+	private const string SystemCertificates = "system";
+
 	private static readonly Dictionary<string, SslMode> SslModes = new(StringComparer.Ordinal)
 	{
 		["disable"] = SslMode.Disable,
@@ -39,8 +42,7 @@ internal static partial class PostgreSqlUri
 		["sslkey"] = (builder, value) => builder.SslKey = value,
 		["sslmode"] = (builder, value) => builder.SslMode = OneOf("sslmode", value, SslModes),
 		["sslpassword"] = (builder, value) => builder.SslPassword = value,
-		// "system" is the certificate store of the system, which Npgsql uses when no file is named.
-		["sslrootcert"] = (builder, value) => builder.RootCertificate = value == "system" ? null : value
+		["sslrootcert"] = (builder, value) => builder.RootCertificate = value
 	};
 
 	public static bool IsUri(string value) => Scheme().IsMatch(value);
@@ -90,7 +92,35 @@ internal static partial class PostgreSqlUri
 			set(builder, pair.Length == 2 ? Uri.UnescapeDataString(pair[1]) : "");
 		}
 
+		SetSslModeOfRootCertificate(builder);
+
 		return builder.ConnectionString;
+	}
+
+	/// <summary>
+	/// The mode that libpq gives to <c>sslrootcert</c>: whoever names the certificates expects the server to be checked against them.
+	/// Npgsql checks nothing below <see cref="SslMode.VerifyCA"/>: it ignores the certificates and connects to any server (verified, 1051).
+	/// </summary>
+	private static void SetSslModeOfRootCertificate(NpgsqlConnectionStringBuilder builder)
+	{
+		if (builder.RootCertificate != SystemCertificates)
+		{
+			if (!string.IsNullOrEmpty(builder.RootCertificate) && builder.SslMode == SslMode.Require) builder.SslMode = SslMode.VerifyCA;
+			return;
+		}
+
+		if (builder.ShouldSerialize("SSL Mode") && builder.SslMode != SslMode.VerifyFull)
+		{
+			string sslMode = SslModes.Single(mode => mode.Value == builder.SslMode).Key;
+			throw new UsageException(
+				$"The URI in {Variable} has sslrootcert={SystemCertificates} with sslmode={sslMode}. "
+				+ "The certificates of the system go only with sslmode=verify-full: use it, or leave sslmode out."
+			);
+		}
+
+		builder.SslMode = SslMode.VerifyFull;
+		// Npgsql uses the store of the system when no file is named.
+		builder.RootCertificate = null;
 	}
 
 	private static T OneOf<T>(string parameter, string value, Dictionary<string, T> values) =>

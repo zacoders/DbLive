@@ -22,6 +22,10 @@ public class PostgreSqlUriTests
 	[InlineData("postgresql://user@host/db?sslmode=require", "Host=host;Database=db;Username=user;SSL Mode=Require")]
 	[InlineData("postgresql://user@host/db?sslmode=verify-ca&sslrootcert=/certs/ca.pem", "Host=host;Database=db;Username=user;SSL Mode=VerifyCA;Root Certificate=/certs/ca.pem")]
 	[InlineData("postgresql://user@host/db?sslmode=verify-full&sslrootcert=system", "Host=host;Database=db;Username=user;SSL Mode=VerifyFull")]
+	// as in libpq, 1051: system without sslmode is verify-full, require with a file is verify-ca.
+	[InlineData("postgresql://user@host/db?sslrootcert=system", "Host=host;Database=db;Username=user;SSL Mode=VerifyFull")]
+	[InlineData("postgresql://user@host/db?sslmode=require&sslrootcert=/certs/ca.pem", "Host=host;Database=db;Username=user;SSL Mode=VerifyCA;Root Certificate=/certs/ca.pem")]
+	[InlineData("postgresql://user@host/db?sslrootcert=/certs/ca.pem&sslmode=require", "Host=host;Database=db;Username=user;SSL Mode=VerifyCA;Root Certificate=/certs/ca.pem")]
 	[InlineData("postgresql://user@host/db?sslmode=require&channel_binding=require", "Host=host;Database=db;Username=user;SSL Mode=Require;Channel Binding=Require")]
 	[InlineData("postgresql://user@host/db?sslcert=/c.pem&sslkey=/k.pem&sslpassword=x", "Host=host;Database=db;Username=user;SSL Certificate=/c.pem;SSL Key=/k.pem;SSL Password=x")]
 	[InlineData("postgresql://user@host/db?application_name=my%20app&connect_timeout=10&options=-c%20search_path%3Dapp", "Host=host;Database=db;Username=user;Application Name=my app;Timeout=10;Options='-c search_path=app'")]
@@ -59,6 +63,28 @@ public class PostgreSqlUriTests
 		UsageException ex = Assert.Throws<UsageException>(() => PostgreSqlUri.ToConnectionString(uri));
 
 		Assert.Contains(message, ex.Message);
+	}
+
+	/// <summary>
+	/// 1051: an error in libpq too. With a mode below verify-ca Npgsql checks no certificate, and verify-ca accepts the certificate of any
+	/// host from a known authority.
+	/// </summary>
+	[Theory]
+	[InlineData("sslmode=disable&sslrootcert=system", "disable")]
+	[InlineData("sslmode=allow&sslrootcert=system", "allow")]
+	[InlineData("sslmode=prefer&sslrootcert=system", "prefer")]
+	[InlineData("sslmode=require&sslrootcert=system", "require")]
+	[InlineData("sslmode=verify-ca&sslrootcert=system", "verify-ca")]
+	[InlineData("sslrootcert=system&sslmode=require", "require")]
+	public void System_certificates_with_a_weaker_sslmode_are_an_error(string parameters, string sslMode)
+	{
+		UsageException ex = Assert.Throws<UsageException>(() => PostgreSqlUri.ToConnectionString($"postgresql://user@host/db?{parameters}"));
+
+		Assert.Equal(
+			$"The URI in DBLIVE_CONNECTION has sslrootcert=system with sslmode={sslMode}. "
+			+ "The certificates of the system go only with sslmode=verify-full: use it, or leave sslmode out.",
+			ex.Message
+		);
 	}
 
 	/// <summary>
