@@ -22,6 +22,8 @@ public sealed class PostgreSqlToolTests(PostgreSqlServer server) : CommandLineTo
 
 	private protected override string ConnectionString => With(builder => builder.Database = DbName);
 
+	private protected override string WithoutDatabase => With(builder => builder.Remove("Database"));
+
 	private protected override string Password => new NpgsqlConnectionStringBuilder(server.ConnectionString).Password!;
 
 	private protected override string UnreachableServer => With(builder => builder.Port = 1);

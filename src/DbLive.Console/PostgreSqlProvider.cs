@@ -37,6 +37,17 @@ internal sealed class PostgreSqlProvider : IProvider
 		}
 	}
 
+	public void CheckDatabaseName(string connectionString)
+	{
+		if (!string.IsNullOrWhiteSpace(new NpgsqlConnectionStringBuilder(connectionString).Database)) return;
+
+		throw new UsageException(
+			$"{CommandLineTool.ConnectionVariable} does not name the database to deploy to. "
+			+ "Add it to the connection string, Host=...;Database=...;Username=...;Password=..., "
+			+ "or to the end of the URI: postgresql://user:password@host:5432/database."
+		);
+	}
+
 	public string ToTestDatabase(string connectionString) =>
 		PostgreSqlFixtureBuilder.WithErrorDetail(connectionString).SetRandomPostgreSqlDatabaseName();
 

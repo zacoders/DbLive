@@ -22,6 +22,8 @@ public sealed class MsSqlToolTests(MsSqlServer server) : CommandLineToolDbTests,
 
 	private protected override string ConnectionString => With(builder => builder.InitialCatalog = DbName);
 
+	private protected override string WithoutDatabase => With(builder => builder.Remove("Initial Catalog"));
+
 	private protected override string Password => new SqlConnectionStringBuilder(server.ConnectionString).Password;
 
 	private protected override string UnreachableServer => With(builder =>

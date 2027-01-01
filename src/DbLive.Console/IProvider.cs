@@ -15,6 +15,14 @@ internal interface IProvider
 	/// ends up in the name of a key, which the errors of the ADO.NET providers show.</exception>
 	string ReadConnectionString(string value);
 
+	/// <summary>
+	/// Checks that the connection string names a database. Without a name the server chooses one, <c>master</c> for <c>sa</c> and
+	/// <c>postgres</c> for the user <c>postgres</c>, and a deployment there succeeds.
+	/// </summary>
+	/// <param name="connectionString">A result of <see cref="ReadConnectionString"/>.</param>
+	/// <exception cref="UsageException">It names no database.</exception>
+	void CheckDatabaseName(string connectionString);
+
 	/// <summary>The connection string with the name of a new test database, as the fixture builder of the provider makes it.</summary>
 	string ToTestDatabase(string connectionString);
 

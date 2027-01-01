@@ -23,6 +23,16 @@ internal sealed class MsSqlProvider : IProvider
 		}
 	}
 
+	public void CheckDatabaseName(string connectionString)
+	{
+		if (!string.IsNullOrWhiteSpace(new SqlConnectionStringBuilder(connectionString).InitialCatalog)) return;
+
+		throw new UsageException(
+			$"{CommandLineTool.ConnectionVariable} does not name the database to deploy to. "
+			+ "Add it to the connection string: Server=...;Database=...;User ID=...;Password=..."
+		);
+	}
+
 	public string ToTestDatabase(string connectionString) => connectionString.SetRandomMsSqlDatabaseName();
 
 	public DbLiveBuilder AddTo(DbLiveBuilder builder) => builder.SqlServer();

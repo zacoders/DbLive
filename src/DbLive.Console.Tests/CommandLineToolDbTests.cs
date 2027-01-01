@@ -26,6 +26,9 @@ public abstract class CommandLineToolDbTests : IDisposable
 	/// <summary>The connection string of the server, with <see cref="DbName"/>.</summary>
 	private protected abstract string ConnectionString { get; }
 
+	/// <summary>The connection string of the server, without the name of a database.</summary>
+	private protected abstract string WithoutDatabase { get; }
+
 	private protected abstract string Password { get; }
 
 	/// <summary>A server that does not answer.</summary>
@@ -135,6 +138,15 @@ public abstract class CommandLineToolDbTests : IDisposable
 			],
 			run.Lines
 		);
+		await AssertNoDatabaseIsLeftAsync();
+	}
+
+	[Fact]
+	public async Task Test_needs_no_database_name()
+	{
+		ToolRun run = await RunWithConnectionAsync(WithoutDatabase, "test");
+
+		Assert.Equal(0, run.ExitCode);
 		await AssertNoDatabaseIsLeftAsync();
 	}
 

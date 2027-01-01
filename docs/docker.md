@@ -201,11 +201,13 @@ SQL tests: 1 passed, 1 failed. The deployment test: failed.
 |-----------|---------|
 | `0` | Success |
 | `1` | The deployment or a test failed |
-| `2` | Nothing was done: wrong arguments, no connection string or one that is not valid, no scripts in `/scripts` |
+| `2` | Nothing was done: wrong arguments, no connection string or one that is not valid, no database name in it for `deploy`, no scripts in `/scripts` |
 
 ## The connection string
 
 The environment variable `DBLIVE_CONNECTION`. The tool never writes it to the output.
+
+`deploy` needs the name of the database in it, `app` in the examples below. Without a name the server would choose the database, for example `master`, so `deploy` stops with exit code `2` and changes nothing. `test` needs no name.
 
 **PostgreSQL**: a URI, or the connection string of Npgsql, the PostgreSQL driver of .NET.
 

@@ -36,6 +36,7 @@ The environment variable `DBLIVE_CONNECTION`, never an argument. The tool does n
 
 - PostgreSQL: a URI, `postgresql://user:password@host:5432/app?sslmode=require` (`postgres://` and `postgresql+psycopg://` too), or the connection string of Npgsql. Percent-encode `: / ? # [ ] @ %` in the user and the password (`p@ss` → `p%40ss`), otherwise `DBLIVE_CONNECTION is not a valid URI.` The URI takes `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`, `channel_binding`, `application_name`, `connect_timeout`, `options`; another parameter is an error that names it. Other settings, such as `Include Error Detail=true`, need the connection string of Npgsql. `test` sets `Include Error Detail=true` itself.
 - SQL Server: `Server=host;Database=app;User ID=user;Password=password;TrustServerCertificate=True`. `Integrated Security` does not work: the image has no Kerberos library.
+- `deploy` needs the name of the database: `Database=app`, or the path of the URI, `/app`. Without it: `DBLIVE_CONNECTION does not name the database to deploy to.`, exit code 2, nothing is changed. `test` needs no name.
 - `localhost` is the container itself → `Failed to connect to 127.0.0.1:5432`. A server on the machine: `host.docker.internal`, on Linux with `--add-host=host.docker.internal:host-gateway`. In Docker Compose: the name of the service.
 
 ### 19.3 What `test` does
@@ -50,7 +51,7 @@ The output has a line for each test, `PASSED: <path>` or `FAILED: <path>`, with 
 |---|---|
 | 0 | Success |
 | 1 | The deployment or a test failed |
-| 2 | Nothing was done: wrong arguments, no connection string or one that is not valid, no scripts |
+| 2 | Nothing was done: wrong arguments, no connection string or one that is not valid, no database name in it for `deploy`, no scripts |
 
 ### 19.5 Docker Compose and the pipeline
 

@@ -104,6 +104,11 @@ internal sealed class CommandLineTool(string scriptsPath, string? connectionStri
 
 		command.SetAction((arguments, _) =>
 		{
+			ToolProject project = GetProject(arguments.GetRequiredValue(provider));
+
+			// not in GetProject: test replaces the name, so it needs none.
+			project.Provider.CheckDatabaseName(project.ConnectionString);
+
 			DeployParameters parameters = arguments.GetValue(breaking)
 				? DeployParameters.Breaking
 				: DeployParameters.Default with
@@ -112,7 +117,7 @@ internal sealed class CommandLineTool(string scriptsPath, string? connectionStri
 					RepairMigrationChecksums = arguments.GetValue(repairChecksums)
 				};
 
-			return new DeployCommand(GetProject(arguments.GetRequiredValue(provider)), output, error).RunAsync(parameters);
+			return new DeployCommand(project, output, error).RunAsync(parameters);
 		});
 
 		return command;

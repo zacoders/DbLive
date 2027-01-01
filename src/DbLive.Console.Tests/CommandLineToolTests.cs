@@ -76,6 +76,28 @@ public sealed class CommandLineToolTests : IDisposable
 		Assert.DoesNotContain("secret", run.All, StringComparison.OrdinalIgnoreCase);
 	}
 
+	/// <summary>The code 2 and not 1 shows that the tool did not connect: there is no server.</summary>
+	[Theory]
+	[InlineData("mssql", "Server=127.0.0.1,1;User ID=sa;Password=secret;Connect Timeout=1")]
+	[InlineData("mssql", "Server=127.0.0.1,1;Database=;User ID=sa;Password=secret;Connect Timeout=1")]
+	[InlineData("postgresql", "Host=127.0.0.1;Port=1;Username=postgres;Password=secret")]
+	[InlineData("postgresql", "Host=127.0.0.1;Port=1;Database=;Username=postgres;Password=secret")]
+	[InlineData("postgresql", "postgresql://postgres:secret@127.0.0.1:1")]
+	[InlineData("postgresql", "postgresql://postgres:secret@127.0.0.1:1/?sslmode=disable")]
+	public async Task Deploy_without_a_database_name_exits_with_2(string provider, string connectionString)
+	{
+		foreach (string[] option in new string[][] { [], ["--breaking"], ["--create-db"] })
+		{
+			ToolRun run = await ToolRun.RunAsync(_project.Path, connectionString, ["deploy", "--provider", provider, .. option]);
+
+			Assert.Equal(2, run.ExitCode);
+			Assert.Contains("DBLIVE_CONNECTION does not name the database", run.Error);
+			Assert.DoesNotContain("   at ", run.Error);
+			Assert.DoesNotContain("secret", run.All);
+			Assert.Empty(run.Output);
+		}
+	}
+
 	/// <summary>DbLive checks these settings before it connects, so the test needs no server.</summary>
 	[Theory]
 	[InlineData("postgresql", "Host=localhost;Database=db;Enlist=False", "Enlist")]
