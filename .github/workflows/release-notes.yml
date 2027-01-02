@@ -1,19 +1,21 @@
 name: Release notes
 
-# Previews the release notes of a pull request in the job summary and checks them ("Releases" in Development.md):
-# every task closed by the PR has "## Release note", and the PR title gives the version bump the tasks need; every
+# The version and the notes of the next release ("Releases" in Development.md), in the summary of the run, and their checks:
+# every closed task has "## Release note", MinCompatibleVersion is the version of the next release when it changed, every
 # PublicAPI.Unshipped.txt is empty, and a public symbol removed since the previous release needs a major version.
-# "edited" re-runs the check when the title changes, without rebuilding the solution.
+# A release makes the same checks again. On main they show a mistake on the push and not on the day of the release.
 on:
+  push:
+    branches: [ "main" ]
+    paths-ignore: [ "tasks/**" ]
   pull_request:
     branches: [ "main" ]
-    types: [ opened, synchronize, reopened, edited ]
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-notes-${{ github.event.pull_request.number }}
+  group: release-notes-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -34,15 +36,5 @@ jobs:
       with:
         dotnet-version: 10.0.x
 
-    # The title goes through an environment variable, so it is never parsed as part of the script.
     - name: Check release notes
-      env:
-        PR_TITLE: ${{ github.event.pull_request.title }}
-      run: dotnet run .github/scripts/release-notes.cs -- --check --title "$PR_TITLE" --output "$RUNNER_TEMP/release-notes.md"
-
-    - name: Write job summary
-      if: always()
-      run: |
-        if [ -f "$RUNNER_TEMP/release-notes.md" ]; then
-          cat "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
-        fi
+      run: dotnet run .github/scripts/release-notes.cs

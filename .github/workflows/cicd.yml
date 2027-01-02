@@ -4,17 +4,26 @@ permissions:
   contents: write
   packages: write # the Docker image goes to ghcr.io
 
+# A push and a pull request are built and tested. Only a run started by hand is a release: "Releases" in Development.md.
 on:
   push:
     branches: [ "main" ]
+    # Not for a pull request: without this check, which main requires, it could not be merged.
+    paths-ignore: [ "tasks/**" ]
   pull_request:
     branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: everything but publishing"
+        type: boolean
+        default: false
 
-# Every run on main is a release, so they go one after another: the image tags 3 and 3.0 end on the newest version, and
-# the release notes start from the tag of the release before. "queue: max" keeps every waiting run; by default a new one
-# cancels the run that waits. A run of a pull request has a group of its own and waits for nothing.
+# Releases go one after another: the image tags 3 and 3.0 end on the newest version, and the release notes start from the
+# tag of the release before. "queue: max" keeps every waiting run; by default a new one cancels the run that waits.
+# Any other run has a group of its own and waits for nothing.
 concurrency:
-  group: cicd-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
+  group: cicd-${{ github.event_name == 'workflow_dispatch' && 'release' || github.run_id }}
   queue: max
 
 jobs:
@@ -28,51 +37,49 @@ jobs:
       NUGET_ORG_AUTH_TOKEN: ${{secrets.NUGET_ORG_AUTH_TOKEN}}
       SOLUTION_PATH: 'src/DbLive.sln'
       IMAGE: ghcr.io/zacoders/dblive
+      IS_RELEASE: ${{ github.event_name == 'workflow_dispatch' }} # a dry run too
+      PUBLISH_RELEASE: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run }}
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
       with:
-        fetch-depth: 0 # required for GitVersion
+        fetch-depth: 0 # the tags and the commits since the previous release
 
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: 10.0.x        
 
-    - name: Install GitVersion (tool)
-      uses: gittools/actions/gitversion/setup@v0
-      with:
-        versionSpec: '5.x'
+    # The version that the closed tasks need, and the notes from their "## Release note" sections. Both are in the summary of
+    # the run. Without a note in a closed task the run fails here; without anything to release too, but not a dry run.
+    - name: Version and notes of the release
+      id: release
+      if: env.IS_RELEASE == 'true'
+      run: dotnet run .github/scripts/release-notes.cs -- ${{ env.PUBLISH_RELEASE == 'true' && '--release' || '' }} --output "$RUNNER_TEMP/release-notes.md"
 
-    - name: Determine Version
-      id: gitversion
-      uses: gittools/actions/gitversion/execute@v0
-      with:
-        useConfigFile: true
-        configFilePath: .github/GitVersion.yml
-        updateAssemblyInfo: false
+    # Pushed after the packages. Created here, because it fails when the version is taken: by a release from a hotfix branch
+    # that is not merged to this one. nuget.org would skip the packages of that version without an error.
+    - name: Create git tag
+      if: env.IS_RELEASE == 'true'
+      run: git tag ${{ steps.release.outputs.version }}
 
-    - name: Show computed versions
+    # Any other build is published nowhere, and only the package tests need its version.
+    - name: Version of the build
+      id: version
+      env:
+        RELEASE_VERSION: ${{ steps.release.outputs.version }}
       run: |
-        echo "GitVersion FullSemVer: ${{ steps.gitversion.outputs.FullSemVer }}"
-        echo "GitVersion SemVer:     ${{ steps.gitversion.outputs.SemVer }}"
-        echo "GitVersion NuGetV2:    ${{ steps.gitversion.outputs.NuGetVersionV2 }}"
-
-    # Notes from the "## Release note" sections of the tasks closed since the previous tag. A task without
-    # the section fails the release here, before anything is published.
-    - name: Build release notes
-      if: github.ref == 'refs/heads/main'
-      run: dotnet run .github/scripts/release-notes.cs -- --version ${{ steps.gitversion.outputs.SemVer }} --output "$RUNNER_TEMP/release-notes.md"
+        version="${RELEASE_VERSION:-0.0.0-ci.$GITHUB_RUN_NUMBER}"
+        echo "$version"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
 
     - name: Restore dependencies
       run: dotnet restore ${{ env.SOLUTION_PATH }} 
 
     # One Release build: the tests run on the same assemblies that go into the packages.
-    # InformationalVersion is set explicitly because the GitVersion action also exports its outputs
-    # as environment variables, and MSBuild would take `informationalVersion` from there.
     - name: Build
-      run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }}
+      run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release -p:Version=${{ steps.version.outputs.version }}
 
     # TEMPORARY, remove when 2025-latest is CU12 or later: tasks/1056-sql-server-2025-image-crashes-in-ci.md.
     # SQL Server 2025 on Ubuntu 24.04, the image of 2025-latest, sometimes crashes at its start and fails all tests of a project
@@ -89,31 +96,31 @@ jobs:
     # A project can bring a newer Npgsql than the one DbLive.PostgreSQL references: "Versions of Npgsql" in Development.md.
     # A build in a folder of its own, so that the packages below are still made of the build above.
     - name: Test with Npgsql 11
-      run: dotnet test src/DbLive.PostgreSQL.Tests --filter "Category!=LocalOnly" --artifacts-path "$RUNNER_TEMP/npgsql-11" -p:NpgsqlTestVersion=11.0.0 --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }} --verbosity normal
+      run: dotnet test src/DbLive.PostgreSQL.Tests --filter "Category!=LocalOnly" --artifacts-path "$RUNNER_TEMP/npgsql-11" -p:NpgsqlTestVersion=11.0.0 --configuration Release -p:Version=${{ steps.version.outputs.version }} --verbosity normal
 
     # Version is needed again: it sets the package version and the DbLive dependency version.
     # The packages of this build go to one folder, a local feed for the package tests below.
     - name: Create DbLive package
-      run: dotnet pack 'src/DbLive/DbLive.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
+      run: dotnet pack 'src/DbLive/DbLive.csproj' --no-build --configuration Release -p:Version=${{ steps.version.outputs.version }} --output "$RUNNER_TEMP/packages"
 
     - name: Create DbLive.xunit.v3 package
-      run: dotnet pack 'src/DbLive.xunit.v3/DbLive.xunit.v3.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
+      run: dotnet pack 'src/DbLive.xunit.v3/DbLive.xunit.v3.csproj' --no-build --configuration Release -p:Version=${{ steps.version.outputs.version }} --output "$RUNNER_TEMP/packages"
 
     - name: Create DbLive.MSSQL package
-      run: dotnet pack 'src/DbLive.MSSQL/DbLive.MSSQL.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
+      run: dotnet pack 'src/DbLive.MSSQL/DbLive.MSSQL.csproj' --no-build --configuration Release -p:Version=${{ steps.version.outputs.version }} --output "$RUNNER_TEMP/packages"
 
     - name: Create DbLive.PostgreSQL package
-      run: dotnet pack 'src/DbLive.PostgreSQL/DbLive.PostgreSQL.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
+      run: dotnet pack 'src/DbLive.PostgreSQL/DbLive.PostgreSQL.csproj' --no-build --configuration Release -p:Version=${{ steps.version.outputs.version }} --output "$RUNNER_TEMP/packages"
 
     - name: Create DbLive.Testcontainers.MSSQL package
-      run: dotnet pack 'src/DbLive.Testcontainers.MSSQL/DbLive.Testcontainers.MSSQL.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
+      run: dotnet pack 'src/DbLive.Testcontainers.MSSQL/DbLive.Testcontainers.MSSQL.csproj' --no-build --configuration Release -p:Version=${{ steps.version.outputs.version }} --output "$RUNNER_TEMP/packages"
 
     - name: Create DbLive.Testcontainers.PostgreSQL package
-      run: dotnet pack 'src/DbLive.Testcontainers.PostgreSQL/DbLive.Testcontainers.PostgreSQL.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
+      run: dotnet pack 'src/DbLive.Testcontainers.PostgreSQL/DbLive.Testcontainers.PostgreSQL.csproj' --no-build --configuration Release -p:Version=${{ steps.version.outputs.version }} --output "$RUNNER_TEMP/packages"
 
     # The dotnet new template. Version also goes into the template: it creates projects on the packages of this build.
     - name: Create DbLive.Templates package
-      run: dotnet pack 'src/DbLive.Templates/DbLive.Templates.csproj' --no-build --configuration Release -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} --output "$RUNNER_TEMP/packages"
+      run: dotnet pack 'src/DbLive.Templates/DbLive.Templates.csproj' --no-build --configuration Release -p:Version=${{ steps.version.outputs.version }} --output "$RUNNER_TEMP/packages"
 
     # Builds projects that reference the packages, as a user project does: the DbLive package embeds the
     # Scripts folder without a block in the .csproj, and the fixture builders compile with one package reference.
@@ -125,8 +132,8 @@ jobs:
     # with the DbLive assemblies of the build above; -r compiles only DbLive.Console again.
     - name: Publish the tool for the image
       run: |
-        dotnet publish src/DbLive.Console --configuration Release --runtime linux-x64 --no-self-contained --output "$RUNNER_TEMP/image/amd64" -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }}
-        dotnet publish src/DbLive.Console --configuration Release --runtime linux-arm64 --no-self-contained --output "$RUNNER_TEMP/image/arm64" -p:Version=${{ steps.gitversion.outputs.NuGetVersionV2 }} -p:InformationalVersion=${{ steps.gitversion.outputs.NuGetVersionV2 }}
+        dotnet publish src/DbLive.Console --configuration Release --runtime linux-x64 --no-self-contained --output "$RUNNER_TEMP/image/amd64" -p:Version=${{ steps.version.outputs.version }}
+        dotnet publish src/DbLive.Console --configuration Release --runtime linux-arm64 --no-self-contained --output "$RUNNER_TEMP/image/arm64" -p:Version=${{ steps.version.outputs.version }}
 
     # A builder that builds an image for several platforms.
     - name: Set up Docker Buildx
@@ -143,7 +150,7 @@ jobs:
       run: docker buildx build --platform linux/amd64,linux/arm64 --file src/DbLive.Console/Dockerfile "$RUNNER_TEMP/image"
 
     - name: Log in to ghcr.io
-      if: github.ref == 'refs/heads/main'
+      if: env.PUBLISH_RELEASE == 'true'
       uses: docker/login-action@v3
       with:
         registry: ghcr.io
@@ -152,41 +159,47 @@ jobs:
 
     # Before the packages: a failed run can push the image again, a package on nuget.org cannot be replaced.
     - name: Publish the image
-      if: github.ref == 'refs/heads/main'
+      if: env.PUBLISH_RELEASE == 'true'
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
       run: |
         docker buildx build --push --platform linux/amd64,linux/arm64 \
-          --label "org.opencontainers.image.version=${{ steps.gitversion.outputs.SemVer }}" \
+          --label "org.opencontainers.image.version=$VERSION" \
           --label "org.opencontainers.image.revision=${{ github.sha }}" \
-          --tag "$IMAGE:${{ steps.gitversion.outputs.SemVer }}" \
-          --tag "$IMAGE:${{ steps.gitversion.outputs.Major }}.${{ steps.gitversion.outputs.Minor }}" \
-          --tag "$IMAGE:${{ steps.gitversion.outputs.Major }}" \
+          --tag "$IMAGE:$VERSION" \
+          --tag "$IMAGE:${VERSION%.*}" \
+          --tag "$IMAGE:${VERSION%%.*}" \
           --file src/DbLive.Console/Dockerfile "$RUNNER_TEMP/image"
 
     # Pushes the .snupkg next to each .nupkg too. Quoted: dotnet expands the wildcard.
     - name: Publish packages
-      if: github.ref == 'refs/heads/main'
+      if: env.PUBLISH_RELEASE == 'true'
       run: |
         dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" \
           --source https://api.nuget.org/v3/index.json \
           --api-key $NUGET_ORG_AUTH_TOKEN \
           --skip-duplicate
 
-    - name: Configure git
-      if: github.ref == 'refs/heads/main'
-      run: |
-        git config user.name "github-actions"
-        git config user.email "github-actions@github.com"
-
-    - name: Create git tag
-      if: github.ref == 'refs/heads/main'
-      run: git tag ${{ steps.gitversion.outputs.SemVer }}
-
     - name: Push git tag
-      if: github.ref == 'refs/heads/main'
-      run: git push origin ${{ steps.gitversion.outputs.SemVer }}
+      if: env.PUBLISH_RELEASE == 'true'
+      run: git push origin ${{ steps.version.outputs.version }}
 
     - name: Create GitHub release
-      if: github.ref == 'refs/heads/main'
+      if: env.PUBLISH_RELEASE == 'true'
       env:
         GH_TOKEN: ${{ github.token }}
-      run: gh release create ${{ steps.gitversion.outputs.SemVer }} --verify-tag --title ${{ steps.gitversion.outputs.SemVer }} --notes-file "$RUNNER_TEMP/release-notes.md"
+      run: gh release create ${{ steps.version.outputs.version }} --verify-tag --title ${{ steps.version.outputs.version }} --notes-file "$RUNNER_TEMP/release-notes.md"
+
+  # The site describes the released version, so it is published with the release. A release that CI creates with its own
+  # token starts no other workflow. In a dry run the site is only built.
+  docs:
+    name: Docs
+    if: github.event_name == 'workflow_dispatch'
+    needs: compile
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yml
+    with:
+      dry_run: ${{ inputs.dry_run }}

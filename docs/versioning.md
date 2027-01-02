@@ -12,7 +12,7 @@ A **breaking change** is anything that needs a change on your side when you upgr
 
 ## Release notes
 
-Every release has notes in [GitHub Releases](https://github.com/zacoders/DbLive/releases), starting with 2.0.0: breaking changes with the upgrade steps first, then features, fixes and other changes. Every merge to `main` is a release, so a small fix gets its own patch version.
+Every release has notes in [GitHub Releases](https://github.com/zacoders/DbLive/releases), starting with 2.0.0: breaking changes with the upgrade steps first, then features, fixes and other changes.
 
 ## What the policy covers
 

@@ -9,7 +9,6 @@ static class PublicApi
 	const string MoveCommand = "dotnet run .github/scripts/public-api.cs";
 
 	/// <summary>
-	/// Checked when the version of the release is known: in the PR check, with the PR title, and on main.
 	/// Every PublicAPI.Unshipped.txt is empty, and a symbol removed from a PublicAPI.Shipped.txt since the previous
 	/// release, or changed, needs a major version.
 	/// </summary>
@@ -39,7 +38,7 @@ static class PublicApi
 			List<string> removed = before.Where(symbol => !now.Contains(symbol)).ToList();
 			if (removed.Count > 0)
 				yield return $"{path}: {removed.Count} public symbol(s) removed or changed since {previous}, for example '{removed[0]}'. "
-					+ $"That is a breaking change, so the release must be a major version, not {version}: start the PR title with 'BREAKING CHANGE: '.";
+					+ $"That is a breaking change, so the release must be a major version, not {version}: set 'breaking: true' in the closed task that made it.";
 		}
 	}
 

@@ -34,4 +34,8 @@ A change after which an older DbLive misreads or miswrites the `dblive` tables (
 
 ## Commits and pull requests
 
-Do not write `feat:`, `feat!` or `breaking change:` in commit messages: GitVersion takes the version bump from them. The PR title decides the version: start it with `BREAKING CHANGE:` when a task it closes has `breaking: true`, with `feat:` when a `feature` task has a release note, with neither otherwise. The "Release notes" check of the PR fails on a mismatch. See "Releases" in [Development.md](Development.md).
+`main` is the working branch. A push to it releases nothing, and one that changes only `tasks/` starts no CI. See "Releases" in [Development.md](Development.md).
+
+- **Where.** When the maintainer asks to commit: a new task and a small change go to `main` directly, a larger change to a branch with the name of its task and to `main` through a pull request.
+- **Push and release.** Push to `main` only when the maintainer asks for it. Only the maintainer starts a release: do not run the workflows CICD and "Publish Docs", not even as a dry run, unless asked.
+- **Version.** The closed tasks decide it: major with `breaking: true`, minor with a `feature` that has a release note, patch otherwise. Commit messages and titles of pull requests have no effect.

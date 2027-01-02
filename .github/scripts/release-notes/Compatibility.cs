@@ -10,13 +10,12 @@ static class Compatibility
 	const string Declaration = "Version MinCompatibleVersion = ";
 
 	/// <summary>
-	/// When MinCompatibleVersion changed since the previous release, it must be the version of this release.
-	/// Checked when that version is known: in the PR check, with the PR title, and on main.
+	/// When MinCompatibleVersion changed since the previous release, it must be the version of the next one.
 	/// </summary>
 	/// <remarks>
 	/// Any commit since the previous release that changed it counts, not only the difference to the release: two pull
-	/// requests that raised it to the same version at the same time merge without a conflict, and the second one is
-	/// released with a later version.
+	/// requests that raised it to the same version at the same time merge without a conflict, and with a release between
+	/// them the second one has a later version.
 	/// </remarks>
 	public static IEnumerable<string> Check(string previous, string version)
 	{
@@ -31,7 +30,7 @@ static class Compatibility
 		else if ((current != before || commits.Length > 0) && current != version)
 			yield return $"MinCompatibleVersion in {SourceFile} changed since {previous} "
 				+ $"({before ?? "none"} -> {current}{(commits.Length > 0 ? $", commits {string.Join(", ", commits)}" : "")}), "
-				+ $"so it must be the version of this release: set it to {version}. A database deployed by this release then needs DbLive {version} or newer.";
+				+ $"so it must be the version of the next release: set it to {version}. A database deployed by that release then needs DbLive {version} or newer.";
 	}
 
 	// The value in the source of DbLiveCompatibility.cs, as major.minor.patch; null without the file or the declaration.

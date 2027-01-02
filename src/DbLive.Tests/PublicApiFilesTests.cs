@@ -19,9 +19,9 @@ public class PublicApiFilesTests
 	/// Why the API is never kept in PublicAPI.Unshipped.txt:
 	/// <list type="bullet">
 	/// <item>
-	/// Every merge to main is a release ("Releases" in Development.md). The analyzer's split into shipped and unshipped API
-	/// is for projects that merge for a while and release later; here nothing is on main and not shipped. So the
-	/// PublicAPI.Shipped.txt of a branch is the API that the branch releases, and an unshipped state has no meaning.
+	/// What is released is known without it: PublicAPI.Shipped.txt at the tag of the previous release. The "Release notes"
+	/// check compares the file with that one. So PublicAPI.Shipped.txt is the API of the branch, the one that the next
+	/// release has, and the analyzer's split into shipped and unshipped API has nothing to add.
 	/// </item>
 	/// <item>
 	/// A task is closed in one commit together with its code, docs and task file ("Same commit" in AGENTS.md). Its public
@@ -37,7 +37,7 @@ public class PublicApiFilesTests
 	/// </item>
 	/// <item>
 	/// A branch closes many tasks before its pull request. The "Release notes" check fails on lines in
-	/// PublicAPI.Unshipped.txt too, but it runs on the pull request, after all of them. This test fails at <c>dotnet test</c>,
+	/// PublicAPI.Unshipped.txt too, but it runs in CI, after all of them. This test fails at <c>dotnet test</c>,
 	/// in the commit that leaves the line there.
 	/// </item>
 	/// </list>
