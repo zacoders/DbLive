@@ -1,30 +1,51 @@
 ---
 type: chore
-priority: medium
+priority: high
 created: 2027-01-01
 ---
-# SQL Server 2025 crashes at its start in CI: remove the workaround when CU12 is out
+# SQL Server 2025 crashes at its start in CI: run the test projects one at a time
 
 ## Problem
 Found while working on 1052.
 
-`sqlservr` in the image `mcr.microsoft.com/mssql/server:2025-latest` sometimes crashes at its start, before it accepts a connection. All tests of the project that started the container fail with `ContainerNotRunningException`. It failed the first attempt of both runs of CICD for the pull request #101.
+`sqlservr` in the image `mcr.microsoft.com/mssql/server:2025-latest` sometimes crashes at its start, before it accepts a connection. All tests of the project that started the container then fail with `ContainerNotRunningException`, and so does the run. Nothing is published before the tests, so a failed release is only run again, but the release of 3.0.0 needed it too.
 
 It is a defect of the image, reported in [mssql-docker 974](https://github.com/microsoft/mssql-docker/issues/974) and [977](https://github.com/microsoft/mssql-docker/issues/977) with the stacks that we got. The last comment of 974 says that the fix comes in CU12 of SQL Server 2025. On 2027-01-01 the newest image is CU11-GDR1.
 
-`cicd.yml` has a workaround: the tests run on the image of the same version on Ubuntu 22.04, which crashes less often. It must not stay: it pins the version, so the tests of CI would never see a newer SQL Server 2025.
+`cicd.yml` has a workaround since 2027-01-01: the tests run on the image of the same version on Ubuntu 22.04. It is not enough, the same crash came on it in the release run. And it must not stay: it pins the version, so the tests of CI never see a newer SQL Server 2025.
+
+All attempts of the step "Test" on 2027-01-01:
+
+| Image | Attempts | Failed by the crash |
+|---|---|---|
+| `2025-latest`, Ubuntu 24.04 | 4 | 2 |
+| `2025-CU11-GDR1-ubuntu-22.04`, the workaround | 3 | 1 |
 
 ## Where
-`.github/workflows/cicd.yml`, the step "Work around the crash of SQL Server 2025"
+`.github/workflows/cicd.yml`: the steps "Work around the crash of SQL Server 2025" and "Test"
 
 ## Fix
-- [x] The workaround: pull `2025-CU11-GDR1-ubuntu-22.04` before the tests and tag it `2025-latest`. Testcontainers and `docker run` pull an image only when it is not there, so all tests of the job use it: the solution, the packages and the image of the tool.
-- [ ] When `2025-latest` is CU12 or later, remove the step. The tags: `https://mcr.microsoft.com/v2/mssql/server/tags/list`; the version of an image is in its label `com.microsoft.version`.
+- [x] The workaround: pull `2025-CU11-GDR1-ubuntu-22.04` before the tests and tag it `2025-latest`.
+- [ ] Run the test projects one at a time: `dotnet test -m:1` in the step "Test". Now MSBuild runs up to four of them at once on the 4 processors of the runner, and the crashes come with that load, see Notes. Not tried yet.
+- [ ] Remove the workaround in the same change, or keep it until CU12? Proposal: remove it, so that the tests run on the image that the users of `MsSqlContainerFixtureBuilder` get. Keep it when `-m:1` alone does not help.
+- [ ] If the workaround is kept: remove it when `2025-latest` is CU12 or later. The tags: `https://mcr.microsoft.com/v2/mssql/server/tags/list`; the version of an image is in its label `com.microsoft.version`.
 
 ## Done when
-- [ ] The step is removed from `cicd.yml`, and CICD is green on `2025-latest`
+- [ ] "Test" runs one project at a time, and passes in 5 attempts in a row without a crash of SQL Server
+- [ ] The time of the run is compared with the one before: "Test" took 4 to 5 minutes, the whole job 7.5 to 9
+- [ ] The step of the workaround is removed from `cicd.yml`
 
 ## Notes
-- The crash reports of CI: `Reason: 0x00000002` with `samsrv.dll` and `lsass.exe` in the stack, in two containers that started together, and `Reason: 0x00000006`, `Failed to load LSA`, in one. The image was `2025-latest` of 2026-12-05, 17.0.5075.4.
-- The rates in 974, on a runner of GitHub: on Ubuntu 24.04 1.7% of the starts one by one and 8.3% of three at a time, on Ubuntu 22.04 none of 120. Later comments report rare crashes on 22.04 too. So a run can still fail: run the failed job again, nothing is published before the tests.
+- **Two kinds of the crash in our runs:**
+
+  | Run | Image | Containers | After the start | Error |
+  |---|---|---|---|---|
+  | 53139594445, attempt 1 | Ubuntu 24.04 | `DbLive.MSSQL.Tests` and `DemoMSSQL.Tests`, started in the same second | 2 s | `Reason: 0x00000002`, `samsrv.dll` and `lsass.exe` in the stack |
+  | 53141250265, attempt 1 | Ubuntu 24.04 | `DemoMSSQL.MSTest.Tests` | 61 s | `Failed to load LSA: 0xc0070102`, `Reason: 0x00000006` |
+  | 53145133979, attempt 1, the release | Ubuntu 22.04 | `DemoMSSQL.MSTest.Tests` | 62 s | the same |
+
+- The second kind looks like a timeout of one minute: `0x102` is `WAIT_TIMEOUT` of Windows (a guess from the code, not documented). `DemoMSSQL.MSTest.Tests` starts last, while `DbLive.MSSQL.Tests` and `DbLive.Console.Tests` run.
+- The rates in 974, on a runner of GitHub with 2 processors: on Ubuntu 24.04 1.7% of the starts one by one and 8.3% of three at a time, on Ubuntu 22.04 none of 120. Later comments report crashes on 22.04 too.
+- `-m:1` leaves the crashes of a single start. Another way, if they are still too many: start the container again when it crashed, in the fixtures of our tests.
+- Testcontainers and `docker run` pull an image only when it is not there. So the tag of the workaround reaches all tests of the job: the solution, the packages and the image of the tool.
 - The default image of `MsSqlContainerFixtureBuilder` stays `2025-latest`: with CU12 the tag moves to the fixed image without a release of DbLive. Until then a user who meets the crash can pass another image to the constructor.
