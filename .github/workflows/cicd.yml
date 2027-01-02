@@ -90,8 +90,10 @@ jobs:
         docker pull mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-22.04
         docker tag mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-22.04 mcr.microsoft.com/mssql/server:2025-latest
 
+    # -m:1 runs the test projects one at a time. SQL Server 2025 crashes at its start more often under load:
+    # tasks/1056-sql-server-2025-image-crashes-in-ci.md.
     - name: Test
-      run: dotnet test ${{ env.SOLUTION_PATH }} --filter "Category!=LocalOnly" --no-build --configuration Release --verbosity normal
+      run: dotnet test ${{ env.SOLUTION_PATH }} -m:1 --filter "Category!=LocalOnly" --no-build --configuration Release --verbosity normal
 
     # A project can bring a newer Npgsql than the one DbLive.PostgreSQL references: "Versions of Npgsql" in Development.md.
     # A build in a folder of its own, so that the packages below are still made of the build above.
