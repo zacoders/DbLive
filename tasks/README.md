@@ -23,7 +23,7 @@ A number is not a GitHub number. Write `1003`, never `#1003`: GitHub turns `#100
 
 Numbers below `1000` are from the time when a top-level task took the number of its GitHub issue (until 2026-12-27): `0096-documentation.md` was #96. A task found during such a task was numbered under it (`0096-04-...`, after 99 `0096-100-...`), so most tasks under `0096` have nothing to do with documentation. These files keep their names, because other files refer to them.
 
-The branch for a task is its file name without `.md`: `1000-tasks-without-github-issues`.
+A new task is pushed to `main` directly: a push that changes only `tasks/` starts no CI and releases nothing. So is a small change with its task. A larger change has a branch, named as the task file without `.md`: `1000-tasks-without-github-issues`.
 
 ## Format
 
@@ -74,7 +74,7 @@ Decisions, dead ends and findings, added while working.
 Filled when closing: what changed, decisions taken, commits.
 ```
 
-GitHub Releases are built from the `## Release note` sections of the tasks closed since the previous release ("Releases" in [Development.md](../Development.md)), so the section is required in every closed task; `None.` is the way to say there is nothing to tell, optionally followed by why (`None. Demo project only.`). The PR check fails a closed task without the section. Preview the notes with `dotnet run .github/scripts/release-notes.cs`.
+GitHub Releases are built from the `## Release note` sections of the tasks closed since the previous release ("Releases" in [Development.md](../Development.md)), so the section is required in every closed task; `None.` is the way to say there is nothing to tell, optionally followed by why (`None. Demo project only.`). The "Release notes" check and the release fail on a closed task without the section. Preview the notes with `dotnet run .github/scripts/release-notes.cs`.
 
 The notes of a release describe the change from the previous release, not the steps between. A task that makes the note of another task closed since the previous release wrong (a setting or type it names is removed or moved, a behavior it describes changed again) corrects that note in the same commit. Search the preview for the names the change touches.
 

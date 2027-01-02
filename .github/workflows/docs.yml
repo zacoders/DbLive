@@ -1,10 +1,21 @@
 name: Publish Docs
 
+# The site describes the released version: a release publishes it (cicd.yml), and a run started by hand corrects it between
+# two releases ("Documentation" in Development.md).
 on:
+  workflow_call:
+    inputs:
+      dry_run:
+        description: "Build the site and do not publish it"
+        type: boolean
+        default: false
+  workflow_dispatch:
+  # A push and a pull request only build: a broken link fails here and not in the release.
   push:
     branches:
       - main
-  # Build only: a broken link fails the pull request before it reaches main.
+    paths-ignore:
+      - 'tasks/**'
   pull_request:
     paths:
       - 'docs/**'
@@ -61,13 +72,14 @@ jobs:
         run: cp -r docs/llms site/
 
       - name: Upload artifact
-        if: github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./site
 
+  # In a run called by cicd.yml the event is the one of cicd.yml: workflow_dispatch.
   deploy:
-    if: github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
     needs: build
     concurrency:
       group: "pages"

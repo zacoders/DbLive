@@ -51,6 +51,13 @@ record ClosedTask(string Path, string Type, bool Breaking, string? Note)
 		}
 	}
 
+	/// <summary>A release has at least one change for the users. Without it the same packages would be published again.</summary>
+	public static IEnumerable<string> CheckAnyListed(IEnumerable<ClosedTask> tasks, string previous)
+	{
+		if (!tasks.Any(t => t.IsListed))
+			yield return $"Nothing to release: no task closed since {previous} has a release note for the users of the packages.";
+	}
+
 	static ClosedTask Read(string path)
 	{
 		string[] lines = File.ReadAllLines(path);
